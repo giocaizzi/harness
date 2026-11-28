@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { settle } from "./alerts.mjs";
+import { settle } from "../core/alerts.mjs";
 import soundsExtension from "./pi.mjs";
 void test("settle: a finished run plays done; a long one also notifies; an abort plays nothing", () => {
     assert.deepEqual(settle({ durationMs: 1000, pct: 10, before: {} }).clips, [

@@ -1,7 +1,4 @@
 // Shared types for Codex rollout lines/payloads, opencode plugin client/events, and pi extension API/context.
-import type { AlertLevel, LimitKind } from "./alerts.mjs";
-
-export type AlertLevels = Partial<Record<"ctx" | LimitKind, AlertLevel>>;
 
 export interface CodexHookPayload {
   hook_event_name?: string;
