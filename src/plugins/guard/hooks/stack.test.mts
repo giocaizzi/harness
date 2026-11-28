@@ -6,13 +6,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { handle, pythonManager } from "./guard.mjs";
-import type { HandleResult } from "./guard.mjs";
-import { GuardPlugin } from "./opencode.mjs";
-import type { OpencodeClient } from "./opencode.mjs";
-import guardExtension from "./pi.mjs";
-import type { PiApp, PiContext } from "./pi.mjs";
-import type { HookOutputPayload } from "./types.mjs";
+import { handle } from "../runtime/handlers/handle.mjs";
+import { pythonManager } from "../runtime/services/host-facts.mjs";
+import type { HandleResult } from "../runtime/handlers/respond.mjs";
+import { GuardPlugin } from "../adapters/opencode.mjs";
+import type { OpencodeClient } from "../adapters/opencode.mjs";
+import guardExtension from "../adapters/pi.mjs";
+import type { PiApp, PiContext } from "../adapters/pi.mjs";
+import type { HookOutputPayload } from "../runtime/types.mjs";
 
 delete process.env.GUARD_STACK_HINT;
 delete process.env.GUARD_UNATTENDED;

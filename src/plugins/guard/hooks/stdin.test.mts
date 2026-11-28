@@ -7,10 +7,12 @@ import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { takeAgentNotes } from "./lifecycle.mjs";
-import { readStdin } from "./stdin.mjs";
-import { crashAnswer, gateFailClosed, stopCheck } from "./stop.mjs";
-import type { SyncRunner } from "./stop.mjs";
+import { takeAgentNotes } from "../runtime/services/lifecycle.mjs";
+import { readStdin } from "../runtime/services/stdin.mjs";
+import { crashAnswer } from "../runtime/handlers/stop/make-check.mjs";
+import { gateFailClosed } from "../runtime/handlers/stop/result-gate.mjs";
+import { stopCheck } from "../runtime/handlers/stop/stop-check.mjs";
+import type { SyncRunner } from "../runtime/handlers/stop/runner.mjs";
 
 const sleep = (ms: number): Promise<void> =>
   new Promise((r) => setTimeout(r, ms));

@@ -7,8 +7,8 @@ import { test } from "node:test";
 
 import { evaluateCommand, pushScanFacts } from "../core/engine.mjs";
 import { rules } from "../core/rules.mjs";
-import { readingsOf, realish } from "./guard.mjs";
-import type { LinkEnv } from "./guard.mjs";
+import { readingsOf, realish } from "../runtime/handlers/payload.mjs";
+import type { LinkEnv } from "../runtime/handlers/payload.mjs";
 
 // A Windows tree of links (lowercase, `\` paths); every other path is a plain directory or missing.
 const links: Record<string, string> = {

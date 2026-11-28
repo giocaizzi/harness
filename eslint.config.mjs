@@ -124,6 +124,7 @@ export default defineConfig({
         "**/*.test.mts",
         "plugins/*/hooks/**",
         "plugins/dev-tools/pi/subagent.mts",
+        "plugins/guard/runtime/services/checker-run.mts",
         "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mts",
         "plugins/dev-tools/skills/host-hygiene/scripts/memory-lint.mts",
     ],
