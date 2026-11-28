@@ -4,9 +4,10 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { handle, pythonManager } from "./guard.mjs";
-import { GuardPlugin } from "./opencode.mjs";
-import guardExtension from "./pi.mjs";
+import { handle } from "../runtime/handlers/handle.mjs";
+import { pythonManager } from "../runtime/services/host-facts.mjs";
+import { GuardPlugin } from "../adapters/opencode.mjs";
+import guardExtension from "../adapters/pi.mjs";
 delete process.env.GUARD_STACK_HINT;
 delete process.env.GUARD_UNATTENDED;
 for (const k of ["AGENT_RUN_ID", "AGENT_RUN_MANIFEST"]) {

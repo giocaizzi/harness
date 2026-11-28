@@ -6,9 +6,11 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { takeAgentNotes } from "./lifecycle.mjs";
-import { readStdin } from "./stdin.mjs";
-import { crashAnswer, gateFailClosed, stopCheck } from "./stop.mjs";
+import { takeAgentNotes } from "../runtime/services/lifecycle.mjs";
+import { readStdin } from "../runtime/services/stdin.mjs";
+import { crashAnswer } from "../runtime/handlers/stop/make-check.mjs";
+import { gateFailClosed } from "../runtime/handlers/stop/result-gate.mjs";
+import { stopCheck } from "../runtime/handlers/stop/stop-check.mjs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const big = { deadlineMs: 20_000 };
 void test("readStdin: a slow writer's chunks are joined, however far apart", async () => {

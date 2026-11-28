@@ -178,3 +178,5 @@ export const DEFAULT_PROTECTED_LIMITS = {
     chars: 1024,
     ms: 2000,
 };
+// The Codex execpolicy file (under $CODEX_HOME/rules/) that prompts for every risky prefix; written by scripts/install.mjs.
+export const CODEX_RULES = "giocaizzi-guard.rules";

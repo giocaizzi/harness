@@ -10,14 +10,20 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import type { HostFacts } from "../core/types.mjs";
-import { keepAwake } from "./awake.mjs";
-import { createGuard } from "./bridge.mjs";
-import { handle, pythonManager } from "./guard.mjs";
-import type { ExtendedHookInput, GuardDeps, HandleResult } from "./guard.mjs";
-import { type SpawnSyncFn, lintFile } from "./lint.mjs";
-import { resultGate, stopCheck } from "./stop.mjs";
-import type { SyncRunner } from "./stop.mjs";
-import type { HookOutputPayload, HookSpecificOutput } from "./types.mjs";
+import { keepAwake } from "../runtime/services/awake.mjs";
+import { createGuard } from "../adapters/bridge.mjs";
+import { handle } from "../runtime/handlers/handle.mjs";
+import { pythonManager } from "../runtime/services/host-facts.mjs";
+import type { ExtendedHookInput } from "../runtime/handlers/handle.mjs";
+import type { GuardDeps, HandleResult } from "../runtime/handlers/respond.mjs";
+import { type SpawnSyncFn, lintFile } from "../runtime/services/lint.mjs";
+import { resultGate } from "../runtime/handlers/stop/result-gate.mjs";
+import { stopCheck } from "../runtime/handlers/stop/stop-check.mjs";
+import type { SyncRunner } from "../runtime/handlers/stop/runner.mjs";
+import type {
+  HookOutputPayload,
+  HookSpecificOutput,
+} from "../runtime/types.mjs";
 
 for (const k of [
   "GUARD_RULES",

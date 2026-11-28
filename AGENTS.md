@@ -54,8 +54,10 @@ The other four harnesses read the same sources differently (details in [docs/com
 │       ├── agents/                    AUTHORED
 │       │   ├── <name>.md              Claude Code agent (Claude, VS Code and pi read it as-is)
 │       │   └── <name>.yaml            optional `copilot:`, `codex:`, `opencode:` overrides
-│       ├── hooks/                     hooks.json (+ codex-only.json), authored scripts or emitted .mjs
-│       ├── core/                      pure rule engine; authored scripts or emitted .mjs
+│       ├── hooks/                     ENTRIES: hooks.json (+ codex-only.json) and the thin files it names; authored scripts or emitted .mjs
+│       ├── adapters/                  one host's wire format or API (opencode, pi, Codex, Antigravity, the bridge); emitted .mjs
+│       ├── runtime/                   guard only: Node I/O and use-cases (handlers/, services/); emitted .mjs
+│       ├── core/                      pure logic, no I/O (guard: the rule engine); emitted .mjs
 │       ├── .github/plugin/plugin.json GENERATED — Copilot manifest: the Claude one + `agents: ["./.generated/copilot/"]`
 │       ├── .codex-plugin/plugin.json  GENERATED — Codex manifest: the Claude one + `hooks: ./.generated/codex/hooks.json`
 │       ├── .antigravity-plugin/plugin.json GENERATED — Antigravity manifest
@@ -94,6 +96,19 @@ The other four harnesses read the same sources differently (details in [docs/com
 | `plugins/<plugin>/hooks/pi.mjs`, `plugins/dev-tools/pi/subagent.mjs` | Authored until migrated | pi extensions; edit matching `src/` sources once migrated. Tests live beside runtime files (`make test` globs `plugins/*/pi/*.test.mjs` too). |
 | `.claude-plugin/marketplace.json` | Authored | One entry per plugin; versions must match per-plugin `plugin.json`. |
 
+### Code layout (TypeScript plugins)
+
+Every plugin with TypeScript (`guard`, `hud`, `sounds`; `dev-tools` for its two script areas) keeps one concern per module and one direction of imports, and `make lint` fails on a violation (`src/eslint.config.mts`):
+
+| Layer | Directory | Holds | May import |
+|---|---|---|---|
+| Entries | `hooks/` (dev-tools: `pi/subagent.mts`, `skills/*/scripts/*.mts` entries) | The thin files other tools name by path (`hooks.json`, `package.json` `pi.extensions`, the opencode stub, a user's `statusLine.command`). They read argv and stdin, call one adapter or handler and write the answer. **Their paths never move**; `make validate` checks they exist. | everything below |
+| Adapters | `adapters/` | One host's wire format or API: opencode, pi, Codex, Antigravity, the in-process bridge; I/O clients (`hud`: forge state, git state). | `runtime/`, `core/` |
+| Runtime | `runtime/handlers/`, `runtime/services/` (guard) | Node I/O and use-cases with no harness knowledge: handlers decide, services do the files, processes, env and telemetry. | `core/`; handlers also `services/` |
+| Core | `core/` | Pure logic and text: no `fs`, `child_process`, `os`, `net`, `process` or `fetch`; facts come in as arguments or through an injected runner. | `core/` only |
+
+Rules that follow: a plugin never imports another plugin (it installs alone; copy the few lines instead, and keep the copies equal with a test such as `tests/copied-constants.test.mjs`); only an entry reads `process.argv` or exits; a module over 500 lines (a test over 1200) fails lint unless it is listed in `eslint-suppressions.json`, a list that only shrinks (`npx eslint src --prune-suppressions` after a fix). Tests sit beside the module they test; `make test` finds them in any subdirectory. Authored `.mjs` files (the Claude mods) are outside these checks. The plan and its reasoning: `docs/wip/separation-of-concerns.md`.
+
 ---
 
 ## Commands (Makefile is the only surface)
@@ -126,14 +141,14 @@ If `make validate` fails, check the common drift points first:
 
 `plugins/guard/hooks/hooks.json` is read by all three harnesses: Claude Code natively, Copilot CLI and VS Code as Claude-format (PascalCase events, `tool_name`/`tool_input` payload, `hookSpecificOutput.permissionDecision`). Architecture, decisions and the install/verify runbook: [docs/guard.md](docs/guard.md).
 
-- `make test` runs `node --test` over `plugins/*/core/*.test.mjs` and `plugins/*/hooks/*.test.mjs` (Node 22+), then `claude plugin test` for every plugin with `tests/*.test.ts` (the Claude mod). Add a test with every rule change.
+- `make test` runs `node --test` over every `plugins/**/*.test.mjs` (Node 22+), then `claude plugin test` for every plugin with `tests/*.test.ts` (the Claude mod). Add a test with every rule change.
 - `hooks.json` may hold both `hooks` (command hooks, both harnesses) and `modules` (a Claude Code mod, which Copilot CLI and VS Code ignore). A mod module imports `claude-code`, so keep its logic in a pure sibling file node can test (`weather.mjs`), and keep functions that take `$` declared at the top level (`claude plugin validate` rejects `$` passed to a closure).
 - A hook script must never exit non-zero by accident: Copilot denies a `PreToolUse` whose hook fails. Fail open for reminders; the risky-command ask fails closed on purpose.
 - Use `${CLAUDE_PLUGIN_ROOT}` in commands and `CLAUDE_PLUGIN_DATA` for state: both CLIs set them; VS Code sets only `CLAUDE_PLUGIN_ROOT`, so read `CLAUDE_PLUGIN_DATA` with a fallback.
 - VS Code ignores `matcher`: every hook of an event runs, so each script checks `tool_name` itself. One `command` field runs under bash and PowerShell, so keep it to `node "<path>" <args>`.
-- Codex reads `.generated/codex/hooks.json`, generated from `hooks.json`; opencode and pi run `hooks/opencode.mjs` and `hooks/pi.mjs`, which go through `hooks/bridge.mjs` to the same handlers. A new hook script needs its event mapped in both adapters (and a case in `adapters.test.mjs`), or a row in docs/compatibility.md saying why not.
+- Codex reads `.generated/codex/hooks.json`, generated from `hooks.json`; opencode and pi run `hooks/opencode.mjs` and `hooks/pi.mjs`, which go through `adapters/bridge.mjs` to the same handlers. A new hook script needs its event mapped in both adapters (and a case in `hooks/adapters-*.test.mjs`), or a row in docs/compatibility.md saying why not.
 - The stop hook's result gate runs only a registered run's core check and its `result.checker` ([docs/guard.md](docs/guard.md#run-contract-v3)). Probe a stop with `GUARD_RESULT_GATE=off` unless you test the gate.
-- Rules are data in `plugins/guard/core/rules.mjs`; `core/engine.mjs` stays pure (no I/O). Bump the `guard` version (plugin.json + marketplace entry) for every behaviour change: installed caches update only on a version change.
+- Rules are data in `plugins/guard/core/rules.mjs`; `core/` stays pure (no I/O; `make lint` enforces it) and `core/engine.mjs` is its public facade. Bump the `guard` version (plugin.json + marketplace entry) for every behaviour change: installed caches update only on a version change.
 - To probe a harness from this checkout (`claude -p "What skills are available?"`, a hook check), set `GUARD_STOP_CHECK=off` and `GUARD_LIFECYCLE=off` (or `GUARD_RULES=-stop-check,-lifecycle`): otherwise the probe's Stop hook runs `make check` and the probe tries to fix what fails, editing files here, and its session start may sweep this repo's branches and worktrees ([docs/repo-cleanup.md](docs/repo-cleanup.md)).
 - Probe the guard (spawning `hooks/guard.mjs`, importing the engine) with `GUARD_OTEL=off` and `GUARD_PUSH_SCAN=off` (otherwise a probed `git push` is scanned with gitleaks): the hook otherwise posts its decisions to the collector your shell exports, and fake sessions pollute the real telemetry. `make test` sets it (and `GUARD_LIFECYCLE=off`, `GUARD_PUSH_SCAN=off`), and empties `AGENT_RUN_EVENTS_FILE` so a runner's events file gets no fake decisions; do the same in a probe.
 - Every guard false ask or missed command found in telemetry or transcripts becomes a row in `plugins/guard/core/corpus.json` (the regression corpus, [docs/guard.md](docs/guard.md#regression-corpus)), with its bug id open in `corpus.test.mjs` until the fix lands.
