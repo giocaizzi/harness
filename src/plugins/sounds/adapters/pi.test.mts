@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { settle } from "./alerts.mjs";
+import { settle } from "../core/alerts.mjs";
 import soundsExtension from "./pi.mjs";
 import type {
   PiAgentSettledEvent,

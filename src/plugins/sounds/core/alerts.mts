@@ -15,6 +15,7 @@ export type SoundKey =
 
 export type LimitKey = "soundLimit5h" | "soundLimit7d" | "soundLimitSpend";
 export type LevelKey = "ctx" | LimitKind;
+export type AlertLevels = Partial<Record<LevelKey, AlertLevel>>;
 export type Levels = Partial<Record<LevelKey, AlertLevel>>;
 export type Limits = Partial<Record<LimitKind, number>>;
 export type TurnReason = "aborted" | "refusal" | "error" | "answer" | "done";
