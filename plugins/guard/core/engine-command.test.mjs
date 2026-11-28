@@ -18,22 +18,6 @@ const fakePush = (f) => (argv) => {
     const v = f[key];
     return v == null ? null : `${v}\n`;
 };
-const decide = (command, facts = {}) => evaluateCommand({ command, state: fresh(), host: calm, rules, ...facts });
-const outcome = (command, facts = {}) => {
-    const d = evaluateCommand({
-        command,
-        state: fresh(),
-        host: calm,
-        readTool: true,
-        rules,
-        ...facts,
-    });
-    return d.remind
-        ? `remind:${String(d.rule)}`
-        : d.rule
-            ? `${d.action}:${d.rule}`
-            : d.action;
-};
 function tuple(...values) {
     return values;
 }

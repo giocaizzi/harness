@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evaluateCommand, pushFacts } from "./engine.mjs";
 import { rules } from "./rules.mjs";
-import type { CommandEvaluationInput } from "./types.mjs";
 
 function defined<T>(value: T | undefined | null): T {
   if (value === undefined || value === null)
@@ -28,9 +27,6 @@ const fakePush = (f: PushFixture) => (argv: string[]) => {
   const v = f[key];
   return v == null ? null : `${v}\n`;
 };
-
-const decide = (command: string, facts: Partial<CommandEvaluationInput> = {}) =>
-  evaluateCommand({ command, state: fresh(), host: calm, rules, ...facts });
 
 void test("a lease push: head and @ are the current branch, an earlier step that can move HEAD or push config asks (G17 round 5)", async () => {
   const decide = async (c: string, f: PushFixture) => {

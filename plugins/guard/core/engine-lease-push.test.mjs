@@ -18,7 +18,6 @@ const fakePush = (f) => (argv) => {
     const v = f[key];
     return v == null ? null : `${v}\n`;
 };
-const decide = (command, facts = {}) => evaluateCommand({ command, state: fresh(), host: calm, rules, ...facts });
 void test("a lease push: head and @ are the current branch, an earlier step that can move HEAD or push config asks (G17 round 5)", async () => {
     const decide = async (c, f) => {
         const state = fresh();

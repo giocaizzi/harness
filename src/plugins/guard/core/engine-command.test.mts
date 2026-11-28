@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evaluateCommand, removalTargets, pushFacts } from "./engine.mjs";
 import { rules } from "./rules.mjs";
-import type { CommandEvaluationInput } from "./types.mjs";
 
 function defined<T>(value: T | undefined | null): T {
   if (value === undefined || value === null)
@@ -27,28 +26,6 @@ const fakePush = (f: PushFixture) => (argv: string[]) => {
       : "branch";
   const v = f[key];
   return v == null ? null : `${v}\n`;
-};
-
-const decide = (command: string, facts: Partial<CommandEvaluationInput> = {}) =>
-  evaluateCommand({ command, state: fresh(), host: calm, rules, ...facts });
-
-const outcome = (
-  command: string,
-  facts: Partial<CommandEvaluationInput> = {},
-) => {
-  const d = evaluateCommand({
-    command,
-    state: fresh(),
-    host: calm,
-    readTool: true,
-    rules,
-    ...facts,
-  });
-  return d.remind
-    ? `remind:${String(d.rule)}`
-    : d.rule
-      ? `${d.action}:${d.rule}`
-      : d.action;
 };
 
 function tuple<T extends unknown[]>(...values: T): T {

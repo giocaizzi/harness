@@ -111,11 +111,6 @@ const fakeBranches = (branches) => (argv) => {
                 ? null
                 : "";
 };
-const pr = (number, head, ...paths) => ({
-    number,
-    headRefName: head,
-    files: paths.map((path) => ({ path })),
-});
 void test("worktrees: merged or pushed and clean is allowed, rm or git worktree remove", async () => {
     const run = fakeGit({
         "/r/.claude/worktrees/x": {},
