@@ -1,9 +1,4 @@
 {
-  "src/plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "src/plugins/guard/core/engine.mts": {
     "max-lines": {
       "count": 1

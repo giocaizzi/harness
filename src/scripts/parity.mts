@@ -8,7 +8,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { plan } from "./install.mjs";
-import { loadAgents } from "../plugins/dev-tools/pi/subagent.mjs";
+import { loadAgents } from "../plugins/dev-tools/pi/agents.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const HARNESSES = [

@@ -1,198 +1,19 @@
 // pi extension: the plugins' agents (scout, escalate, api-reviewer) as a `subagent` tool, since pi has no subagents.
 // Each call runs the agent in its own `pi -p --no-session` process with the agent's prompt appended and its tools
 // narrowed, on the session's model at the agent's effort; the final text comes back as the tool result. Loaded from the root package.json.
-import { spawn } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { registerAskQuestionTool } from "./ask-question.mjs";
-import { MAX_DEPTH, PLUGINS, THINKING, TOOLS } from "./constants.mjs";
-import { registerToolOnce } from "./tool-registration.mjs";
+import { loadAgents } from "./agents.mjs";
+import { depthOf, piArgs, piCommand, run } from "./child.mjs";
 import type {
-  AgentArgsInput,
-  AgentDefinition,
-  ChildIds,
-  ParsedAgentFrontmatter,
   PiHost,
-  PiToolDefinition,
-  RunResult,
   SubagentDependencies,
+  PiToolDefinition,
 } from "./types.mjs";
-
-export { MAX_DEPTH } from "./constants.mjs";
-
-/** Parse frontmatter and prompt body from an agent markdown file content. */
-export function parseAgentFrontmatter(
-  content: string,
-  defaultName?: string,
-): ParsedAgentFrontmatter | null {
-  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(content);
-  const frontmatterText = m?.[1];
-  const promptBody = m?.[2];
-  if (frontmatterText === undefined || promptBody === undefined) return null;
-  const fm: Record<string, string> = {};
-  for (const match of frontmatterText.matchAll(/^(\w+):\s*(.*)$/gm)) {
-    const key = match[1];
-    const value = match[2];
-    if (key !== undefined && value !== undefined) {
-      fm[key] = value.trim();
-    }
-  }
-  const tools = fm.tools
-    ? [
-        ...new Set(
-          fm.tools
-            .split(",")
-            .flatMap((t) => TOOLS[t.trim().toLowerCase()] ?? []),
-        ),
-      ]
-    : null;
-  const effort = fm.effort;
-  const thinking =
-    effort !== undefined && THINKING.has(effort) ? effort : undefined;
-  const configuredName = fm.name;
-  const name =
-    configuredName !== undefined && configuredName.length > 0
-      ? configuredName
-      : defaultName;
-  const result: ParsedAgentFrontmatter = {
-    description: fm.description ?? "",
-    tools,
-    prompt: promptBody.trim(),
-  };
-  if (name !== undefined) {
-    result.name = name;
-  }
-  if (thinking !== undefined) {
-    result.thinking = thinking;
-  }
-  return result;
-}
-
-/** Load the Claude-format agents every plugin ships (`agents/*.md`). */
-export function loadAgents(root: string = PLUGINS): AgentDefinition[] {
-  const agents: AgentDefinition[] = [];
-  for (const plugin of readdirSync(root)) {
-    const dir = join(root, plugin, "agents");
-    if (!existsSync(dir)) continue;
-    for (const file of readdirSync(dir).filter((f) => f.endsWith(".md"))) {
-      const parsed = parseAgentFrontmatter(
-        readFileSync(join(dir, file), "utf8"),
-        basename(file, ".md"),
-      );
-      if (!parsed) continue;
-      const agent: AgentDefinition = {
-        name: parsed.name ?? basename(file, ".md"),
-        description: parsed.description,
-        tools: parsed.tools,
-        prompt: parsed.prompt,
-      };
-      if (parsed.thinking !== undefined) {
-        agent.thinking = parsed.thinking;
-      }
-      agents.push(agent);
-    }
-  }
-  return agents;
-}
-
-/** Build the `pi` argv for a single subagent invocation. */
-export function piArgs(
-  agent: AgentArgsInput,
-  task: string,
-  promptFile: string,
-  model?: string,
-): string[] {
-  return [
-    "-p",
-    "--no-session",
-    ...(model ? ["--model", model] : []),
-    ...(agent.thinking ? ["--thinking", agent.thinking] : []),
-    ...(agent.tools?.length ? ["--tools", agent.tools.join(",")] : []),
-    "--append-system-prompt",
-    promptFile,
-    `Task: ${task}`,
-  ];
-}
-
-// How to start pi again: the running entry point under the same node, else `pi` on PATH.
-const piCommand = (): string[] => {
-  const entry = process.argv[1];
-  return entry && existsSync(entry) ? [process.execPath, entry] : ["pi"];
-};
-
-// The child's environment: the guard's stop check and result gate are off there, since the parent's own stop
-// runs them once the subagent's work is part of its turn; and the guard keeps the child's reminders as its own agent's within the
-// parent session, so the skills either loads count for both.
-// `PI_SUBAGENT_DEPTH` counts the nesting: an agent without a `tools` list (driver, escalate) gets this tool again in its
-// child, so a driver can fan out to workers, and the tool refuses past `MAX_DEPTH` (Claude Code's default limit).
-
-/** Return the current subagent nesting depth from `PI_SUBAGENT_DEPTH`. */
-export const depthOf = (env: NodeJS.ProcessEnv = process.env): number =>
-  Number.parseInt(env.PI_SUBAGENT_DEPTH ?? "0", 10) || 0;
-
-/** Build the child environment with guard stop checks off and nesting depth incremented. */
-export const childEnv = (
-  env: NodeJS.ProcessEnv = process.env,
-  { session, agent }: ChildIds = {},
-): NodeJS.ProcessEnv => {
-  const child: NodeJS.ProcessEnv = {
-    ...env,
-    GUARD_STOP_CHECK: "off",
-    GUARD_RESULT_GATE: "off",
-    PI_SUBAGENT_DEPTH: String(depthOf(env) + 1),
-  };
-  if (session) {
-    child.GUARD_PARENT_SESSION = session;
-    if (agent) {
-      child.GUARD_AGENT_ID = agent;
-    }
-  }
-  return child;
-};
-
-function run(
-  argv: string[],
-  cwd: string | undefined,
-  signal: AbortSignal | undefined,
-  ids: ChildIds,
-): Promise<RunResult> {
-  return new Promise((resolve) => {
-    const command = argv[0];
-    if (!command) {
-      resolve({ code: 1, out: "", err: "Missing command" });
-      return;
-    }
-    const child = spawn(command, argv.slice(1), {
-      cwd,
-      signal,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-      env: childEnv(process.env, ids),
-    });
-    let out = "";
-    let err = "";
-    child.stdout.on("data", (d: Buffer) => {
-      out += d.toString();
-    });
-    child.stderr.on("data", (d: Buffer) => {
-      err += d.toString();
-    });
-    child.on("error", (e: Error) => {
-      resolve({ code: 1, out, err: err + e.message });
-    });
-    child.on("close", (code) => {
-      resolve({ code, out, err });
-    });
-  });
-}
+import { registerAskQuestionTool } from "./ask-question.mjs";
+import { MAX_DEPTH } from "./constants.mjs";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { registerToolOnce } from "./tool-registration.mjs";
 
 /** Register the `subagent` tool on a pi extension host. */
 export default function subagentExtension(
@@ -263,7 +84,10 @@ export default function subagentExtension(
             ? configuredSession
             : ctx?.sessionManager?.getSessionId?.();
         const r = await (deps.run ?? run)(
-          [...piCommand(), ...piArgs(agent, params.task, file, model)],
+          [
+            ...piCommand(process.argv[1]),
+            ...piArgs(agent, params.task, file, model),
+          ],
           ctx?.cwd,
           signal,
           { session, agent: `${agent.name}-${id}` },

@@ -5,13 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { registerToolOnce } from "./tool-registration.mjs";
-import subagentExtension, {
-  childEnv,
-  loadAgents,
-  MAX_DEPTH,
-  parseAgentFrontmatter,
-  piArgs,
-} from "./subagent.mjs";
+import { loadAgents, parseAgentFrontmatter } from "./agents.mjs";
+import { childEnv, piArgs } from "./child.mjs";
+import { MAX_DEPTH } from "./constants.mjs";
+import subagentExtension from "./subagent.mjs";
 import type {
   AskQuestionToolDefinition,
   AgentDefinition,
