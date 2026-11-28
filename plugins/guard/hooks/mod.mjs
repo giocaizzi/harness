@@ -1,7 +1,7 @@
 // Claude Code mod (hooks.json `modules`; Copilot ignores the key): the usage throttle and the ask timeout.
 // The command guards run as command hooks for both harnesses; this holds only what needs the mods API.
 import { cmdClass, evaluateSpawn, throttleMode } from '../core/engine.mjs'
-import { logRequest, otelOff, repoSlug, traceContext } from '../core/otel.mjs'
+import { logRequest, otelOff, repoSlug, traceContext } from '../runtime/services/otel.mjs'
 import { rules } from '../core/rules.mjs'
 
 // The window closest to its limit (a gateway spend limit is not a plan window).

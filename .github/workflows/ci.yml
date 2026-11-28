@@ -152,7 +152,7 @@ jobs:
           GUARD_OTEL: "off"
           AGENT_RUN_EVENTS_FILE: ""
         run: |
-          node --test --test-reporter=tap --test-name-pattern='^result check:' plugins/guard/core/result.test.mjs plugins/guard/hooks/checker.test.mjs plugins/guard/hooks/session.test.mjs | tee tap.txt
+          node --test --test-reporter=tap --test-name-pattern='^result check:' plugins/guard/core/result.test.mjs plugins/guard/runtime/services/checker.test.mjs plugins/guard/hooks/stop-misc.test.mjs plugins/guard/hooks/stop-misc-2.test.mjs | tee tap.txt
           if ! grep -qx '# tests 29' tap.txt || ! grep -qx '# pass 29' tap.txt; then echo "::error::expected 29 guard result check tests to pass"; exit 1; fi
       # Run contract v3: the registration validator, loader and contract-test kit with Windows path rules (POSIX-only
       # and trusted-MANIFEST tests skip here, so the step checks for no failure and a floor of passing tests).
@@ -162,7 +162,7 @@ jobs:
           GUARD_STOP_CHECK: "off"
           AGENT_RUN_EVENTS_FILE: ""
         run: |
-          node --test --test-reporter=tap plugins/guard/core/registration.test.mjs plugins/guard/hooks/registration.test.mjs tests/contract/kit.test.mjs | tee tap.txt
+          node --test --test-reporter=tap plugins/guard/core/registration.test.mjs plugins/guard/runtime/services/registration-loader.test.mjs tests/contract/kit.test.mjs | tee tap.txt
           pass=$(sed -n 's/^# pass //p' tap.txt)
           if ! grep -qx '# fail 0' tap.txt || [ "${pass:-0}" -lt 30 ]; then echo "::error::expected the run contract v3 tests to pass (at least 30)"; exit 1; fi
 
