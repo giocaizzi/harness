@@ -19,21 +19,6 @@
       "count": 1
     }
   },
-  "src/plugins/guard/hooks/adapters.test.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
-  "src/plugins/guard/hooks/guard.test.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
-  "src/plugins/guard/hooks/session.test.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "src/plugins/hud/hooks/rewrite.mts": {
     "max-lines": {
       "count": 1
