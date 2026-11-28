@@ -64,11 +64,6 @@
       "count": 1
     }
   },
-  "src/plugins/hud/hooks/rewrite.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "src/scripts/install.mts": {
     "import-x/no-restricted-paths": {
       "count": 2

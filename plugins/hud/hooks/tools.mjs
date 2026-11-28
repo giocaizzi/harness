@@ -1,7 +1,7 @@
 // Tool rows: an icon coloured by how the call went, the lines an edit changed and how long the call took. The
 // spinner names the running tool in place of a random verb.
 import { atom, read, update } from 'claude-code'
-import { ACTIVITY, activityLabel, duration, editStat } from './weather.mjs'
+import { ACTIVITY, activityLabel, duration, editStat } from '../core/format/display.mjs'
 
 // The tool the model is running now, and how long each finished call took, by tool_use_id.
 const activity = atom({ plugin: 'hud', key: 'activity' }, null)
