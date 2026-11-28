@@ -1,5 +1,5 @@
 import { type SettingsOutput } from "./settings.mjs";
-import { rewriteSecrets } from "./secrets.mjs";
+import { rewriteSecrets } from "./masking.mjs";
 import { rewriteUrls } from "./urls.mjs";
 import { rewriteWorkItems } from "./work-items.mjs";
 import { rewritePaths } from "./paths.mjs";
