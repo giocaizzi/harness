@@ -24,6 +24,9 @@ format-check: ## Check TypeScript source and TypeScript tooling formatting.
 # cmd.exe recipes only when make runs them through cmd; with sh on PATH (Git for Windows) the POSIX ones work.
 WIN_CMD := $(if $(filter Windows_NT,$(OS)),$(if $(filter sh sh.exe bash bash.exe,$(notdir $(SHELL))),,1))
 
+# Recursive wildcard (GNU make 3.81 safe): tests live beside the module they test, in any subdirectory.
+rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
+
 SH := $(wildcard plugins/*/skills/*/scripts/*.sh tests/*.sh)
 
 lint: validate ## Repo invariant checks, plus shellcheck and PSScriptAnalyzer when installed.
@@ -53,7 +56,7 @@ test: export GUARD_LIFECYCLE := off
 test: export GUARD_PUSH_SCAN := off
 test: export AGENT_RUN_EVENTS_FILE :=
 test: ## Run the plugins' hook tests (Node 22+), their mod tests (`claude plugin test`), then the skill script tests.
-	@node --test $(wildcard plugins/*/core/*.test.mjs plugins/*/hooks/*.test.mjs plugins/*/pi/*.test.mjs tests/*.test.mjs tests/contract/*.test.mjs)
+	@node --test $(call rwildcard,plugins,*.test.mjs) $(wildcard tests/*.test.mjs tests/contract/*.test.mjs)
 ifneq ($(WIN_CMD),)
 	@pwsh -NoProfile -Command "$$env:CLAUDE_CODE_ENABLE_FUNCTION_HOOKS = '1'; $$dirs = Get-ChildItem -Path plugins -Recurse -Filter *.test.ts | ForEach-Object { Split-Path $$_.DirectoryName -Parent } | Sort-Object -Unique; foreach ($$dir in $$dirs) { claude plugin test $$dir; if ($$LASTEXITCODE -ne 0) { exit $$LASTEXITCODE } }"
 else
