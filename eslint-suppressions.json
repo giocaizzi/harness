@@ -14,11 +14,6 @@
       "count": 1
     }
   },
-  "src/plugins/guard/core/otel.mts": {
-    "no-restricted-globals": {
-      "count": 1
-    }
-  },
   "src/plugins/guard/core/registration.mts": {
     "max-lines": {
       "count": 1
@@ -44,11 +39,6 @@
       "count": 1
     }
   },
-  "src/plugins/guard/hooks/guard.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "src/plugins/guard/hooks/guard.test.mts": {
     "max-lines": {
       "count": 1
@@ -59,24 +49,9 @@
       "count": 1
     }
   },
-  "src/plugins/guard/hooks/stop.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "src/plugins/hud/hooks/rewrite.mts": {
     "max-lines": {
       "count": 1
-    }
-  },
-  "src/scripts/install.mts": {
-    "import-x/no-restricted-paths": {
-      "count": 2
-    }
-  },
-  "src/tests/contract/kit.test.mts": {
-    "import-x/no-restricted-paths": {
-      "count": 2
     }
   }
 }

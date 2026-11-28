@@ -6,10 +6,13 @@ import { loadavg, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { harnessPid, keepAwake, keeperArgv } from "./awake.mjs";
-import { lintFile } from "./lint.mjs";
-import { pinFile } from "./registration.mjs";
-import { fingerprint, gateFailClosed, hostStrain, resultGate, runDetached, stopCheck, takeLock, } from "./stop.mjs";
+import { harnessPid, keepAwake, keeperArgv, } from "../runtime/services/awake.mjs";
+import { lintFile } from "../runtime/services/lint.mjs";
+import { pinFile } from "../runtime/services/registration-loader.mjs";
+import { fingerprint, runDetached } from "../runtime/handlers/stop/runner.mjs";
+import { gateFailClosed, resultGate, } from "../runtime/handlers/stop/result-gate.mjs";
+import { hostStrain, takeLock } from "../runtime/handlers/stop/green-state.mjs";
+import { stopCheck } from "../runtime/handlers/stop/stop-check.mjs";
 const tmp = () => mkdtempSync(join(tmpdir(), "guard-test-"));
 const LINT_ROOT = fileURLToPath(new URL("./.lint-test/", import.meta.url));
 const lintTmp = () => {

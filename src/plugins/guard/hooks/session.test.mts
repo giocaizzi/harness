@@ -24,20 +24,23 @@ import { dirname, join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { harnessPid, keepAwake, keeperArgv } from "./awake.mjs";
-import { lintFile } from "./lint.mjs";
-import { pinFile } from "./registration.mjs";
 import {
-  fingerprint,
+  harnessPid,
+  keepAwake,
+  keeperArgv,
+} from "../runtime/services/awake.mjs";
+import { lintFile } from "../runtime/services/lint.mjs";
+import { pinFile } from "../runtime/services/registration-loader.mjs";
+import { fingerprint, runDetached } from "../runtime/handlers/stop/runner.mjs";
+import {
   gateFailClosed,
-  hostStrain,
   resultGate,
-  runDetached,
-  stopCheck,
-  takeLock,
-} from "./stop.mjs";
-import type { CheckerOpts, SyncRunner } from "./stop.mjs";
-import type { HookInput } from "./types.mjs";
+} from "../runtime/handlers/stop/result-gate.mjs";
+import { hostStrain, takeLock } from "../runtime/handlers/stop/green-state.mjs";
+import { stopCheck } from "../runtime/handlers/stop/stop-check.mjs";
+import type { CheckerOpts } from "../runtime/handlers/stop/result-gate.mjs";
+import type { SyncRunner } from "../runtime/handlers/stop/runner.mjs";
+import type { HookInput } from "../runtime/types.mjs";
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), "guard-test-"));
 const LINT_ROOT = fileURLToPath(new URL("./.lint-test/", import.meta.url));

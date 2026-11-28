@@ -31,12 +31,12 @@ import {
   validateRegistration,
 } from "../../plugins/guard/core/registration.mjs";
 import { DEFAULT_PROTECTED_LIMITS } from "../../plugins/guard/core/constants.mjs";
-import { prepareChecker } from "../../plugins/guard/hooks/checker.mjs";
+import { prepareChecker } from "../../plugins/guard/runtime/services/checker.mjs";
 import {
   loadRegistration,
   pinFile,
   type Loaded,
-} from "../../plugins/guard/hooks/registration.mjs";
+} from "../../plugins/guard/runtime/services/registration-loader.mjs";
 
 const MANIFEST = process.env.CONTRACT_MANIFEST;
 const FIXTURE = fileURLToPath(

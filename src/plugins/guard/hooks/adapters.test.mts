@@ -15,14 +15,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, test } from "node:test";
 
-import { createGuard } from "./bridge.mjs";
-import { takeAgentNotes } from "./lifecycle.mjs";
-import { GuardPlugin } from "./opencode.mjs";
-import type { OpencodeClient } from "./opencode.mjs";
-import guardExtension from "./pi.mjs";
-import type { PiApp, PiContext } from "./pi.mjs";
-import { guardVersion } from "./telemetry.mjs";
-import type { GuardDeps } from "./types.mjs";
+import { createGuard } from "../adapters/bridge.mjs";
+import { takeAgentNotes } from "../runtime/services/lifecycle.mjs";
+import { GuardPlugin } from "../adapters/opencode.mjs";
+import type { OpencodeClient } from "../adapters/opencode.mjs";
+import guardExtension from "../adapters/pi.mjs";
+import type { PiApp, PiContext } from "../adapters/pi.mjs";
+import { guardVersion } from "../runtime/services/telemetry.mjs";
+import type { GuardDeps } from "../runtime/types.mjs";
 
 const inheritedParentSession = process.env.GUARD_PARENT_SESSION;
 const inheritedAgentId = process.env.GUARD_AGENT_ID;

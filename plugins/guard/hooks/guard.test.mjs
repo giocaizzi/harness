@@ -6,10 +6,16 @@ import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { CODEX_RULES } from "../core/constants.mjs";
 import { codexRules } from "../core/engine.mjs";
 import { rules } from "../core/rules.mjs";
-import { fallbackDataDir } from "./data.mjs";
-import { CODEX_RULES, codexAsks, codexReviewer, crashResult, crashRisky, handle, inWorkTree, protectFacts, pythonManager, sessionStore, tail, } from "./guard.mjs";
+import { fallbackDataDir } from "../runtime/services/data.mjs";
+import { codexAsks, codexReviewer, tail } from "../adapters/codex.mjs";
+import { crashResult, crashRisky } from "../runtime/handlers/respond.mjs";
+import { handle } from "../runtime/handlers/handle.mjs";
+import { inWorkTree } from "../runtime/handlers/on-stale.mjs";
+import { protectFacts, pythonManager, } from "../runtime/services/host-facts.mjs";
+import { sessionStore } from "../runtime/services/session-store.mjs";
 const calm = async () => {
     await Promise.resolve();
     return { load1: 1, freeGb: 100 };

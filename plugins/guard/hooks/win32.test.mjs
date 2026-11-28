@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { handle, pythonManager } from "./guard.mjs";
+import { handle } from "../runtime/handlers/handle.mjs";
+import { pythonManager } from "../runtime/services/host-facts.mjs";
 // Run on a Windows host only (CI's `windows-scripts` job): a registered unattended run, the PowerShell tool and a real
 // temporary repo, so the paths are the host's own (`C:\Users\...`).
 const skip = process.platform !== "win32";
