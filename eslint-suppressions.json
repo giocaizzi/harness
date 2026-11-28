@@ -4,27 +4,12 @@
       "count": 1
     }
   },
-  "src/plugins/guard/core/engine.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
-  "src/plugins/guard/core/engine.test.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "src/plugins/guard/core/registration.mts": {
     "max-lines": {
       "count": 1
     }
   },
   "src/plugins/guard/core/rules.mts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
-  "src/plugins/guard/core/shell.mts": {
     "max-lines": {
       "count": 1
     }

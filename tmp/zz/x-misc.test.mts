@@ -1,55 +1,5 @@
-import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import {
-  badTitle,
-  branchFacts,
-  branchTargets,
-  cmdClass,
-  codexRules,
-  evaluateCommand,
-  evaluateEdit,
-  evaluateRouting,
-  evaluateSpawn,
-  ghHidden,
-  ghUnseen,
-  nativeAsk,
-  opencodeAsks,
-  protectedPathHit,
-  protectedWrite,
-  prBatchFacts,
-  pureRead,
-  pushFacts,
-  pushScanFacts,
-  refFacts,
-  remoteDeleteFacts,
-  regenerableName,
-  regenFacts,
-  removalTargets,
-  resetPushScanCache,
-  shellEdit,
-  tagFacts,
-  throttleMode,
-  touchesApprovalLabel,
-  unattendedSet,
-  usageLevel,
-  worktreeFacts,
-} from "./engine.mjs";
-import { rules } from "./rules.mjs";
-import type {
-  CommandEvaluationInput,
-  RunFacts,
-  GitFixture,
-  ProtectConfig,
-} from "./types.mjs";
-function defined<T>(value: T | undefined | null): T {
-  if (value === undefined || value === null)
-    throw new Error("Missing expected value");
-  return value;
-}
 
-const fresh = () => ({ reminded: new Set<string>() });
-const calm = { load1: 2, freeGb: 100 };
 
 void test("commit without the skill: deny once, then allow", () => {
   const state = fresh();
@@ -332,22 +282,6 @@ void test("--force-with-lease to a feature branch passes; plain force, + refspec
   ])
     assert.equal(act(c), "ask", c);
 });
-
-// Fake git for a bare lease push: the current branch, its upstream and origin/HEAD (null: the call fails).
-interface PushFixture {
-  branch?: string | null;
-  head?: string | null;
-  upstream?: string | null;
-}
-const fakePush = (f: PushFixture) => (argv: string[]) => {
-  const key = argv.includes("@{u}")
-    ? "upstream"
-    : argv.includes("symbolic-ref")
-      ? "head"
-      : "branch";
-  const v = f[key];
-  return v == null ? null : `${v}\n`;
-};
 
 void test("a bare --force-with-lease push asks on main, master or the default branch and when unreadable", async () => {
   const outcome = async (c: string, f: PushFixture | "none") =>
@@ -927,10 +861,6 @@ void test("every title in a command is read: heredocs, -F -, chains, payloads, g
   );
 });
 
-const decide = (command: string, facts: Partial<CommandEvaluationInput> = {}) =>
-  evaluateCommand({ command, state: fresh(), host: calm, rules, ...facts });
-const macEnv = { TMPDIR: "/var/folders/ab/xyz/T/" };
-
 void test("safe targets: temp dirs pass the risky guard", () => {
   for (const c of [
     "rm -rf /tmp/build",
@@ -1007,21 +937,6 @@ void test("safe targets: Windows temp paths", () => {
   );
 });
 
-// Fake git: one linked worktree per path with `ahead` unpushed commits and `status` porcelain output.
-const fakeGit =
-  (trees: Record<string, GitFixture | undefined>) => (argv: string[]) => {
-    const t = trees[argv[2] ?? ""];
-    if (!t) return null;
-    if (argv[3] === "rev-parse")
-      return t.main
-        ? "/r/.git\n/r/.git\n\n"
-        : `/r/.git/worktrees/x\n/r/.git\n${t.prefix ?? ""}\n`;
-    if (argv[3] === "status") return t.status ?? "";
-    if (argv[3] === "ls-files") return "";
-    if (argv[3] === "rev-list")
-      return t.fail ? null : `${String(t.ahead ?? 0)}\n`;
-  };
-
 void test("worktrees: merged or pushed and clean is allowed, rm or git worktree remove", async () => {
   const run = fakeGit({
     "/r/.claude/worktrees/x": {},
@@ -1067,35 +982,6 @@ void test("worktrees: unpushed, dirty, failing git, main checkout or subdir stil
   });
   assert.equal(decide("rm -rf a", { worktrees: throwing }).action, "ask");
 });
-
-// Fake git + gh for squash-merged worktrees: `ahead` commits on no remote, `pr` the merged PR head ('' none, null gh fails),
-// `inPr` whether HEAD is contained in it. gh runs with the worktree root as cwd.
-const fakeSquash =
-  (trees: Record<string, GitFixture | undefined>) =>
-  (argv: string[], cwd: string | undefined) => {
-    const t = trees[(argv[0] === "gh" ? cwd : argv[2]) ?? ""];
-    if (!t) return null;
-    if (argv[0] === "gh") {
-      if (argv.includes("--search")) return t.any ? "abc\n" : "";
-      return t.pr == null ? null : `${t.pr}\n`;
-    }
-    if (argv[3] === "ls-remote")
-      return t.archived ? `${ARCHIVE_OID}\trefs/archive/x\n` : "";
-    if (argv[3] === "rev-parse")
-      return `/r/.git/worktrees/x\n/r/.git\n\n${String(argv[2])}\n`;
-    if (argv[3] === "status") return t.status ?? "";
-    if (argv[3] === "ls-files") return "";
-    if (argv[3] === "rev-list") return "2\n";
-    if (argv[3] === "branch") return "fix/x\n";
-    if (argv[3] === "merge-base")
-      return argv[6] === ARCHIVE_OID
-        ? t.archived
-          ? ""
-          : null
-        : t.inPr === false
-          ? null
-          : "";
-  };
 
 void test("worktrees: squash-merged (merged PR, remote branch deleted) and clean is allowed", async () => {
   // `a`: a merged PR of its own name; `other`: a merged PR of another name; `kept`: an archive ref holds the tip
@@ -2132,25 +2018,6 @@ void test("a malformed spawn (non-string type or model) never throws and gets no
   }
 });
 
-const outcome = (
-  command: string,
-  facts: Partial<CommandEvaluationInput> = {},
-) => {
-  const d = evaluateCommand({
-    command,
-    state: fresh(),
-    host: calm,
-    readTool: true,
-    rules,
-    ...facts,
-  });
-  return d.remind
-    ? `remind:${String(d.rule)}`
-    : d.rule
-      ? `${d.action}:${d.rule}`
-      : d.action;
-};
-
 void test("git's global options before the subcommand hide no rule", () => {
   for (const [c, want] of [
     tuple("git -C x reset --hard", "ask:reset"),
@@ -2340,42 +2207,6 @@ void test("git commands that destroy uncommitted or unpushed work ask", () => {
   ])
     assert.equal(outcome(c), "allow", c);
 });
-
-const ARCHIVE_OID = "a".repeat(40);
-// Fake git + gh for branch deletes: `ahead` commits on no remote ref, `pr` the merged PR head, `inPr` the tip in it.
-const fakeBranches =
-  (branches: Record<string, GitFixture | undefined>) => (argv: string[]) => {
-    const search = argv.indexOf("--search");
-    // the fake tip of a branch is its name, so a search by tip finds the branch
-    const key =
-      search >= 0 ? argv[search + 1] : argv[0] === "gh" ? argv[4] : argv[5];
-    const b = branches[key ?? ""];
-    if (argv[0] === "gh") {
-      if (search >= 0) return b?.any ? "abc\n" : "";
-      return b?.pr == null ? null : `${b.pr}\n`;
-    }
-    if (argv[3] === "rev-parse")
-      return argv.includes("--verify")
-        ? `${(argv[5] ?? "").replace(/\^\{commit\}$/, "")}\n`
-        : "/r\n";
-    if (argv[3] === "symbolic-ref") return "origin/main\n";
-    if (argv[3] === "cat-file") return "";
-    // origin lists one archive ref; only a branch flagged `archived` sits inside it
-    if (argv[3] === "ls-remote")
-      return Object.values(branches).some((x) => x?.archived)
-        ? `${ARCHIVE_OID}\trefs/archive/x\n`
-        : "";
-    if (!b) return null;
-    if (argv[3] === "rev-list") return `${String(b.ahead ?? 0)}\n`;
-    if (argv[3] === "merge-base")
-      return argv[6] === ARCHIVE_OID
-        ? b.archived
-          ? ""
-          : null
-        : b.inPr === false
-          ? null
-          : "";
-  };
 
 void test("git branch -D asks unless the branch is pushed or in a merged PR", async () => {
   const run = fakeBranches({
@@ -2877,57 +2708,6 @@ void test("cd is followed up to the first branch, subshell or ||, and $PWD is th
     `cd ${S} && cd "$X" && rm -rf $PWD/a`,
   ])
     assert.notEqual(decide(c, { env }).action, "allow", c);
-});
-
-// Fake gh and git for remote branch deletes (`gh api` and `git push --delete`): per branch name, its PRs as the lookup
-// returns them, whether an open PR is based on it, and the remote tip.
-interface RefFixture {
-  base?: boolean;
-  prs?: {
-    state: string;
-    headRefOid: string;
-    closedAt?: string;
-    pushed?: string;
-  }[];
-  tip?: string;
-}
-const DAY_MS = 86_400_000;
-const daysAgo = (n: number) => new Date(Date.now() - n * DAY_MS).toISOString();
-const fakeRefs =
-  (
-    refs: Record<string, RefFixture | undefined>,
-    calls: [string[], string | undefined][] = [],
-    fail = false,
-  ) =>
-  (argv: string[], cwd?: string) => {
-    calls.push([argv, cwd]);
-    if (argv[0] === "git") {
-      if (argv.includes("ls-remote")) {
-        const tip = refs[argv.at(-1)?.replace("refs/heads/", "") ?? ""]?.tip;
-        return tip ? `${tip}\trefs/heads/x\n` : null;
-      }
-      return null;
-    }
-    if (argv[0] !== "gh") return null;
-    if (argv[1] === "pr") {
-      if (fail) return null;
-      const head = argv.indexOf("--head");
-      if (head >= 0)
-        return JSON.stringify(refs[argv[head + 1] ?? ""]?.prs ?? []);
-      const based = refs[argv[argv.indexOf("--base") + 1] ?? ""]?.base;
-      return based ? "9\n" : "";
-    }
-    const name = /git\/ref\/heads\/(.+)$/.exec(argv[2] ?? "")?.[1];
-    const tip = refs[name ?? ""]?.tip;
-    return tip != null ? `${tip}\n` : null;
-  };
-
-const merged = (oid: string) => ({ state: "MERGED", headRefOid: oid });
-const closed = (oid: string, days: number, pushedDays = days) => ({
-  state: "CLOSED",
-  headRefOid: oid,
-  closedAt: daysAgo(days),
-  pushed: daysAgo(pushedDays),
 });
 
 void test("a remote branch delete passes only when the branch is stale; anything else asks (G23)", async () => {
@@ -4359,10 +4139,6 @@ void test("run: the label check never throws and fails fast on a hang", () => {
   assert.equal(r.status, 0, r.stderr);
 });
 
-function tuple<T extends unknown[]>(...values: T): T {
-  return values;
-}
-
 void test("run: the approval, takeover and protected labels are all denied", () => {
   const facts: RunFacts = {
     labels: {
@@ -4565,73 +4341,6 @@ void test("protectedPathHit: an edit tool's repo-relative path against the floor
   );
 });
 
-// ---- Push scan
-
-const SHIP_SKILLS = new Set([
-  "github-pull-requests",
-  "repo-standard",
-  "ship",
-  "land",
-]);
-
-interface ScanWorld {
-  // The leak rows gitleaks prints for the first pass and for the private-config pass.
-  config?: object[];
-  gitleaks?: "missing";
-  leaks?: object[];
-  // Commits per range (default 1); the key is the range as passed to rev-list.
-  ahead?: Record<string, number>;
-  upstream?: boolean;
-  visibility?: string | null;
-}
-const fakeScan =
-  (world: ScanWorld = {}, calls: string[][] = []) =>
-  (argv: string[]) => {
-    calls.push(argv);
-    const line = argv.join(" ");
-    if (argv[0] === "gitleaks") {
-      if (world.gitleaks === "missing") return null;
-      return JSON.stringify(
-        argv.includes("--config") ? (world.config ?? []) : (world.leaks ?? []),
-      );
-    }
-    if (argv.includes("@{u}") && argv.includes("--abbrev-ref"))
-      return world.upstream === false ? null : "origin/feat/x\n";
-    if (argv.includes("rev-list"))
-      return `${String(world.ahead?.[argv.slice(3).join(" ")] ?? 1)}\n`;
-    if (line === "git rev-parse --show-toplevel") return "/r\n";
-    if (argv[0] === "gh")
-      return world.visibility === undefined ? "PUBLIC\n" : world.visibility;
-    return null;
-  };
-const leak = {
-  RuleID: "aws-access-token",
-  File: "app.env",
-  StartLine: 3,
-  Commit: "1234567890abcdef",
-  Secret: "AKIAIOSFODNN7EXAMPLE",
-  Match: "key = AKIAIOSFODNN7EXAMPLE",
-};
-// The range of every gitleaks run; each carries `--diff-merges=remerge`, which shows a merge commit's own changes.
-const scanned = (calls: string[][]) =>
-  calls
-    .filter((c) => c[0] === "gitleaks")
-    .map((c) => {
-      const opts = c[c.indexOf("--log-opts") + 1] ?? "";
-      assert.ok(opts.startsWith("--diff-merges=remerge "), opts);
-      return opts.slice("--diff-merges=remerge ".length);
-    });
-const verdict = async (
-  command: string,
-  world: ScanWorld = {},
-  env: Record<string, string> = {},
-  calls: string[][] = [],
-) =>
-  decide(command, {
-    loadedSkills: SHIP_SKILLS,
-    pushScan: await pushScanFacts(command, rules, fakeScan(world, calls), env),
-  });
-
 void test("push scan: the range is @{u}..HEAD with an upstream, the unpushed commits of a new branch, or a named source", async () => {
   const cases: [string, ScanWorld, string][] = [
     ["git push", {}, "@{u}..HEAD"],
@@ -4818,67 +4527,6 @@ void test("push scan: --all and --branches scan local branches, --mirror every l
   }
 });
 
-// ---- pr-batch
-
-interface BatchWorld {
-  below?: string[];
-  contains?: Record<string, string[]>;
-  diffs?: Record<string, string>;
-  branch?: string;
-  changed?: string;
-  fail?: boolean;
-  prs?: object[];
-  trees?: string;
-}
-const fakeBatch =
-  (world: BatchWorld = {}, calls: string[][] = []) =>
-  (argv: string[]) => {
-    calls.push(argv);
-    const line = argv.join(" ");
-    if (line === "git branch --show-current")
-      return `${world.branch ?? "feat/new"}\n`;
-    if (line === "git symbolic-ref --short refs/remotes/origin/HEAD")
-      return "origin/main\n";
-    if (line === "git rev-parse --show-toplevel") return "/r\n";
-    if (argv[1] === "merge-base" && argv[2] === "--is-ancestor") {
-      const head = defined(argv[3]).replace("origin/", "");
-      if (argv[4] === "HEAD") return world.below?.includes(head) ? "" : null;
-      const into = defined(argv[4]).replace("origin/", "");
-      return world.contains?.[into]?.includes(head) ? "" : null;
-    }
-    if (argv[1] === "merge-base") return "base\n";
-    if (argv[1] === "diff") {
-      const from = defined(argv[3]).split("..")[0] ?? "";
-      return world.diffs?.[from] ?? world.changed ?? "src/a.ts\n";
-    }
-    if (argv[1] === "worktree")
-      return world.trees ?? "worktree /r\nbranch refs/heads/feat/new\n";
-    if (argv[0] === "gh")
-      return world.fail ? null : JSON.stringify(world.prs ?? []);
-    return null;
-  };
-const pr = (number: number, head: string, ...paths: string[]) => ({
-  number,
-  headRefName: head,
-  files: paths.map((path) => ({ path })),
-});
-const batch = async (
-  command: string,
-  world: BatchWorld = {},
-  read: (path: string) => string | null = () => null,
-  calls: string[][] = [],
-) =>
-  decide(command, {
-    loadedSkills: SHIP_SKILLS,
-    prBatch: await prBatchFacts(
-      command,
-      rules,
-      fakeBatch(world, calls),
-      {},
-      read,
-    ),
-  });
-
 void test("pr-batch: a file shared with another open PR of yours denies, listing the four split reasons", async () => {
   const d = await batch("gh pr create --fill", {
     prs: [pr(7, "feat/old", "src/a.ts", "docs/x.md")],
@@ -4972,27 +4620,6 @@ void test("pr-batch: a stack layer needs no Split-Reason: the layer below is no 
     "pr-batch",
   );
 });
-
-// The layer-below exemption depends on the create's base: only a base that already holds the PR below keeps its
-// commits out of the new PR. Against the default branch or an unrelated branch the new PR carries #7's files and
-// pr-batch must still deny, with no stack facts involved.
-for (const command of [
-  "gh pr create --fill",
-  "gh pr create --base main --fill",
-  "gh pr create --base feat/unrelated --fill",
-  "glab mr create --fill",
-  'az repos pr create --title "feat: x"',
-])
-  void test(`pr-batch: \`${command}\` on a branch built on #7 still overlaps #7`, async () => {
-    const d = await batch(command, {
-      below: ["feat/a"],
-      changed: "src/a.ts\nsrc/b.ts\n",
-      diffs: { "origin/feat/a": "src/b.ts\n" },
-      prs: [pr(7, "feat/a", "src/a.ts")],
-    });
-    assert.equal(d.rule, "pr-batch");
-    assert.match(defined(d.reason), /PR #7/);
-  });
 
 void test("pr-batch: a create whose base holds the layer below (its head, or a descendant of it) is no overlap; gh stack submit is exempt", async () => {
   const world = {
