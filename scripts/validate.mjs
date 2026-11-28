@@ -445,6 +445,37 @@ function checkHooks(r) {
         }
     }
 }
+// Entry files other tools reference by path (a user's settings, install stubs, chezmoi, `--contract`, Codex hooks):
+// internals may move, these may not (docs/wip/separation-of-concerns.md, section 1).
+const PINNED_ENTRIES = [
+    "plugins/guard/hooks/guard.mjs",
+    "plugins/guard/hooks/stop.mjs",
+    "plugins/guard/hooks/lint.mjs",
+    "plugins/guard/hooks/awake.mjs",
+    "plugins/guard/hooks/mod.mjs",
+    "plugins/guard/hooks/opencode.mjs",
+    "plugins/guard/hooks/pi.mjs",
+    "plugins/hud/hooks/mod.mjs",
+    "plugins/hud/hooks/statusline.mjs",
+    "plugins/hud/hooks/pi-entry.mjs",
+    "plugins/hud/hooks/opencode-tui.mjs",
+    "plugins/sounds/hooks/mod.mjs",
+    "plugins/sounds/hooks/codex.mjs",
+    "plugins/sounds/hooks/opencode.mjs",
+    "plugins/sounds/hooks/pi.mjs",
+    "plugins/dev-tools/pi/subagent.mjs",
+    "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mjs",
+];
+function checkPinnedEntries(r) {
+    r.section("Pinned entry files exist");
+    const missing = PINNED_ENTRIES.filter((p) => !existsSync(join(REPO_ROOT, p)));
+    if (missing.length > 0) {
+        r.fail(`pinned entry files missing (other tools reference them by path; keep them, and move internals instead): ${missing.join(", ")}`);
+    }
+    else {
+        r.ok(`${String(PINNED_ENTRIES.length)} pinned entry files`);
+    }
+}
 const VSCODE_HOOK_EVENTS = new Set([
     "SessionStart",
     "SessionEnd",
@@ -764,6 +795,7 @@ export function run() {
     checkRepoVersionSync(r);
     checkBuildSync(r);
     checkHooks(r);
+    checkPinnedEntries(r);
     checkVscode(r);
     checkEvalCases(r);
     checkPiPackage(r);
