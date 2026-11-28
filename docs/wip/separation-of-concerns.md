@@ -1,6 +1,6 @@
 # Plan: separation of concerns across the plugins' TypeScript
 
-Status: plan only, no code changed. Baseline: `origin/main` at `85fdd34c` (guard run contract 3, #434, already landed). Line numbers below are at that commit; after `engine.mts` line ~2890 they drift by at most 30 lines from older snapshots. Owner skills: architecture-fitness (enforcement), design-patterns (module shapes), docs-sync (docs that name moved paths).
+Status: approved and implemented across the lane PRs (see "Implementation notes" at the end for what differs from the plan). Baseline: `origin/main` at `85fdd34c` (guard run contract 3, #434, already landed). Line numbers below are at that commit; after `engine.mts` line ~2890 they drift by at most 30 lines from older snapshots. Owner skills: architecture-fitness (enforcement), design-patterns (module shapes), docs-sync (docs that name moved paths).
 
 ## 1. Scope and constraints that shape every step
 
@@ -307,3 +307,14 @@ Gap to state plainly: authored `.mjs` files (`hud/hooks/{mod,agents,context,foot
 - `core/` counts `node:path` and `node:crypto` as pure (no I/O); `Date.now` is allowed (the protected-path time limit uses it).
 - Behaviour preservation is judged by the existing suites (`engine`, `corpus`, `guard`, `adapters`, `session`, `stop`, `rewrite`, `weather`, repo-sweep) plus `make e2e`; no new behavioural tests are written except the enforcement checks and the `NEVER_REGEN` sync test.
 - Worker split: one worker per step in the table; steps marked parallel run in one batch; every brief names its base branch (the previous layer for a stack) and the checks to run.
+
+## 8. Implementation notes (what differs from the plan)
+
+- Decisions applied: `eslint-plugin-import-x` only (1); small duplicates accepted (3); no per-PR version bumps, one patch bump per plugin at the end (4); no deeper separations (5); `engine.mts` stays the facade (6); tests untouched while code moves, then split (7); authored mods left alone (8); ratchet 500/1200 (10).
+- One PR per lane, all stacked on the enforcement PR: P0, guard (G1 to G7), hud (H1 to H3), sounds (K1), dev-tools (D1, D2).
+- Tool: a throwaway TypeScript-compiler script moved declarations by line range and recomputed imports, so each split is a pure move; it is not kept in the repo.
+- `runtime/services/harnesses.mts` (host identity from env and argv) lives in services, not adapters, because telemetry and the stop handler use it and services may not import adapters. Its argv and env are now arguments; the entries pass `process.argv` and `process.env`.
+- `onShell` stays one 430-line function in `runtime/handlers/on-shell.mts` (under the ratchet); splitting a function body is a redesign, not a move. `main` of `guard.mts` and `run` of `stop.mts` stay in their entries (about 120 and 190 lines) instead of a shared `adapters/command-hook.mts`.
+- `checker-run.mjs` is a child-process script, so it is exempt from the argv rule like an entry.
+- The engine tests split by the first engine symbol each test uses (`engine-<module>.test.mts`, with `engine-misc` for the rest and numbered parts for the largest); the guard hook tests (`guard-*`, `stop-*`, `adapters-*`) the same way, kept in `hooks/` because they spawn the entries.
+- Environment baseline, not caused by this work: `plugins/hud` `pi.test` "message_end rewrites the reply..." fails on `main`; `make e2e` fails for Copilot and opencode on `main` in this environment (CLI versions), Codex and pi pass.
