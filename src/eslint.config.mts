@@ -182,6 +182,7 @@ export default defineConfig(
     ignores: [
       "**/*.test.mts",
       "plugins/*/hooks/**",
+      "plugins/dev-tools/pi/subagent.mts",
       "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mts",
       "plugins/dev-tools/skills/host-hygiene/scripts/memory-lint.mts",
     ],
