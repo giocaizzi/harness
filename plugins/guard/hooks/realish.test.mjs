@@ -6,7 +6,7 @@ import { join, win32 } from "node:path";
 import { test } from "node:test";
 import { evaluateCommand, pushScanFacts } from "../core/engine.mjs";
 import { rules } from "../core/rules.mjs";
-import { readingsOf, realish } from "./guard.mjs";
+import { readingsOf, realish } from "../runtime/handlers/payload.mjs";
 // A Windows tree of links (lowercase, `\` paths); every other path is a plain directory or missing.
 const links = {
     "c:\\r\\d": "C:\\other",

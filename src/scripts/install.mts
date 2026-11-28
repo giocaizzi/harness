@@ -22,8 +22,8 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { codexRules } from "../plugins/guard/core/engine.mjs";
 import { rules } from "../plugins/guard/core/rules.mjs";
-import { antigravityHooks } from "../plugins/guard/hooks/describe.mjs";
-import { CODEX_RULES } from "../plugins/guard/hooks/guard.mjs";
+import { antigravityHooks } from "../plugins/guard/runtime/services/describe.mjs";
+import { CODEX_RULES } from "../plugins/guard/core/constants.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PLUGINS = join(REPO, "plugins");

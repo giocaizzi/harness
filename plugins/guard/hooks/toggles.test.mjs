@@ -7,11 +7,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { keepAwake } from "./awake.mjs";
-import { createGuard } from "./bridge.mjs";
-import { handle, pythonManager } from "./guard.mjs";
-import { lintFile } from "./lint.mjs";
-import { resultGate, stopCheck } from "./stop.mjs";
+import { keepAwake } from "../runtime/services/awake.mjs";
+import { createGuard } from "../adapters/bridge.mjs";
+import { handle } from "../runtime/handlers/handle.mjs";
+import { pythonManager } from "../runtime/services/host-facts.mjs";
+import { lintFile } from "../runtime/services/lint.mjs";
+import { resultGate } from "../runtime/handlers/stop/result-gate.mjs";
+import { stopCheck } from "../runtime/handlers/stop/stop-check.mjs";
 for (const k of [
     "GUARD_RULES",
     "GUARD_STOP_CHECK",
