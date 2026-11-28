@@ -25,7 +25,7 @@ On GitHub the sweep does everything above. On other forges (GitLab, Azure DevOps
 
 ## Run it by hand
 
-The script is `skills/host-hygiene/scripts/repo-sweep.mjs` in dev-tools (the installed plugin, or a checkout). Dry run first, read the table, then apply:
+The script is `skills/host-hygiene/scripts/repo-sweep.mjs` in dev-tools (the installed plugin, or a checkout). It is only the entry (usage, arguments, exit code); the work is split by concern in `scripts/sweep/`: `config` (env and flags), `process` and `git` helpers, `context` (the repo's worktrees and origin), `origin` (PR and branch facts from `gh`), `scan` (gitleaks), `content-proof` (landed by content), `classify` (what each item becomes), `apply` (the deletes and archives), `report`, and `sweep` (lock, stamp and the run). Dry run first, read the table, then apply:
 
 ```bash
 node <dev-tools>/skills/host-hygiene/scripts/repo-sweep.mjs            # dry run: what would be deleted, archived, listed
