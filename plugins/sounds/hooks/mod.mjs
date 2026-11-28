@@ -1,7 +1,7 @@
 // Claude Code mod (hooks.json `modules`; Copilot ignores the key): a toast and a sound for each limit, context and
 // prompt-cache alert, and a sound for each way a turn ends. Every sound is a `userConfig` picker in /config.
 import { atom, read, update } from 'claude-code'
-import { TTL_MS, alerts, ciNotice, clock, turnNotice, turnSound } from './alerts.mjs'
+import { TTL_MS, alerts, ciNotice, clock, turnNotice, turnSound } from '../core/alerts.mjs'
 
 // The last main-loop turn: when it ended, and the alert levels raised so far.
 const last = atom({ plugin: 'sounds', key: 'last' }, null)
