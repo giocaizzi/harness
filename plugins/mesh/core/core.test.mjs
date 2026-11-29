@@ -16,6 +16,7 @@ const entry = (over = {}) => ({
     pidStartedAt: null,
     cwd: "/w/app",
     repo: "/w/app",
+    worktree: "/w/app",
     branch: "main",
     startedAt: 1,
     updatedAt: 1,
@@ -76,6 +77,23 @@ void test("liveness: a dead pid is dead; a recycled pid (other start time) is de
     assert.equal(parseEtime("05:09"), 309);
     assert.equal(parseEtime("1-02:03:04"), 93784);
     assert.equal(parseEtime("garbage"), null);
+});
+void test("schema: an entry written before worktrees were recorded parses with worktree null; a non-string worktree is refused", () => {
+    const old = { ...entry() };
+    delete old.worktree;
+    assert.equal("worktree" in old, false);
+    const parsed = parseEntry(old);
+    assert.deepEqual(parsed, { ok: true, value: entry({ worktree: null }) });
+    assert.equal(parseEntry({ ...entry(), worktree: 3 }).ok, false);
+    assert.equal(parseEntry({ ...entry(), worktree: null }).ok, true);
+});
+void test("topic: a worktree topic names one worktree; the repo topic spans them all", () => {
+    const here = entry({ worktree: "/w/app" });
+    const there = entry({ worktree: "/w/wt/feat" });
+    assert.ok(matchesTopic(here, "worktree:/w/app"));
+    assert.equal(matchesTopic(there, "worktree:/w/app"), false);
+    assert.ok(matchesTopic(there, "repo:/w/app"));
+    assert.equal(matchesTopic(entry({ worktree: null }), "worktree:/w/app"), false);
 });
 void test("schema: a valid entry and message parse; every malformed shape is refused with a reason", () => {
     assert.deepEqual(parseEntry(JSON.parse(JSON.stringify(entry()))), {

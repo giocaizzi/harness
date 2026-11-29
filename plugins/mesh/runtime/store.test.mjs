@@ -14,6 +14,7 @@ const entry = (id, over = {}) => ({
     pidStartedAt: null,
     cwd: "/w",
     repo: "/w",
+    worktree: null,
     branch: null,
     startedAt: 1,
     updatedAt: 1,

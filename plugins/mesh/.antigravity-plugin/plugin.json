@@ -1,7 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "mesh",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "A local, daemon-free mesh between the coding-agent sessions on one machine: each session registers, finds its peers, messages one or broadcasts, and is removed when it closes; peer messages reach the model at the next turn boundary. Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity.",
   "author": {
     "name": "giocaizzi",

@@ -20,6 +20,7 @@ if (!opened.ok) {
     pidStartedAt: probe(process.pid).startedAt,
     cwd: process.cwd(),
     repo: null,
+    worktree: null,
     branch: null,
   });
   const text = process.argv.slice(2).join(" ");

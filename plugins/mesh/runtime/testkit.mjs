@@ -47,6 +47,7 @@ export function enroll(r, over) {
         pidStartedAt: null,
         cwd: "/work/app",
         repo: "/work/app",
+        worktree: "/work/app",
         branch: "main",
         ...over,
     });

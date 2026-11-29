@@ -30,7 +30,7 @@ const USAGE = `usage: mesh <command> [options]
   send <id|name> <text|-> [--json]      message one session (a unique id prefix works)
   broadcast <text|-> [--all] [--topic kind:value] [--json]
                                         message every live session in this repo; --all: the whole machine;
-                                        topics: repo:<path>, cwd:<path>, branch:<name>, harness:<name>, name:<name>
+                                        topics: repo:<path> (all its worktrees), worktree:<path>, cwd:<path>, branch:<name>, harness:<name>, name:<name>
   read [--json]                         take the messages waiting for this session
   rename <name>                         change this session's name
   inbound <accept|hold|refuse>          deliver, hold (count only) or drop mail for this session

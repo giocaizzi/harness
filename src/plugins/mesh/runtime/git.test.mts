@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import { workFacts } from "./git.mjs";
+import { enroll, rig } from "./testkit.mjs";
+import { run, type Run } from "./process.mjs";
+
+/** A runner that answers the three rev-parse questions; null stands for git failing. */
+const git =
+  (answers: {
+    common: string | null;
+    top: string | null;
+    head: string | null;
+  }): Run =>
+  (_command, args) => {
+    if (args.includes("--git-common-dir")) return answers.common;
+    if (args.includes("--show-toplevel")) return answers.top;
+    return answers.head;
+  };
+
+void test("workFacts: a plain checkout is its own repo and worktree", () => {
+  assert.deepEqual(
+    workFacts(
+      "/nonexistent/app/sub",
+      git({
+        common: "/nonexistent/app/.git\n",
+        top: "/nonexistent/app\n",
+        head: "main\n",
+      }),
+    ),
+    {
+      cwd: "/nonexistent/app/sub",
+      repo: "/nonexistent/app",
+      worktree: "/nonexistent/app",
+      branch: "main",
+    },
+  );
+});
+
+void test("workFacts: a linked worktree keeps the main checkout as its repo", () => {
+  assert.deepEqual(
+    workFacts(
+      "/nonexistent/wt/feat",
+      git({
+        common: "/nonexistent/app/.git",
+        top: "/nonexistent/wt/feat",
+        head: "feat",
+      }),
+    ),
+    {
+      cwd: "/nonexistent/wt/feat",
+      repo: "/nonexistent/app",
+      worktree: "/nonexistent/wt/feat",
+      branch: "feat",
+    },
+  );
+});
+
+void test("workFacts: a bare repository is the common directory, with no worktree", () => {
+  assert.deepEqual(
+    workFacts(
+      "/nonexistent/app.git",
+      git({ common: "/nonexistent/app.git", top: null, head: "main" }),
+    ),
+    {
+      cwd: "/nonexistent/app.git",
+      repo: "/nonexistent/app.git",
+      worktree: null,
+      branch: "main",
+    },
+  );
+});
+
+void test("workFacts: a detached head has no branch; outside git everything is null", () => {
+  assert.equal(
+    workFacts(
+      "/nonexistent/a",
+      git({ common: "/nonexistent/.git", top: "/nonexistent", head: "HEAD" }),
+    ).branch,
+    null,
+  );
+  assert.deepEqual(
+    workFacts("/nonexistent/a", git({ common: null, top: null, head: null })),
+    { cwd: "/nonexistent/a", repo: null, worktree: null, branch: null },
+  );
+});
+
+void test("real git: two worktrees share a repo, differ in worktree, and the default broadcast crosses them", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "mesh-git-")));
+  const r = rig();
+  try {
+    const main = join(root, "app");
+    const linked = join(root, "linked");
+    mkdirSync(main);
+    const g = (cwd: string, ...args: string[]): void => {
+      execFileSync(
+        "git",
+        [
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@example.invalid",
+          "-c",
+          "commit.gpgsign=false",
+          ...args,
+        ],
+        { cwd, stdio: "ignore" },
+      );
+    };
+    g(main, "init", "-q", "-b", "main");
+    g(main, "commit", "-q", "--allow-empty", "-m", "init");
+    g(main, "worktree", "add", "-q", linked, "-b", "feat");
+
+    const a = workFacts(main, run);
+    const b = workFacts(linked, run);
+    assert.equal(a.repo, main);
+    assert.equal(b.repo, a.repo);
+    assert.equal(a.worktree, main);
+    assert.equal(b.worktree, linked);
+    assert.equal(b.branch, "feat");
+
+    enroll(r, { id: "claude-a", ...a });
+    enroll(r, { id: "omp-b", harness: "omp", ...b });
+    const sent = r.mesh.broadcast("claude-a", "hello worktree", {});
+    assert.ok("sent" in sent);
+    assert.deepEqual(
+      sent.sent.map((e) => e.id),
+      ["omp-b"],
+    );
+    assert.equal(r.store.pending("omp-b").length, 1);
+  } finally {
+    r.cleanup();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
