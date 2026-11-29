@@ -5,7 +5,6 @@ import type {
   Facts,
   WorkItemReference,
 } from "../core/types.mjs";
-import { glyph, ICON } from "../core/format/display.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
@@ -15,57 +14,6 @@ import { refsRule } from "../core/rewrite/work-items.mjs";
 import { settings, FEATURES } from "../core/rewrite/settings.mjs";
 import { rewrite } from "../core/rewrite/rewrite.mjs";
 import { stat } from "node:fs/promises";
-
-export interface PiStatusArgs {
-  pct?: number | null;
-  model?: string | null;
-  repo?: (RepoState & { links?: ForgeRepoInfo | null }) | null;
-  agents?: { agent?: string; model?: string; thinking?: string }[];
-}
-
-export function piStatus({
-  pct,
-  model,
-  repo,
-  agents = [],
-}: PiStatusArgs): string {
-  const parts: string[] = [];
-  if (pct != null)
-    parts.push(`[${glyph(pct)} ctx:${String(Math.round(pct))}%]`);
-  if (model) parts.push(`[${ICON.model ?? ""} ${model}]`);
-  const pr = repo?.pr;
-  if (pr) {
-    const icon =
-      pr.state === "merged"
-        ? (ICON.merged ?? "")
-        : pr.ci === "pending"
-          ? (ICON.pending ?? "")
-          : (ICON.pr ?? "");
-    const ci =
-      pr.ci === "fail"
-        ? " ✗"
-        : pr.total
-          ? ` ${String(pr.passed)}/${String(pr.total)}`
-          : "";
-    parts.push(
-      `[${icon} #${String(pr.number)}${pr.state === "open" ? ci : ` ${pr.state}`}]`,
-    );
-  }
-  if (repo?.ahead || repo?.behind)
-    parts.push(
-      `[${ICON.sync ?? ""} ↑${String(repo.ahead)} ↓${String(repo.behind)}]`,
-    );
-  const c = repo?.changes;
-  if (c && (c.files || c.untracked))
-    parts.push(
-      `[${ICON.changes ?? ""} ${String(c.files + c.untracked)} +${String(c.added)} -${String(c.removed)}]`,
-    );
-  for (const a of agents)
-    parts.push(
-      `[${ICON.agents ?? ""} ${[a.agent, a.model, a.thinking].filter((x): x is string => Boolean(x)).join(" · ")}]`,
-    );
-  return parts.join(" ");
-}
 
 export interface PiMessageBlock {
   type: string;
@@ -175,74 +123,16 @@ export default function hudExtension(
 ): void {
   let repo: (RepoState & { links: ForgeRepoInfo | null }) | null = null;
   let facts: Facts | null = null;
-  const agents = new Map<
-    string,
-    { agent?: string; model?: string; thinking?: string }
-  >();
-  const draw = (ctx: Record<string, unknown>): void => {
-    try {
-      if (!ctx.hasUI) return;
-      const getUsage = ctx.getContextUsage as
-        (() => { percent?: number }) | undefined;
-      const usage = getUsage?.();
-      const pct = usage?.percent ?? null;
-      const modelObj = ctx.model as { id?: string } | undefined;
-      const ui = ctx.ui as { setStatus: (k: string, v: string) => void };
-      ui.setStatus(
-        "hud",
-        piStatus({
-          pct,
-          model: modelObj?.id,
-          repo,
-          agents: [...agents.values()],
-        }),
-      );
-    } catch {
-      // ignore
-    }
-  };
   const refresh = async (ctx: Record<string, unknown>): Promise<void> => {
     try {
       repo = await (deps.readRepo ?? readRepo)(ctx.cwd as string);
     } catch {
       repo = null;
     }
-    draw(ctx);
   };
   pi.on("session_start", (_e, ctx) => {
     facts = null;
-    agents.clear();
     void refresh(ctx);
-  });
-  pi.on("turn_end", (_e, ctx) => {
-    draw(ctx);
-  });
-  pi.on("tool_execution_start", (e, ctx) => {
-    if (e.toolName !== "subagent") return;
-    const args = e.args as { agent?: string } | undefined;
-    const modelObj = ctx.model as { id?: string } | undefined;
-    agents.set(e.toolCallId as string, {
-      agent: args?.agent,
-      model: modelObj?.id,
-    });
-    draw(ctx);
-  });
-  pi.on("tool_execution_update", (e, ctx) => {
-    const callId = e.toolCallId as string;
-    const a = agents.get(callId);
-    const partial = e.partialResult as
-      { details?: { model?: string; thinking?: string } } | undefined;
-    const d = partial?.details;
-    if (!a || !d?.thinking) return;
-    agents.set(callId, {
-      ...a,
-      model: typeof d.model === "string" ? d.model.split("/").pop() : a.model,
-      thinking: d.thinking,
-    });
-    draw(ctx);
-  });
-  pi.on("tool_execution_end", (e, ctx) => {
-    if (agents.delete(e.toolCallId as string)) draw(ctx);
   });
   pi.registerCommand?.("refresh-refs", {
     description:

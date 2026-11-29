@@ -7,7 +7,7 @@
 // Besides the checks every harness gets (run.mjs), `native` proves what only a native host can show, each from the
 // host's own events and the model's own requests: the guard's denials on `bash` and on the same tool called from
 // `eval`, the boundary of plain eval `sh()`, a protected multi-path edit, a native skill read, the main turn's
-// `session_stop` continuation; hud's `setStatus` footer, the task tool's progress rows and the display-only reply
+// `session_stop` continuation; the absence of any hud `setStatus` footer, the task tool's progress rows and the display-only reply
 // renderer (in a PTY this process owns, so no terminal control sequence reaches the caller's terminal); sounds' one
 // completion dispatch per run, and none for a run that continues, awaits async work or is aborted.
 import {
@@ -1248,7 +1248,7 @@ async function uiRun(
   return { ...value, clips: await dispatched(log, PLAYS ? expected : 0) };
 }
 
-// A task spawn: hud's footer follows the child through the task tool's progress rows, and the main run ends twice, once
+// A task spawn: the task tool reports the child through its progress rows, hud draws no footer, and the main run ends twice, once
 // awaiting the child's async work and once for good.
 async function taskCase(c: Ctx): Promise<string[]> {
   const { rpc, clips, failures } = await uiRun(
@@ -1264,9 +1264,9 @@ async function taskCase(c: Ctx): Promise<string[]> {
     2,
   );
   const status = statuses(rpc.frames);
-  if (!status.some((t) => /\[[^\]]*mock\]/.test(t)))
+  if (status.length > 0)
     failures.push(
-      `no extension_ui_request setStatus with key hud naming the model: ${show(status.slice(0, 2))}`,
+      `hud set a footer status, OMP's statusline is native: ${show(status.slice(0, 2))}`,
     );
   const rows = progressRows(rpc.frames);
   const running = rows.find(
@@ -1285,13 +1285,6 @@ async function taskCase(c: Ctx): Promise<string[]> {
     );
   if (!rows.some((r) => r.status === "completed"))
     failures.push("the task tool never reported its child completed");
-  // The fixture agent names its model by pattern (`mock/mo*`): the footer shows what ran, never what was asked for.
-  if (!status.some((t) => t.includes("e2e-probe · mock/mock · off")))
-    failures.push(
-      `the footer never showed the running child with its observed model and effort: ${show(status.slice(-2))}`,
-    );
-  if (status.some((t) => t.includes("mo*")))
-    failures.push("the footer showed a model selector pattern");
   const ends = endsOf(rpc);
   if (ends.length < 2 || ends[0]?.awaitingAsyncWork !== true)
     failures.push(
@@ -1393,8 +1386,8 @@ async function tuiRun(
         return false;
       };
       try {
-        if (!(await tui.until(() => /ctx:\d+%/.test(tui.screen()), 20_000)))
-          failures.push("the interface never drew its footer");
+        if (!(await tui.until(() => tui.screen().trim().length > 0, 20_000)))
+          failures.push("the interface never drew");
         else if (!(await submit("e2e-tui one")))
           failures.push("the first prompt never reached the model");
         else if (
@@ -1431,42 +1424,34 @@ async function tuiRun(
 async function tuiCase(c: Ctx): Promise<string[]> {
   const failures: string[] = [];
   const sessions = join(c.root, "tui-sessions");
-  const hudJson = join(agentDir(c.env), "hud.json");
-  writeFileSync(hudJson, JSON.stringify({ hyperlinks: true }));
-  try {
-    const { screen, entries } = await tuiRun(c, sessions, failures);
-    if (!/\[[^\]\n]*ctx:\d+%\] \[[^\]\n]*mock\]/.test(screen))
-      failures.push("the screen has no hud footer (context and model)");
-    // no frame, the streaming one included, shows any of the token past its prefix
-    if (screen.includes(SECRET.slice(4, 14)))
-      failures.push("a frame drew the token's characters as streamed");
-    if (screen.includes(SECRET))
-      failures.push("the screen drew the secret as the model wrote it");
-    if (!screen.includes(MASKED))
-      failures.push("the screen did not mask the secret");
-    if (!screen.includes(`giocaizzi/harness#12 (${ISSUE})`))
-      failures.push("the screen did not link the issue URL");
-    const stored = existsSync(sessions)
-      ? readdirSync(sessions)
-          .filter((f) => f.endsWith(".jsonl") && !f.startsWith("."))
-          .map((f) => readFileSync(join(sessions, f), "utf8"))
-          .join("\n")
-      : "";
-    if (!stored.includes(SECRET) || stored.includes(MASKED))
-      failures.push(
-        "the stored session is not the reply as the model wrote it",
-      );
-    if (
-      !entries.some(
-        (e) => e.prompt.includes("e2e-tui two") && e.prompt.includes(SECRET),
-      )
+  const { screen, entries } = await tuiRun(c, sessions, failures);
+  if (/\[[^\]\n]*ctx:\d+%\]/.test(screen))
+    failures.push("the screen has a hud footer, OMP's statusline is native");
+  // no frame, the streaming one included, shows any of the token past its prefix
+  if (screen.includes(SECRET.slice(4, 14)))
+    failures.push("a frame drew the token's characters as streamed");
+  if (screen.includes(SECRET))
+    failures.push("the screen drew the secret as the model wrote it");
+  if (!screen.includes(MASKED))
+    failures.push("the screen did not mask the secret");
+  if (!screen.includes(`giocaizzi/harness#12 (${ISSUE})`))
+    failures.push("the screen did not link the issue URL");
+  const stored = existsSync(sessions)
+    ? readdirSync(sessions)
+        .filter((f) => f.endsWith(".jsonl") && !f.startsWith("."))
+        .map((f) => readFileSync(join(sessions, f), "utf8"))
+        .join("\n")
+    : "";
+  if (!stored.includes(SECRET) || stored.includes(MASKED))
+    failures.push("the stored session is not the reply as the model wrote it");
+  if (
+    !entries.some(
+      (e) => e.prompt.includes("e2e-tui two") && e.prompt.includes(SECRET),
     )
-      failures.push("the next model request did not carry the original reply");
-    if (entries.some((e) => e.prompt.includes(MASKED)))
-      failures.push("a model request carried the masked reply");
-  } finally {
-    rmSync(hudJson, { force: true });
-  }
+  )
+    failures.push("the next model request did not carry the original reply");
+  if (entries.some((e) => e.prompt.includes(MASKED)))
+    failures.push("a model request carried the masked reply");
   return failures;
 }
 
