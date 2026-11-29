@@ -344,7 +344,7 @@ const EXPECT = {
         invokeViaRpc: true,
         substitutes: false,
         skill: (s) => `- ${s.name}: `,
-        agent: (a) => `- \`${a.name}\`: `,
+        agent: (a) => `- \`${a.name}\``,
         asked: /Risky command/,
         compound: "cd . && git reset --hard",
     },

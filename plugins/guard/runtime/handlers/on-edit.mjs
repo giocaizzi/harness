@@ -29,9 +29,9 @@ export function onEdit(input, state, deps, ctx) {
             raw: f.raw,
             readings: readingsOf(f),
         }));
-        const loop = files.find((f) => f.readings.includes(null));
-        if (loop !== undefined)
-            return denyEdit(`${rules.run.protectedWhy} \`${loop.name}\` goes through too many symbolic links to be checked; leave it alone.`);
+        const unresolved = files.find((f) => f.readings.includes(null));
+        if (unresolved !== undefined)
+            return denyEdit(`${rules.run.protectedWhy} \`${unresolved.name}\` could not be resolved safely; leave it alone.`);
         // the adapter could not list every file the call writes (a broad walk, a language server's own edit)
         if (isRecord(input.tool_input) && input.tool_input.pathsIncomplete === true)
             return denyEdit(`${rules.run.protectedWhy} This call can write files that cannot all be named before it runs; narrow it to named files, or leave it to the owner.`);

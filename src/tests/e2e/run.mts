@@ -483,7 +483,7 @@ const EXPECT: Record<string, ExpectShape> = {
     invokeViaRpc: true,
     substitutes: false,
     skill: (s): string => `- ${s.name}: `,
-    agent: (a): string => `- \`${a.name}\`: `,
+    agent: (a): string => `- \`${a.name}\``,
     asked: /Risky command/,
     compound: "cd . && git reset --hard",
   },

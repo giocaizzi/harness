@@ -53,10 +53,10 @@ export function onEdit(
       raw: f.raw,
       readings: readingsOf(f),
     }));
-    const loop = files.find((f) => f.readings.includes(null));
-    if (loop !== undefined)
+    const unresolved = files.find((f) => f.readings.includes(null));
+    if (unresolved !== undefined)
       return denyEdit(
-        `${rules.run.protectedWhy} \`${loop.name}\` goes through too many symbolic links to be checked; leave it alone.`,
+        `${rules.run.protectedWhy} \`${unresolved.name}\` could not be resolved safely; leave it alone.`,
       );
     // the adapter could not list every file the call writes (a broad walk, a language server's own edit)
     if (isRecord(input.tool_input) && input.tool_input.pathsIncomplete === true)

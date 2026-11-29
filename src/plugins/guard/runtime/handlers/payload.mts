@@ -7,6 +7,7 @@ import {
   existsSync,
   lstatSync,
   readlinkSync,
+  realpathSync,
 } from "node:fs";
 import { units, commandWords } from "../../core/shell.mjs";
 import { analysis } from "../../core/engine.mjs";
@@ -229,6 +230,7 @@ export interface LinkEnv {
   >;
   isLink: (path: string) => boolean;
   readLink: (path: string) => string;
+  realPath?: (path: string) => string;
 }
 
 const linkEnv: LinkEnv = {
@@ -236,6 +238,7 @@ const linkEnv: LinkEnv = {
   path: { dirname, isAbsolute, join, parse, resolve, sep },
   isLink: (p) => lstatSync(p).isSymbolicLink(),
   readLink: readlinkSync,
+  realPath: realpathSync.native,
 };
 
 export function realish(
@@ -277,6 +280,30 @@ export function realish(
         ...split(isAbsolute(target) ? target.slice(cur.length) : target),
       );
     } else if (missing) cur = next;
+  }
+  // Windows may spell the same directory with a short name that is not a symlink. Canonicalize the nearest
+  // existing ancestor after resolving links and `..`, keeping the missing suffix for files a write will create.
+  if (env.platform === "win32" && env.realPath) {
+    let ancestor = cur;
+    let suffix = "";
+    for (;;) {
+      try {
+        return slashes(join(env.realPath(ancestor), suffix));
+      } catch (error) {
+        if (
+          !isRecord(error) ||
+          (error.code !== "ENOENT" && error.code !== "ENOTDIR")
+        )
+          return null;
+        const parent = dirname(ancestor);
+        if (parent === ancestor) return null;
+        suffix = join(
+          ancestor.slice(parent.length).replace(/^[\\/]+/, ""),
+          suffix,
+        );
+        ancestor = parent;
+      }
+    }
   }
   return slashes(cur);
 }

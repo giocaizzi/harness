@@ -86,6 +86,8 @@ OMP maps its own events (`hooks/omp.mjs`, source `src/plugins/guard/hooks/omp.mt
 
 **Boundary.** The guard sees what OMP dispatches as a tool call, including `tool.bash`, `tool.read`, `tool.write`, `tool.edit` and `tool.ast_edit` called from inside `eval`. Plain `sh()` in `eval` and arbitrary JavaScript or Python in it call the shell or the file system directly, so they are not tool calls and are not guarded. The guard does not sandbox `eval` or turn it off ([compatibility.md](compatibility.md#omp)).
 
+Windows edit roots and targets are compared in their native physical spelling, including short directory aliases. A new file keeps its missing suffix under the canonical existing parent; resolving an alias does not bypass the protected-path check.
+
 Protected-path enforcement fails closed for writing LSP operations, staged `resolve` applies and filesystem-capable URI writes whose complete target set is unavailable. Read-only LSP calls, previews and `reject` still work; use `edit` or `write` with named files to apply changes in a protected run. AST globs and directories are expanded asynchronously, with a 20,000-entry bound and no walk starting at the home directory or filesystem root; a protected run denies a call if its target set cannot be fully enumerated. This is a safety restriction, not an OS sandbox; [the upstream target-visibility contract](https://github.com/giocaizzi/harness/issues/446#issuecomment-7248886073) tracks lifting it without a bypass.
 
 ## Decisions
