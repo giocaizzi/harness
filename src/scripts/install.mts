@@ -2,9 +2,9 @@
 // Install what a harness cannot take from the marketplace, from this checkout, on every OS (plain copies, no
 // symlinks). Re-run after `git pull`; files a previous run installed and this one no longer ships are removed.
 //   node scripts/install.mjs codex        agents (.generated/codex/*.toml) -> $CODEX_HOME/agents (default ~/.codex), guard prompt rules -> rules/
-//   node scripts/install.mjs opencode     skills, agents and the guard and sounds plugins -> $XDG_CONFIG_HOME/opencode (default ~/.config),
+//   node scripts/install.mjs opencode     skills, agents and the guard, mesh and sounds plugins -> $XDG_CONFIG_HOME/opencode (default ~/.config),
 //                                         hud's TUI plugin -> its tui.json
-//   node scripts/install.mjs antigravity  skills, agents (.generated/antigravity/*.md) -> $GEMINI_CONFIG_DIR (default ~/.gemini/config), guard hooks -> hooks.json
+//   node scripts/install.mjs antigravity  skills, agents (.generated/antigravity/*.md) -> $GEMINI_CONFIG_DIR (default ~/.gemini/config), guard and mesh hooks -> hooks.json
 // Claude Code, Copilot CLI and VS Code install from the marketplace, Codex its plugins too, pi with
 // `pi install git:github.com/giocaizzi/harness`: see docs/install.md.
 import {
@@ -23,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { codexRules } from "../plugins/guard/core/engine.mjs";
 import { rules } from "../plugins/guard/core/rules.mjs";
 import { antigravityHooks } from "../plugins/guard/runtime/services/describe.mjs";
+import { antigravityHooks as meshAntigravityHooks } from "../plugins/mesh/core/antigravity.mjs";
 import { CODEX_RULES } from "../plugins/guard/core/constants.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,8 +53,15 @@ export function plan(harness: string): PlanItem[] {
       [null, join("rules", CODEX_RULES), codexRules(rules)],
     ];
   if (harness === "opencode") {
-    const stub = (plugin: string): string =>
-      `// Installed by giocaizzi/harness scripts/install.mjs; re-run it after a pull.\nexport * from ${JSON.stringify(pathToFileURL(join(PLUGINS, plugin, "hooks", "opencode.mjs")).href)}\n`;
+    // opencode 2 loads a plugin's default export, which `export *` does not forward; mesh is the plugin that has one.
+    const stub = (plugin: string): string => {
+      const source = JSON.stringify(
+        pathToFileURL(join(PLUGINS, plugin, "hooks", "opencode.mjs")).href,
+      );
+      const forwardDefault =
+        plugin === "mesh" ? `export { default } from ${source}\n` : "";
+      return `// Installed by giocaizzi/harness scripts/install.mjs; re-run it after a pull.\n${forwardDefault}export * from ${source}\n`;
+    };
     return [
       ...plugins().flatMap((p) =>
         ls(join(p, "skills"))
@@ -71,7 +79,7 @@ export function plan(harness: string): PlanItem[] {
             join("agents", f.name),
           ]),
       ),
-      ...["guard", "sounds"].map((plugin): PlanItem => [
+      ...["guard", "mesh", "sounds"].map((plugin): PlanItem => [
         null,
         join("plugins", `giocaizzi-${plugin}.js`),
         stub(plugin),
@@ -81,7 +89,10 @@ export function plan(harness: string): PlanItem[] {
   if (harness === "antigravity") {
     const agyHooks =
       JSON.stringify(
-        { "giocaizzi-guard": antigravityHooks(join(PLUGINS, "guard")) },
+        {
+          "giocaizzi-guard": antigravityHooks(join(PLUGINS, "guard")),
+          "giocaizzi-mesh": meshAntigravityHooks(join(PLUGINS, "mesh")),
+        },
         null,
         2,
       ) + "\n";

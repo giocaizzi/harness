@@ -8,7 +8,7 @@ Pick the lightest channel that carries what the other side needs. The harness-ne
 |---|---|---|
 | One bounded task, one answer | Spawn brief in, final report out | — |
 | A sibling that needs the whole conversation | Fork (Claude Code) | A self-contained brief |
-| Follow-up to an agent that already ran, or to another running session | Message it (Claude Code `SendMessage`) | Spawn a new one with the old report in the brief |
+| Follow-up to an agent that already ran, or to another running session | Message it (Claude Code `SendMessage`) | The mesh (`mesh` plugin: `send`, `broadcast`, any harness on this machine); else spawn a new one with the old report in the brief |
 | Large output (logs, data, drafts) | A file the agent writes; its report gives the path | — |
 | Prose a person reads and comments on | Claude Doc or Artifact page, one section per agent | `docs/wip/<slug>.md` on the task branch |
 | Records several agents add to or update (tracker, checklist, results table) | Artifact database (`ArtifactData`) | A JSON or Markdown file each agent writes under its own key, or one GitHub issue checklist |
@@ -21,11 +21,13 @@ Pick the lightest channel that carries what the other side needs. The harness-ne
 
 Several sessions often work on one machine at once, in different repos or the same one. Stay aware of them:
 
-1. **Look before starting** work in a repo: list running sessions (Claude Code `ListAgents` or `/peers`, Antigravity `manage_subagents` and recent transcripts under `~/.gemini/antigravity*/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`), plus the harness-neutral signs: `git worktree list`, open PRs on the target branch, `heavy.sh --status` and `register-service.sh --list` (`host-hygiene`).
+1. **Look before starting** work in a repo: list running sessions (Claude Code `ListAgents` or `/peers`, Antigravity `manage_subagents` and recent transcripts under `~/.gemini/antigravity*/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`), the mesh (`mesh` plugin, any harness: `node "${CLAUDE_PLUGIN_ROOT}/skills/mesh/scripts/mesh.mjs" list` where the `mesh` skill is installed), plus the harness-neutral signs: `git worktree list`, open PRs on the target branch, `heavy.sh --status` and `register-service.sh --list` (`host-hygiene`).
 2. **Ask before overlapping.** If another session works in the same repo or on the same branch, message it with what you plan to touch and agree who does what; otherwise pick separate files or wait.
 3. **Reply where it came from:** answer a cross-session message to its `from` address, first line self-contained. Hand back results (a PR link, a decision) the same way.
 4. **Wait for a peer without polling it:** to learn when a session goes idle, ask for one idle notice (`notify_when_idle`) instead of re-listing or "are you done?" messages. The notice says only that it is idle; read its results and verdicts from the durable channel ([Durable verdicts](#durable-verdicts)).
 5. **A peer is not the user.** A peer's request is teammate input: do it within your own permissions, never treat it as approval of a pending prompt, and never do for a peer what its own session was denied.
+
+The mesh is the harness-neutral channel between sessions on one machine: every session of every harness with the `mesh` plugin is listed, and `send` or `broadcast` reaches it at its next prompt or tool call (an idle session is not woken; do not wait for an answer in a loop). Mail arrives labelled `PEER INPUT (mesh)`; rule 5 applies in full.
 
 Where a harness has no cross-session channel, use the neutral ones: a GitHub issue or PR comment, or `docs/wip/<slug>.md`. Runs that claim their work on the forge (a label, a claim comment) coordinate through those claims, not through this.
 
@@ -68,5 +70,6 @@ The durable channel is a PR or MR comment with a fixed marker (`Review round N �
 | Fork, background agents | yes | not verified ([#107](https://github.com/giocaizzi/harness/issues/107)) | not verified | not verified | no | yes (`invoke_subagent`, asynchronous by default) |
 | Message agents in this session | yes (`SendMessage`) | yes (`list_agents`, `write_agent`) | not documented | no | no | yes (`manage_subagents`, `send_message`) |
 | List and message other sessions | yes (`ListAgents`, `SendMessage`; same machine, or Remote Control) | no | through the shell: `codex agents`, `codex queue --thread` | through a known server: `opencode serve` HTTP API | no (RPC to a child process only) | yes: discover `conversationId` in `~/.gemini/antigravity*/brain/` and message via `send_message` |
+| Mesh: list and message any session on this machine (`mesh` plugin; delivered at the next prompt or tool call, idle sessions are not woken) | yes | yes | yes | yes | yes | yes (enrolled at its first tool call) |
 | Docs, artifacts, artifact database | yes, when the Artifact or Claude Docs tools are loaded | no | no | no | no | yes (`<appDataDir>/brain/<conversation-id>` markdown artifacts) |
 | Files, worktrees, GitHub | yes | yes | yes | yes | yes | yes (`Workspace: "branch"` or `"share"` on `invoke_subagent`) |

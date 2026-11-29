@@ -4,7 +4,7 @@ import { createNodeResolver, importX } from "eslint-plugin-import-x";
 import tseslint from "typescript-eslint";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const plugins = ["guard", "hud", "sounds", "dev-tools"] as const;
+const plugins = ["guard", "hud", "mesh", "sounds", "dev-tools"] as const;
 const at = (path: string): string => `src/plugins/${path}`;
 
 // Architecture rules (docs/wip/separation-of-concerns.md). Direction only goes down:
@@ -62,7 +62,17 @@ const layerZones = [
     ),
     "core's internals are private: import core/engine.mjs (or rules, registration, result, constants, types).",
   ),
-  ...["hud", "sounds"].flatMap((p) => [
+  zone(
+    at("mesh/runtime"),
+    [at("mesh/adapters"), at("mesh/hooks"), at("mesh/skills")],
+    "runtime is harness-neutral: wire formats belong in adapters/, and nothing imports an entry file.",
+  ),
+  zone(
+    at("mesh/adapters"),
+    [at("mesh/hooks"), at("mesh/skills")],
+    "adapters never import an entry file (hooks/, skills/*/scripts/). Put the shared code in runtime/ or adapters/.",
+  ),
+  ...["hud", "mesh", "sounds"].flatMap((p) => [
     zone(
       at(`${p}/core`),
       [at(`${p}/adapters`), at(`${p}/hooks`)],
@@ -76,7 +86,7 @@ const layerZones = [
   ]),
   zone(
     ["src/scripts", "src/tests"],
-    ["guard", "hud", "sounds"].map((p) => at(`${p}/hooks`)),
+    ["guard", "hud", "mesh", "sounds"].map((p) => at(`${p}/hooks`)),
     "Tooling imports a plugin's public core files, never an entry file (hooks/). Move the constant you need into core/.",
   ),
 ];
@@ -182,6 +192,7 @@ export default defineConfig(
     ignores: [
       "**/*.test.mts",
       "plugins/*/hooks/**",
+      "plugins/mesh/skills/*/scripts/mesh.mts",
       "plugins/dev-tools/pi/subagent.mts",
       "plugins/guard/runtime/services/checker-run.mts",
       "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mts",
