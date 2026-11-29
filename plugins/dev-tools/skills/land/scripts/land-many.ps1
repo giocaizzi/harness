@@ -68,6 +68,8 @@ function Invoke-GhBody([string[]]$GhArgs) {
 }
 $events = $true
 $listeners = @{}
+# Start-Process needs gh's file: a bare 'gh' finds only gh.exe, never a gh.cmd wrapper.
+$ghFile = (Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 $eventTypes = 'com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1'
 # Stop every running `gh event listen` with its children, reap them and remove their temp files.
 function Stop-Listeners {
@@ -91,7 +93,7 @@ function Wait-Round([int]$W) {
                 if ($done[$i]) { continue }
                 $l = @{ Err = [IO.Path]::GetTempFileName(); Out = [IO.Path]::GetTempFileName() }
                 $script:listeners[$i] = $l
-                $l.Proc = Start-Process -FilePath 'gh' -NoNewWindow -PassThru -RedirectStandardOutput $l.Out -RedirectStandardError $l.Err `
+                $l.Proc = Start-Process -FilePath $ghFile -NoNewWindow -PassThru -RedirectStandardOutput $l.Out -RedirectStandardError $l.Err `
                     -ArgumentList "event listen --resource https://github.com/$repo/pull/$($prs[$i]) --event $eventTypes --timeout $W"
                 $null = $l.Proc.Handle
             }
