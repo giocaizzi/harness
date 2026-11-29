@@ -23,7 +23,7 @@ const scripts = fileURLToPath(
 // The shim: each `gh pr view` takes the next step (the last one repeats); `gh pr checks` answers from the same step.
 // A step is { view: {state, mergeStateStatus} | 'error' | 'hang' | 'stubborn', checks?: [{name, bucket, link}] | 'hang' | 'stubborn',
 // delay?: ms before answering, event?: 'unsupported' | ms }; no checks means none reported, 'stubborn' hangs and ignores SIGTERM.
-// `gh event listen` answers from the step of the latest view: 'unsupported' is an unknown command, a number prints one
+// `gh event listen` answers from the step of the latest view: 'unsupported' is a status line, then an unknown-command error, a number prints one
 // event after that many ms, and none waits its --timeout and exits 8. The view answer carries the PR's url (only the view: `gh pr checks` answers an array).
 // `--jq` goes through jq, as gh would apply it. Each call appends its pid to <steps>.pids.
 const shim = `
@@ -46,7 +46,7 @@ const out = (data, code) => {
   process.exit(code)
 }
 if (cmd === 'event' && sub === 'listen') {
-  if (step.event === 'unsupported') { process.stderr.write('unknown command "event" for "gh"\\n'); process.exit(1) }
+  if (step.event === 'unsupported') { process.stderr.write('Listening for events.\\n'); process.stderr.write('unknown command "event" for "gh"\\n'); process.exit(1) }
   const secs = Number(rest[rest.indexOf('--timeout') + 1])
   if (typeof step.event === 'number') setTimeout(() => { process.stdout.write('{"type":"com.github.pull_request.state.changed.v1"}\\n'); process.exit(0) }, step.event)
   else setTimeout(() => process.exit(8), secs * 1000)

@@ -5,7 +5,7 @@
 # (state change, new head, merge conflict, a check suite completing) or the interval, whichever comes first, and
 # reads again. The interval is the ceiling: a branch falling behind or a commit status has no event. Where
 # `gh event listen` is unavailable (a preview: github.com only, accounts with event subscriptions) it says so once
-# on stderr and polls each interval. It exits on the first terminal outcome, printing one line on what happened:
+# on stderr (quoting gh's last stderr line: the first is its status line) and polls each interval. It exits on the first terminal outcome, printing one line on what happened:
 #   0    merged
 #   1    closed without merging
 #   3    a required check failed or was cancelled (each one's name and link follow)
@@ -106,7 +106,7 @@ while :; do
     gh_call "gh event listen" event listen --resource "$url" --timeout "$wait_s" \
       --event com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1 || rc=$?
     case $rc in 0|8) continue ;; esac
-    events=0 why=$(head -n 1 "$tmp/err")
+    events=0 why=$(grep . "$tmp/err" | tail -n 1)
     echo "wait-pr: gh event listen unavailable (${why:-exit $rc}), polling every ${interval}s" >&2
     left=$((deadline - $(date +%s)))
     [ "$left" -gt 0 ] || timed_out

@@ -4,7 +4,7 @@
 # (state change, new head, merge conflict, a check suite completing) or the interval, whichever comes first, and
 # reads again. The interval is the ceiling: a branch falling behind or a commit status has no event. Where
 # `gh event listen` is unavailable (a preview: github.com only, accounts with event subscriptions) it says so once
-# on stderr and polls each interval. It exits on the first terminal outcome, printing one line on what happened:
+# on stderr (quoting gh's last stderr line: the first is its status line) and polls each interval. It exits on the first terminal outcome, printing one line on what happened:
 #   0    merged
 #   1    closed without merging
 #   3    a required check failed or was cancelled (each one's name and link follow)
@@ -112,7 +112,7 @@ try {
                 '--event', 'com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1')
             if ($rc -eq 0 -or $rc -eq 8) { continue }
             $events = $false
-            $why = Get-Content -Path $errFile -TotalCount 1
+            $why = @(Get-Content -Path $errFile | Where-Object { $_.Trim() })[-1]
             if (-not $why) { $why = "exit $rc" }
             [Console]::Error.WriteLine("wait-pr: gh event listen unavailable ($why), polling every ${interval}s")
             $left = [int][Math]::Ceiling(($deadline - [DateTime]::UtcNow).TotalSeconds)

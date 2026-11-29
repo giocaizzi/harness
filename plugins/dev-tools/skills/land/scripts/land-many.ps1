@@ -23,8 +23,13 @@
 # SQUASH). Probed on github.com: on a ready top layer with pending checks it succeeds and only the top layer then reads
 # an autoMergeRequest; without includeStack it fails `Auto-merge is not supported for stacked pull requests.`; a draft
 # top layer and a stale head are refused too (gh exits 1, the message is in stdout `.errors[0].message`). Armed, no
-# merge-async request is made: the stack's merge is still observed through the PR states below (it was not observed
-# when probing). Any refusal is remembered, never retried for that PR, and the merge-async request goes out as above.
+# merge-async request is made, and every round reads the armed top layer again (the PR's own read, or one more read of the
+# top layer) and ends the entry as for a normal PR: MERGED, CLOSED, DIRTY, FAILED on a failing check against the
+# default branch's required checks; a top layer still open with no autoMergeRequest (GitHub dropped the arming) goes
+# back to the merge-async request on that round. The other batch layers that top covers end when it does. An armed
+# stack whose entry ends FAILED, DIRTY or TIMEOUT is disarmed first (disablePullRequestAutoMerge on the top layer, once; the
+# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal). Any refusal is
+# remembered, never retried for that PR, and the merge-async request goes out as above.
 # One line per PR, as soon as it ends:
 #   PR <n>: MERGED <sha> | CLOSED | DIRTY | BEHIND | STACKED <base> | FAILED <why> | ERROR <gh error> | TIMEOUT <state>
 # DIRTY is a conflict; BEHIND (only without a queue) needs the base merged in; STACKED is a PR based on another
@@ -36,7 +41,9 @@
 # A round runs on the first PR event (state, head, merge conflict, a check suite completing) on any PR still open,
 # or after the interval, whichever is first; the interval stays the ceiling (a branch falling behind, a commit status,
 # the merge queue and merge-async status have no event). Where `gh event listen` is unavailable (preview: github.com
-# only, accounts with event subscriptions) it says so once on stderr and polls each interval.
+# only, accounts with event subscriptions) it says so once on stderr (quoting gh's last stderr line: the first is its
+# status line) and polls each interval. A listener still running 5 s after its --timeout is stopped and counts as
+# unavailable. The listen resource is the PR's own `url`.
 $ErrorActionPreference = 'Stop'
 function Exit-Usage { [Console]::Error.WriteLine('usage: land-many.ps1 [--interval <1-3600 s>] [--timeout <1-86400 s>] <pr>...'); exit 2 }
 function Get-Duration([string]$Value, [int]$Max) {
@@ -84,7 +91,7 @@ $eventTypes = 'com.github.pull_request.state.changed.v1,com.github.pull_request.
 function Close-Listener {
     foreach ($l in @($script:listeners.Values)) {
         if (-not $l.Proc.HasExited) {
-            try { & taskkill /PID $l.Proc.Id /T /F *>$null } catch { $null = $_ }
+            try { $l.Proc.Kill($true) } catch { try { $l.Proc.Kill() } catch { $null = $_ } }
             try { $null = $l.Proc.WaitForExit(2000) } catch { $null = $_ }
         }
         Remove-Item -Force -ErrorAction SilentlyContinue $l.Err, $l.Out
@@ -92,27 +99,33 @@ function Close-Listener {
     $script:listeners = @{}
 }
 # Wait up to $W seconds for the first event on a PR still open (one `gh event listen` each); the first exit, 0 (an
-# event) or 8 (its timeout), ends the wait. Any other exit turns events off for the run, says so once, and sleeps the rest.
+# event) or 8 (its timeout), ends the wait; a listener still running at $W + 5 s is stopped and counts as unavailable.
+# Any other exit turns events off for the run, says so once, and sleeps the rest.
 function Wait-Round([int]$W) {
     $t0 = [DateTime]::UtcNow
     if ($script:events) {
-        $rc = 0; $msg = ''
+        $rc = 0; $msg = ''; $hung = $false
         try {
             for ($i = 0; $i -lt $n; $i++) {
                 if ($done[$i]) { continue }
                 $l = @{ Err = [IO.Path]::GetTempFileName(); Out = [IO.Path]::GetTempFileName() }
                 $script:listeners[$i] = $l
                 $l.Proc = Start-Process -FilePath $ghFile -NoNewWindow -PassThru -RedirectStandardOutput $l.Out -RedirectStandardError $l.Err `
-                    -ArgumentList "event listen --resource https://github.com/$repo/pull/$($prs[$i]) --event $eventTypes --timeout $W"
+                    -ArgumentList "event listen --resource $($prUrl[$i]) --event $eventTypes --timeout $W"
                 $null = $l.Proc.Handle
             }
             $first = $null
-            while ($null -eq $first) {
+            while ($null -eq $first -and -not $hung) {
                 foreach ($k in @($script:listeners.Keys)) { if ($script:listeners[$k].Proc.HasExited) { $first = $k; break } }
-                if ($null -eq $first) { Start-Sleep -Milliseconds 200 }
+                if ($null -ne $first) { break }
+                # gh ignoring its own --timeout: stop at $W + 5 s, as wait-pr kills a call.
+                if ([DateTime]::UtcNow -ge $t0.AddSeconds($W + 5)) { $hung = $true } else { Start-Sleep -Milliseconds 200 }
             }
-            $rc = $script:listeners[$first].Proc.ExitCode
-            $msg = @(Get-Content $script:listeners[$first].Err -TotalCount 1 -ErrorAction SilentlyContinue)[0]
+            if ($hung) { $rc = 124; $msg = 'still running 5s after its timeout' }
+            else {
+                $rc = $script:listeners[$first].Proc.ExitCode
+                $msg = @(Get-Content $script:listeners[$first].Err -ErrorAction SilentlyContinue | Where-Object { $_.Trim() })[-1]
+            }
         } catch { $rc = 127; $msg = $_.Exception.Message }
         finally { Close-Listener }
         if ($rc -eq 0 -or $rc -eq 8) { return }
@@ -123,6 +136,7 @@ function Wait-Round([int]$W) {
     $rest = $W - [int][Math]::Floor(([DateTime]::UtcNow - $t0).TotalSeconds)
     if ($rest -gt 0) { Start-Sleep -Seconds $rest }
 }
+function Get-ErrLast { $e = @(Get-Content $errFile -ErrorAction SilentlyContinue | Where-Object { $_.Trim() }); if ($e.Count) { $e[-1] } else { 'unknown error' } }
 function Get-Err { $e = @(Get-Content $errFile -ErrorAction SilentlyContinue); if ($e.Count) { $e[0] } else { 'unknown error' } }
 $view = Invoke-Gh @('repo', 'view', '--json', 'nameWithOwner,defaultBranchRef')
 if (-not $view) { [Console]::Error.WriteLine('land-many: gh repo view failed'); exit 1 }
@@ -130,12 +144,13 @@ $view = ConvertFrom-Json -InputObject $view
 $repo = $view.nameWithOwner; $default = $view.defaultBranchRef.name
 $owner, $name = $repo -split '/', 2
 $query = 'query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){' +
-    'id state mergeStateStatus headRefOid baseRefName isInMergeQueue isMergeQueueEnabled mergeCommit{oid} ' +
+    'id url state mergeStateStatus headRefOid baseRefName autoMergeRequest{enabledAt} isInMergeQueue isMergeQueueEnabled mergeCommit{oid} ' +
     'commits(last:1){nodes{commit{checkSuites(first:100){nodes{status workflowRun{event workflow{name}}}}}}} ' +
     'statusCheckRollup{contexts(first:100){nodes{__typename ' +
     '... on CheckRun{databaseId name status conclusion detailsUrl checkSuite{workflowRun{event workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}'
 $apiVersion = '2026-03-10' # the REST version whose docs define merge-async
 $armMutation = 'mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,expectedHeadOid:$head,includeStack:true,mergeMethod:SQUASH}){pullRequest{number autoMergeRequest{enabledAt}}}}'
+$disarmMutation = 'mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{number}}}'
 $mutation = 'mutation($id:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}){mergeQueueEntry{position}}}'
 $requiredByBase = @{}
 # The required check names on a branch, from its rulesets and classic protection; $null when gh failed. A 403
@@ -190,9 +205,17 @@ function Get-Rollup($Pr) {
 $n = $prs.Count
 $left = $n; $status = 0
 $done = @(0) * $n; $enq = @(0) * $n; $fails = @(0) * $n; $armed = @('0') * $n; $last = @('unknown') * $n
-$stacked = @(0) * $n; $uuid = @('') * $n; $tgt = @($prs); $res = @('') * $n; $sarm = @(0) * $n
+$stacked = @(0) * $n; $uuid = @('') * $n; $tgt = @($prs); $res = @('') * $n; $sarm = @(0) * $n; $tnode = @('-') * $n; $prUrl = @('-') * $n
+# Send disablePullRequestAutoMerge for an armed stack's target once; the suffix for the entry's line.
+function Invoke-Disarm([int]$I) {
+    if ($null -ne (Invoke-Gh @('api', 'graphql', '-f', "query=$disarmMutation", '-f', "id=$($script:tnode[$I])"))) { return ' (auto-merge disarmed)' }
+    " (auto-merge still armed: $(Get-ErrLast))"
+}
+# Print the entry's line, disarming an armed stack when it did not merge or close.
 function Complete-Pr([int]$I, [string]$What) {
-    "PR $($prs[$I]): $What"
+    $suffix = ''
+    if ($script:sarm[$I] -eq 2 -and $What -cmatch '^(FAILED|DIRTY|TIMEOUT)') { $suffix = Invoke-Disarm $I }
+    "PR $($prs[$I]): $What$suffix"
     $script:res[$I] = $What
     $script:done[$I] = 1; $script:left--
     if (-not $What.StartsWith('MERGED')) { $script:status = 1 }
@@ -245,7 +268,7 @@ function Complete-Async([int]$I, [string]$Body, $Pr) {
 # of its head (enqueue with a queue, else the default action). A stack layer passes its top layer's number, head, the
 # default branch's queue flag and node id instead.
 function Request-MergeAsync([int]$I, $Pr, [string]$Target = $prs[$I], [string]$Sha = $Pr.headRefOid, $Queue = $Pr.isMergeQueueEnabled, [string]$Node = $Pr.id) {
-    $script:stacked[$I] = 1; $script:armed[$I] = 'async'; $script:tgt[$I] = $Target
+    $script:stacked[$I] = 1; $script:armed[$I] = 'async'; $script:tgt[$I] = $Target; $script:tnode[$I] = $Node
     if ($script:sarm[$I] -eq 0) {
         $script:sarm[$I] = 1
         if ($null -ne (Invoke-Gh @('api', 'graphql', '-f', "query=$armMutation", '-f', "id=$Node", '-f', "head=$Sha"))) { $script:sarm[$I] = 2 }
@@ -285,8 +308,28 @@ try {
             if ($null -ne $raw) { try { $p = (ConvertFrom-Json -InputObject $raw).data.repository.pullRequest } catch { $p = $null } }
             if (-not $p) { Add-Strike $i; continue }
             $last[$i] = "$($p.state) $($p.mergeStateStatus)"
+            $prUrl[$i] = "$($p.url)"
             if ($p.state -ceq 'MERGED') { $sha = if ($p.mergeCommit.oid) { $p.mergeCommit.oid } else { '-' }; Complete-Pr $i "MERGED $sha"; continue }
             if ($p.state -ceq 'CLOSED') { Complete-Pr $i 'CLOSED'; continue }
+            # An armed stack: read its target (the top layer) again and end as for a normal PR; the arming dropped goes back to merge-async.
+            if ($sarm[$i] -eq 2) {
+                if ($tgt[$i] -ceq $pr) { $t = $p }
+                else {
+                    $traw = Invoke-Gh @('api', 'graphql', '-f', "query=$query", '-f', "owner=$owner", '-f', "name=$name", '-F', "n=$($tgt[$i])")
+                    $t = $null
+                    if ($null -ne $traw) { try { $t = (ConvertFrom-Json -InputObject $traw).data.repository.pullRequest } catch { $t = $null } }
+                    if (-not $t) { Add-Strike $i; continue }
+                }
+                if ($null -eq (Get-Required $default)) { Add-Strike $i; continue }
+                if ($t.state -ceq 'CLOSED') { Complete-Pr $i 'CLOSED'; continue }
+                if ($t.state -ceq 'OPEN') {
+                    if ($t.mergeStateStatus -ceq 'DIRTY') { Complete-Pr $i 'DIRTY'; continue }
+                    $tf = @(Get-Rollup $t | Where-Object { $_.s -ceq 'fail' } | ForEach-Object { "$($_.name) $($_.link)" })
+                    if ($tf.Count) { Complete-Pr $i "FAILED check $($tf -join ', ')"; continue }
+                    if (-not $t.autoMergeRequest -and -not $t.isInMergeQueue) { $sarm[$i] = 1 }
+                }
+                if ($sarm[$i] -eq 2) { $last[$i] = "$($p.state) $($p.mergeStateStatus), auto-merge armed on stack top $($tgt[$i])"; $fails[$i] = 0; continue }
+            }
             # A merge-async request still pending: poll it until it ends.
             if ($uuid[$i]) {
                 $body = Invoke-GhBody @('api', "repos/$repo/pulls/$($tgt[$i])/merge-async/$($uuid[$i])", '-H', "X-GitHub-Api-Version: $apiVersion")

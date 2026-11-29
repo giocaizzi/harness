@@ -24,8 +24,13 @@
 # SQUASH). Probed on github.com: on a ready top layer with pending checks it succeeds and only the top layer then reads
 # an autoMergeRequest; without includeStack it fails `Auto-merge is not supported for stacked pull requests.`; a draft
 # top layer and a stale head are refused too (gh exits 1, the message is in stdout `.errors[0].message`). Armed, no
-# merge-async request is made: the stack's merge is still observed through the PR states below (it was not observed
-# when probing). Any refusal is remembered, never retried for that PR, and the merge-async request goes out as above.
+# merge-async request is made, and every round reads the armed top layer again (the PR's own read, or one more read of the
+# top layer) and ends the entry as for a normal PR: MERGED, CLOSED, DIRTY, FAILED on a failing check against the
+# default branch's required checks; a top layer still open with no autoMergeRequest (GitHub dropped the arming) goes
+# back to the merge-async request on that round. The other batch layers that top covers end when it does. An armed
+# stack whose entry ends FAILED, DIRTY or TIMEOUT is disarmed first (disablePullRequestAutoMerge on the top layer, once; the
+# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal). Any refusal is
+# remembered, never retried for that PR, and the merge-async request goes out as above.
 # One line per PR, as soon as it ends:
 #   PR <n>: MERGED <sha> | CLOSED | DIRTY | BEHIND | STACKED <base> | FAILED <why> | ERROR <gh error> | TIMEOUT <state>
 # DIRTY is a conflict; BEHIND (only without a queue) needs the base merged in; STACKED is a PR based on another
@@ -37,7 +42,9 @@
 # A round runs on the first PR event (state, head, merge conflict, a check suite completing) on any PR still open,
 # or after the interval, whichever is first; the interval stays the ceiling (a branch falling behind, a commit status,
 # the merge queue and merge-async status have no event). Where `gh event listen` is unavailable (preview: github.com
-# only, accounts with event subscriptions) it says so once on stderr and polls each interval.
+# only, accounts with event subscriptions) it says so once on stderr (quoting gh's last stderr line: the first is its
+# status line) and polls each interval. A listener still running 5 s after its --timeout is stopped and counts as
+# unavailable. The listen resource is the PR's own `url`.
 set -u
 usage() { echo "usage: land-many.sh [--interval <1-3600 s>] [--timeout <1-86400 s>] <pr>..." >&2; exit 2; }
 seconds() { case $1 in [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) [ "$1" -le "$2" ] || usage ;; *) usage ;; esac; }
@@ -77,11 +84,11 @@ api_version=2026-03-10 # the REST version whose docs define merge-async
 
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones
 query='query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){
-id state mergeStateStatus headRefOid baseRefName isInMergeQueue isMergeQueueEnabled mergeCommit{oid}
+id url state mergeStateStatus headRefOid baseRefName autoMergeRequest{enabledAt} isInMergeQueue isMergeQueueEnabled mergeCommit{oid}
 commits(last:1){nodes{commit{checkSuites(first:100){nodes{status workflowRun{event workflow{name}}}}}}}
 statusCheckRollup{contexts(first:100){nodes{__typename
 ... on CheckRun{databaseId name status conclusion detailsUrl checkSuite{workflowRun{event workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}'
-# One tab-separated line: state merge head id base queued queue sha, the workflows still running on the head
+# One tab-separated line: state merge head id base queued queue sha amr url, the workflows still running on the head
 # (comma-separated, "-" for none: an empty field would collapse), then the rollup as name<US>bucket<US>link<RS>...
 # A cancelled check run with a newer, non-skipped run of the same check (name, workflow and event, joined by U+001F so
 # names holding "/" cannot collide) is superseded: left out. A cancelled run left over reads pending, not fail, while a
@@ -94,6 +101,7 @@ flat='def w: [(.checkSuite.workflowRun.workflow.name // ""), (.checkSuite.workfl
     | [.workflowRun.workflow.name, (.workflowRun.event // "")] | join("\u001f")]) as $R
   | [.state, .mergeStateStatus, .headRefOid, .id, .baseRefName,
   (.isInMergeQueue | tostring), (.isMergeQueueEnabled | tostring), (.mergeCommit.oid // "-"),
+  (.autoMergeRequest.enabledAt // "-"), .url,
   ([(.commits.nodes[0].commit.checkSuites.nodes // [])[] | select(.workflowRun != null and .status != "COMPLETED")
     | .workflowRun.workflow.name] | unique | if length == 0 then "-" else join(",") end),
   ((.statusCheckRollup.contexts.nodes // []) as $n | [$n[]
@@ -104,6 +112,11 @@ flat='def w: [(.checkSuite.workflowRun.workflow.name // ""), (.checkSuite.workfl
     then [.name, (if .status != "COMPLETED" or (.conclusion == "CANCELLED" and (w | IN($R[]))) then "pending" elif (.conclusion | IN("SUCCESS", "NEUTRAL", "SKIPPED")) then "pass" else "fail" end), (.detailsUrl // "")]
     else [.context, (if .state == "SUCCESS" then "pass" elif (.state | IN("PENDING", "EXPECTED")) then "pending" else "fail" end), (.targetUrl // "")] end
     | join("\u001f")] | join("\u001e"))] | @tsv'
+# fetch_pr <n>: the PR's line (see above); gh or jq failing leaves its error in $tmp/err.
+fetch_pr() {
+  gh api graphql -f query="$query" -f owner="$owner" -f name="$name" -F n="$1" >"$tmp/out" 2>"$tmp/err" \
+    && jq -er "$flat" <"$tmp/out" 2>>"$tmp/err"
+}
 # required <base>: the required check names on that branch (rulesets and classic protection), one per line, cached.
 # A 403 "Upgrade to GitHub Pro" (a private repo on a plan without rulesets or branch protection) means none are
 # configured: an empty list. Any other gh error fails.
@@ -133,9 +146,21 @@ verdict() {
 }
 
 n=${#prs[@]} left=$n status=0
-done_=() enq=() fails=() armed=() last=() stacked=() uuid=() tgt=() res=() sarm=()
-for ((i = 0; i < n; i++)); do done_[i]=0 enq[i]=0 fails[i]=0 armed[i]=0 last[i]='unknown' stacked[i]=0 uuid[i]=- tgt[i]=${prs[i]} sarm[i]=0 res[i]=; done
-finish() { echo "PR ${prs[$1]}: $2"; res[$1]=$2 done_[$1]=1 left=$((left - 1)); case $2 in MERGED*) ;; *) status=1 ;; esac; }
+done_=() enq=() fails=() armed=() last=() stacked=() uuid=() tgt=() res=() sarm=() tnode=() url=()
+for ((i = 0; i < n; i++)); do done_[i]=0 enq[i]=0 fails[i]=0 armed[i]=0 last[i]='unknown' stacked[i]=0 uuid[i]=- tgt[i]=${prs[i]} sarm[i]=0 tnode[i]=- url[i]=- res[i]=; done
+# disarm <i>: send disablePullRequestAutoMerge for the armed stack's target once; prints the line's suffix.
+disarm() {
+  # shellcheck disable=SC2016
+  if gh api graphql -f query='mutation($id:ID!){disablePullRequestAutoMerge(input:{pullRequestId:$id}){pullRequest{number}}}' \
+    -f id="${tnode[$1]}" >/dev/null 2>"$tmp/disarm-err"; then echo " (auto-merge disarmed)"
+  else echo " (auto-merge still armed: $(grep . "$tmp/disarm-err" | tail -n 1))"; fi
+}
+# finish <i> <what>: print the entry's line, disarming an armed stack when it did not merge or close.
+finish() {
+  local suffix=
+  if [ "${sarm[$1]}" = 2 ]; then case $2 in FAILED* | DIRTY* | TIMEOUT*) suffix=$(disarm "$1") ;; esac; fi
+  echo "PR ${prs[$1]}: $2$suffix"; res[$1]=$2 done_[$1]=1 left=$((left - 1)); case $2 in MERGED*) ;; *) status=1 ;; esac
+}
 # expected <i>: true when gh refused because a required check is not reported yet; the PR then waits like a pending one.
 expected() {
   grep -q 'Required status check .* is expected' "$tmp/err" || return 1
@@ -174,7 +199,7 @@ merge_async() {
   local pr=${2:-${prs[$1]}} sha=${3:-$head} q=${4:-$queue} node=${5:-$id}
   local action=(-f merge_action=merge_queue)
   [ "$q" = true ] || action=(-f merge_action=default -f merge_method=squash)
-  stacked[$1]=1 armed[$1]=async tgt[$1]=$pr
+  stacked[$1]=1 armed[$1]=async tgt[$1]=$pr tnode[$1]=$node
   if [ "${sarm[$1]}" = 0 ]; then
     sarm[$1]=1
     # shellcheck disable=SC2016
@@ -203,7 +228,8 @@ default_queue() {
 events=on
 event_types=com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1
 # wait_round <s>: wait up to that many seconds for the first event on a PR still open (one `gh event listen` each); the
-# first exit, 0 (an event) or 8 (its timeout), ends the wait. Any other exit turns events off for the run, says so once,
+# first exit, 0 (an event) or 8 (its timeout), ends the wait; a listener still running at w + 5 s is stopped and counts
+# as unavailable. Any other exit turns events off for the run, says so once,
 # and sleeps the rest.
 wait_round() {
   local w=$1 t0 i first=-1 rc msg rest
@@ -211,7 +237,7 @@ wait_round() {
   if [ "$events" = on ]; then
     for ((i = 0; i < n; i++)); do
       [ "${done_[i]}" = 0 ] || continue
-      gh event listen --resource "https://github.com/$repo/pull/${prs[i]}" --event "$event_types" --timeout "$w" \
+      gh event listen --resource "${url[i]}" --event "$event_types" --timeout "$w" \
         >/dev/null 2>"$tmp/listen-$i" &
       lp[i]=$!
     done
@@ -220,12 +246,21 @@ wait_round() {
         [ -n "${lp[i]:-}" ] || continue
         kill -0 "${lp[i]}" 2>/dev/null || { first=$i; break; }
       done
-      [ "$first" -ge 0 ] || sleep 0.2
+      [ "$first" -lt 0 ] || break
+      # gh ignoring its own --timeout: stop at w + 5 s, as wait-pr kills a call.
+      [ $(($(date +%s) - t0)) -lt $((w + 5)) ] || break
+      sleep 0.2
     done
-    wait "${lp[first]}"; rc=$?; lp[first]=
-    stop_listeners
-    case $rc in 0 | 8) return ;; esac
-    events=off msg=$(head -n 1 "$tmp/listen-$first" 2>/dev/null)
+    if [ "$first" -ge 0 ]; then
+      wait "${lp[first]}"; rc=$?; lp[first]=
+      stop_listeners
+      case $rc in 0 | 8) return ;; esac
+      msg=$(grep . "$tmp/listen-$first" 2>/dev/null | tail -n 1)
+    else
+      stop_listeners
+      rc=124 msg="still running 5s after its timeout"
+    fi
+    events=off
     echo "land-many: gh event listen unavailable (${msg:-exit $rc}), polling every ${interval}s" >&2
   fi
   rest=$((w - ($(date +%s) - t0)))
@@ -236,14 +271,31 @@ while :; do
   for ((i = 0; i < n; i++)); do
     [ "${done_[i]}" = 0 ] || continue
     pr=${prs[i]}
-    if ! gh api graphql -f query="$query" -f owner="$owner" -f name="$name" -F n="$pr" >"$tmp/out" 2>"$tmp/err" \
-      || ! line=$(jq -er "$flat" <"$tmp/out" 2>>"$tmp/err"); then strike "$i"; continue; fi
-    IFS=$'\t' read -r state merge head id base queued queue sha runs rollup <<<"$line"
+    line=$(fetch_pr "$pr") || { strike "$i"; continue; }
+    IFS=$'\t' read -r state merge head id base queued queue sha amr purl runs rollup <<<"$line"
+    url[i]=$purl
     last[i]="$state $merge"
     case $state in
       MERGED) finish "$i" "MERGED $sha"; continue ;;
       CLOSED) finish "$i" "CLOSED"; continue ;;
     esac
+    # An armed stack: read its target (the top layer) again and end as for a normal PR; the arming dropped goes back to merge-async.
+    if [ "${sarm[i]}" = 2 ]; then
+      if [ "${tgt[i]}" = "$pr" ]; then t_state=$state t_merge=$merge t_queued=$queued t_amr=$amr t_rollup=$rollup
+      else
+        tl=$(fetch_pr "${tgt[i]}") || { strike "$i"; continue; }
+        IFS=$'\t' read -r t_state t_merge _ _ _ t_queued _ _ t_amr _ _ t_rollup <<<"$tl"
+      fi
+      req=$(required "$default") || { strike "$i"; continue; }
+      v=$(verdict "$t_rollup" "$req")
+      if [ "$t_state" = CLOSED ]; then finish "$i" "CLOSED"; continue; fi
+      if [ "$t_state" = OPEN ]; then
+        [ "$t_merge" != DIRTY ] || { finish "$i" "DIRTY"; continue; }
+        case $v in fail*) finish "$i" "FAILED check ${v#fail }"; continue ;; esac
+        if [ "$t_amr" = - ] && [ "$t_queued" = false ]; then sarm[i]=1; fi
+      fi
+      if [ "${sarm[i]}" = 2 ]; then fails[i]=0; last[i]="$state $merge, auto-merge armed on stack top ${tgt[i]}"; continue; fi
+    fi
     # A merge-async request still pending: poll it until it ends.
     if [ "${uuid[i]}" != - ]; then
       gh api "repos/$repo/pulls/${tgt[i]}/merge-async/${uuid[i]}" -H "X-GitHub-Api-Version: $api_version" >"$tmp/async" 2>"$tmp/err"
