@@ -24,7 +24,7 @@ export const CONCURRENCY = 4;
 // `Required status check ... is expected`. A step with `queued: 'after-enqueue'` reports true once that PR was
 // enqueued. stacked: [n...] refuses those PRs' enqueues and merges as part of a stack; async: { <n>: [reply...] }
 // answers that PR's merge-async request and then each poll of it (the last one repeats), a reply being 'pending',
-// 'enqueued' (which counts as an enqueue), 'merged', 'failed' or 'failed-in-progress' (a failure naming a required
+// 'enqueued' (which counts as an enqueue), 'conflict' (HTTP 409: a request already pending, its uuid in the body), 'merged', 'failed' or 'failed-in-progress' (a failure naming a required
 // check still in progress). stack: { <n>: { number, position, size } } puts those PRs in a native stack: their REST
 // object (GET pulls/<n>) and the open-PR list carry it, the others have a null stack. mergeQueue: false drops the
 // default branch's merge queue rule. protection: 'free-plan' | 'error' makes both branch-protection endpoints fail with
@@ -104,6 +104,8 @@ if (asyncPath) {
   const replies = sc.async[n]
   const r = replies[Math.min(i, replies.length - 1)]
   if (r === 'enqueued') appendFileSync(file + '.enq-' + n, 'x')
+  // 409: a request already pending; gh exits 1 but prints the body, which names that request's uuid.
+  if (r === 'conflict') { process.stdout.write(JSON.stringify({ message: 'A merge request is already pending for this pull request', details: { uuid: 'u' + n, merge_method: 'squash', merge_action: 'default', expected_head_sha: 'head' + n } }) + '\\n'); process.stderr.write('gh: A merge request is already pending for this pull request (HTTP 409)\\n'); process.exit(1) }
   out(r === 'pending' ? { status: 'pending', details: { message: 'Merge requested', uuid: 'u' + n, merge_method: 'squash', merge_action: 'default', expected_head_sha: 'head' + n } }
     : r === 'enqueued' ? { status: 'enqueued', details: { message: 'Added to the merge queue' } }
     : r === 'merged' ? { status: 'merged', details: { message: 'Merged', sha: 'sha' + n } }
@@ -705,6 +707,17 @@ export function landManyTests(kind) {
         });
         assert.equal(r.code, 1, r.err);
         assert.match(r.out, /^PR 11: FAILED merge-async: Required status check "check" is failing\n$/);
+    });
+    void test(`${kind} land-many: a merge-async 409 polls the pending request it names, never a new one`, async () => {
+        const r = await landMany(kind, {
+            stacked: [11],
+            async: { 11: ["conflict", "merged"] },
+            prs: { 11: [green] },
+        });
+        assert.equal(r.code, 0, r.err);
+        assert.match(r.out, /^PR 11: MERGED sha11\n$/);
+        assert.equal(r.log.filter((l) => l.startsWith("merge-async ")).length, 1);
+        assert.ok(r.log.some((l) => l.startsWith("merge-async-poll 11 u11 ")), r.log.join("\n"));
     });
     void test(`${kind} land-many: a merge-async request still pending at the deadline is a TIMEOUT naming it, never an ERROR`, async () => {
         const r = await landMany(kind, { stacked: [11], async: { 11: ["pending"] }, prs: { 11: [green] } }, ["--interval", "1", "--timeout", "4", "11"]);
