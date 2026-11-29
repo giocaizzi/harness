@@ -589,7 +589,7 @@ export const rules = {
     run: {
         labelWhy: "A run must not touch a label its runner registered: applying or removing it is the owner's.",
         unsureWhy: "The run's registration requires label protection but names no labels, so the guard cannot tell which labels this run must not touch.",
-        // gh's own commands, their aliases and help topics (gh 2.102 `gh help` and each command's ALIASES). Any other `gh <name>`
+        // gh's own commands, their aliases and help topics (gh 2.102 `gh help` and each command's ALIASES, plus `event`, built in since 2.105). Any other `gh <name>`
         // is an alias or extension (`stack`, an extension; `co`, a default alias stored in the user's gh config, so one a run can replace), and
         // `gh alias set|import` or `gh extension install|upgrade|remove|exec` makes, swaps or runs one: the command it runs is
         // unseen. `copilot` is left out: it starts an agent whose commands the guard never sees. On an older gh, a name that is a
@@ -615,6 +615,7 @@ export const rules = {
             "cs",
             "discussion",
             "environment",
+            "event",
             "exit-codes",
             "ext",
             "extension",
