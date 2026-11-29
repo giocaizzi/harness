@@ -32,10 +32,11 @@ const repoOf = (common: string): string =>
 /** The canonical working directory, its repository, worktree and branch (null outside git, or detached). */
 export function workFacts(cwd: string, runner: Run): WorkFacts {
   const here = canonical(cwd);
-  const common = runner(
-    "git",
-    ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    { cwd: here },
+  // `--path-format` needs git 2.31: an older git rejects it, so ask plainly (a relative answer resolves below).
+  const common = (
+    runner("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], {
+      cwd: here,
+    }) ?? runner("git", ["rev-parse", "--git-common-dir"], { cwd: here })
   )?.trim();
   if (common === undefined || common.length === 0) {
     return { cwd: here, repo: null, worktree: null, branch: null };

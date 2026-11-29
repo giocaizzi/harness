@@ -181,16 +181,26 @@ void test("real git: a path with spaces reached through a symlink and a detached
 });
 
 // Review finding: `--path-format=absolute` needs git 2.31; an older git fails the call and the session loses its repo.
-void test(
-  "workFacts: a git without --path-format still finds the repository",
-  { todo: "xfail: git < 2.31 rejects --path-format, repo becomes null" },
-  () => {
-    const old: Run = (_command, args) => {
-      if (args.includes("--path-format=absolute")) return null;
-      if (args.includes("--git-common-dir")) return "/nonexistent/app/.git";
-      if (args.includes("--show-toplevel")) return "/nonexistent/app";
-      return "main";
-    };
-    assert.equal(workFacts("/nonexistent/app", old).repo, "/nonexistent/app");
-  },
-);
+void test("workFacts: a git without --path-format still finds the repository", () => {
+  const old: Run = (_command, args) => {
+    if (args.includes("--path-format=absolute")) return null;
+    if (args.includes("--git-common-dir")) return "/nonexistent/app/.git";
+    if (args.includes("--show-toplevel")) return "/nonexistent/app";
+    return "main";
+  };
+  const facts = workFacts("/nonexistent/app", old);
+  assert.equal(facts.repo, "/nonexistent/app");
+  assert.equal(facts.worktree, "/nonexistent/app");
+  const relative: Run = (_command, args) =>
+    args.includes("--path-format=absolute")
+      ? null
+      : args.includes("--git-common-dir")
+        ? ".git"
+        : args.includes("--show-toplevel")
+          ? "/nonexistent/app"
+          : "main";
+  assert.equal(
+    workFacts("/nonexistent/app", relative).repo,
+    "/nonexistent/app",
+  );
+});
