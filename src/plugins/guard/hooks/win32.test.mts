@@ -32,7 +32,8 @@ const RO = {
   readOnlyMount: () => false,
 };
 const dataDir = mkdtempSync(join(tmpdir(), "guard-win32-data-"));
-const repo = realpathSync(mkdtempSync(join(tmpdir(), "guard-win32-repo-")));
+const nativeRepo = mkdtempSync(join(tmpdir(), "guard-win32-repo-"));
+const repo = realpathSync(nativeRepo);
 mkdirSync(join(repo, ".git"));
 
 const denied = async (input: ExtendedHookInput): Promise<boolean> => {
@@ -100,8 +101,15 @@ void test(
       tool_name: "Write",
       tool_input: { file_path },
     });
-    for (const file of [String.raw`${repo}\.github\x`, `${repo}/.github/x`])
-      assert.equal(await denied(edit(file)), true, file);
-    assert.equal(await denied(edit(String.raw`${repo}\src\x`)), false);
+    for (const cwd of new Set([repo, nativeRepo])) {
+      for (const root of new Set([repo, nativeRepo])) {
+        for (const file of [String.raw`${root}\.github\x`, `${root}/.github/x`])
+          assert.equal(await denied({ ...edit(file), cwd }), true, file);
+        assert.equal(
+          await denied({ ...edit(String.raw`${root}\src\x`), cwd }),
+          false,
+        );
+      }
+    }
   },
 );

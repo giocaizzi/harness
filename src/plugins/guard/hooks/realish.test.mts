@@ -51,6 +51,56 @@ void test("readingsOf: the lexical win32 readings are added on win32 only (the p
   assert.ok(!readingsOf(file, posix).includes("C:/r/z"));
 });
 
+void test("realish: win32 physical aliases give roots and protected targets the same spelling", () => {
+  const roots = [String.raw`C:\SHORT\repo`, String.raw`C:\canonical-root\repo`];
+  const physical: LinkEnv = {
+    ...env,
+    isLink: () => false,
+    realPath: (p) =>
+      p.replace(/^C:\\SHORT(?=\\|$)/i, String.raw`C:\canonical-root`),
+  };
+  for (const root of roots) {
+    const canonicalRoot = realish(root, false, physical);
+    assert.equal(canonicalRoot, "C:/canonical-root/repo");
+    for (const targetRoot of roots) {
+      const target = `${targetRoot}\\.github\\ci.yml`;
+      assert.ok(
+        readingsOf({ lex: target, raw: target }, physical).includes(
+          `${canonicalRoot}/.github/ci.yml`,
+        ),
+      );
+    }
+  }
+});
+
+void test("realish: win32 canonicalizes an existing parent before appending a new file", () => {
+  const physical: LinkEnv = {
+    ...env,
+    isLink: () => false,
+    realPath: (p) => {
+      if (p.endsWith("\\new.yml"))
+        throw Object.assign(new Error("missing"), { code: "ENOENT" });
+      return p.replace(/^C:\\SHORT(?=\\|$)/i, String.raw`C:\canonical-root`);
+    },
+  };
+  assert.equal(
+    realish(String.raw`C:\SHORT\repo\.github\new.yml`, false, physical),
+    "C:/canonical-root/repo/.github/new.yml",
+  );
+});
+
+void test("realish: an unresolvable Windows physical path fails closed", () => {
+  for (const code of ["EACCES", "EINVAL", "ENOENT"]) {
+    const physical: LinkEnv = {
+      ...env,
+      realPath: () => {
+        throw Object.assign(new Error("unresolved"), { code });
+      },
+    };
+    assert.equal(realish(String.raw`C:\SHORT\repo\x`, false, physical), null);
+  }
+});
+
 // The real gitleaks against a real clone: the ranges reach it as the engine builds them, and only unpushed commits count.
 const haveGitleaks = spawnSync("gitleaks", ["version"]).status === 0;
 // Hermetic git: the developer's global config (a core.hooksPath pre-push hook that runs gitleaks) must not

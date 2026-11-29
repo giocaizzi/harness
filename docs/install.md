@@ -2,7 +2,7 @@
 
 Runbook for every supported harness. What each one gets: [compatibility.md](compatibility.md). The hooks need `node` 22+ on PATH; everything works on macOS, Linux and Windows.
 
-Plugins: `foundations`, `infra`, `python`, `go`, `javascript`, `dev-tools`, `guard`, `hud`, `sounds` (`hud` does something in Claude Code and pi, running subagents in opencode; `sounds` in Claude Code, pi, Codex and opencode).
+Plugins: `foundations`, `infra`, `python`, `go`, `javascript`, `dev-tools`, `guard`, `hud`, `sounds` (`hud` does something in Claude Code, pi and OMP, running subagents in opencode; `sounds` in Claude Code, pi, OMP, Codex and opencode).
 
 ## Claude Code
 
@@ -64,6 +64,23 @@ pi install git:github.com/giocaizzi/harness
 
 pi reads the repo's `package.json`: every plugin's skills and four extensions: the guard, a `subagent` tool that runs `scout`, `driver`, `reviewer`, `escalate` and `api-reviewer` in their own pi sessions, hud's footer and sounds' alerts. Update: `pi update --extensions`. Check: `pi list` shows the package; `/skill:ship` loads a skill; asking for a scout runs the `subagent` tool.
 
+## OMP
+
+[OMP](https://github.com/can1357/oh-my-pi) installs plugins one by one from the Claude-format marketplace, so skills and agents need nothing else. `guard`, `hud` and `sounds` also carry a native extension, declared in the plugin's own `package.json` (`omp.extensions`):
+
+```bash
+omp plugin marketplace add giocaizzi/harness
+omp plugin install dev-tools@giocaizzi-harness   # and foundations, infra, python, go, javascript, guard, hud, sounds
+```
+
+Do not use `pi install` or pi's root `package.json` for OMP. Subagents there are OMP's native `task`, questions its `ask`, and a skill is loaded by reading `skill://<name>`; pi's `subagent` and `ask_question` tools are not loaded. The Claude `model` and `effort` values in the agent files are discarded, so agents run on the session's model unless your own OMP configuration overrides a role.
+
+Reload and update: `/reload-plugins` in a session refreshes skills, agents and MCP servers. An extension is loaded once per process, so after installing or upgrading `guard`, `hud` or `sounds`, restart OMP. Update from the marketplace with `omp plugin upgrade`; `omp plugin list` and `omp plugin doctor` (`--fix` repairs) check what is installed. Flags from `omp plugin --help`: `--scope user` (default) or `--scope project` for where a plugin installs, `--dry-run` to preview an install, uninstall or upgrade, `--force` to reinstall, `--json` for machine output. The marketplace and plugin names above are not checked against a live listing yet.
+
+What the guard covers, and what it cannot: [compatibility.md](compatibility.md#omp). In short, it enforces the tools OMP dispatches, including `tool.bash` and the other tools called from `eval`; plain `sh()` and other code run inside `eval` are not tool calls and are not sandboxed.
+
+Check (the integrator runs these and records the result in the PR; nothing here is a claim that they have run): `omp plugin list` shows the plugins; a skill loads with a `skill://<name>` read; in a uv project, a `bash` call of `pip install x` is denied with "This repo uses uv" and a risky `rm -rf` asks first (denied with no UI). The scripted-model proof runs in an isolated home through `omp plugin marketplace add "$PWD"` from a checkout, with no real model and no real credentials.
+
 ## Antigravity
 
 ```bash
@@ -114,21 +131,29 @@ copilot plugin marketplace add "$PWD"                    # Copilot CLI, then ins
 codex plugin marketplace add "$PWD"                      # Codex, then codex plugin add <plugin>@giocaizzi-harness
 make install                                             # Codex agents, opencode skills/agents/guard, Antigravity
 pi install "$PWD"                                        # pi, loads the checkout in place
+omp plugin marketplace add "$PWD"                       # OMP, then omp plugin install <plugin>@giocaizzi-harness
 ```
 
 VS Code: `"chat.pluginLocations": { "/abs/path/plugins/guard": true }`.
 
-To try one without touching your own config, give the harness a throwaway home: `CODEX_HOME`, `COPILOT_HOME`, `XDG_CONFIG_HOME` (opencode), `PI_CODING_AGENT_DIR` (pi). `make e2e` does exactly that for Copilot CLI, Codex, opencode and pi.
+To try one without touching your own config, give the harness a throwaway home: `CODEX_HOME`, `COPILOT_HOME`, `XDG_CONFIG_HOME` (opencode), `PI_CODING_AGENT_DIR` (pi), and for OMP a throwaway `HOME` and its own config and agent directories (never your own). `make e2e` does exactly that for Copilot CLI, Codex, opencode, pi and OMP.
 
 ## Verify
 
 ```bash
 make check   # manifests, generated files, skills, README sync, harness parity, node tests, `claude plugin test`
-make e2e     # Copilot CLI, Codex, opencode, pi against a scripted model; no login needed
+make e2e     # Copilot CLI, Codex, opencode, pi, OMP against a scripted model; no login needed
 ```
 
-`make e2e` skips a CLI that is not on `PATH`. To run all four without a global install, let `npx` fetch them into its cache and put them on `PATH` for one run:
+`make e2e` skips a CLI that is not on `PATH`; `E2E_REQUIRE=1` makes a missing CLI fail. `make e2e E2E_HARNESSES=omp` runs only OMP. OMP uses the native 19.2.1 executable from the [official release](https://github.com/can1357/oh-my-pi/releases/tag/v19.2.1), not the npm package (which also needs Bun). CI pins its checksum on each OS. To run the four npm CLIs without a global install, let `npx` fetch them into its cache and put them on `PATH` for one run:
 
 ```bash
 npx -y -p @github/copilot -p @openai/codex -p opencode-ai -p @earendil-works/pi-coding-agent -c "make e2e"
 ```
+
+OMP's smoke installs all marketplace plugins, then proves direct and eval-wrapped
+guard denials, multi-path protection, skill hints and real stop continuation.
+RPC checks the HUD footer and resolved task models; a POSIX pseudo-terminal
+checks display-only reply rewrites against unchanged sessions and provider
+requests. macOS checks recorded sound dispatch, never audibility. Windows runs
+the UI-off checks only; its interactive UI proof remains a [tracked parity gap](https://github.com/giocaizzi/harness/issues/447).

@@ -1,6 +1,6 @@
 # AGENTS.md — contributor guide
 
-This repository is a **cross-harness plugin marketplace** for AI coding assistants. It distributes a set of plugins (each plugin contains skills and optionally agents and hooks) for **Claude Code**, **GitHub Copilot CLI**, **VS Code Copilot** (agent plugins), **Codex CLI**, **opencode**, **pi** and **Antigravity**. What each harness gets and why: [docs/compatibility.md](docs/compatibility.md); install runbook: [docs/install.md](docs/install.md).
+This repository is a **cross-harness plugin marketplace** for AI coding assistants. It distributes a set of plugins (each plugin contains skills and optionally agents and hooks) for **Claude Code**, **GitHub Copilot CLI**, **VS Code Copilot** (agent plugins), **Codex CLI**, **opencode**, **pi**, **OMP** and **Antigravity**. What each harness gets and why: [docs/compatibility.md](docs/compatibility.md); install runbook: [docs/install.md](docs/install.md).
 
 Read this file before making changes. Then run `make help` to see the build/validate commands.
 
@@ -25,11 +25,12 @@ Empirically tested: if you put both `foo.md` and `foo.agent.md` in the same `age
 
 Skills, manifests and agents are authored in the plugin they ship with. Migrated Node modules are authored as `src/**/*.mts`; `make build` emits their tracked `.mjs` files at the matching runtime paths outside `src/`, including `eslint.config.mjs`. Edit the TypeScript source, never its emitted output. Unmigrated modules and external-host JavaScript wrappers remain authored in place. Per-harness artifacts live in dot-folders and are generated too.
 
-The other four harnesses read the same sources differently (details in [docs/compatibility.md](docs/compatibility.md)):
+The other harnesses read the same sources differently (details in [docs/compatibility.md](docs/compatibility.md)):
 
 - **Codex** resolves `.claude-plugin/marketplace.json` and the plugins' skills as-is, but reads `.codex-plugin/plugin.json` first, rejects a hooks file with `modules`, and takes agents only as TOML in `~/.codex/agents`. So the build generates `.codex-plugin/plugin.json` (pointing at `.generated/codex/hooks.json`), `.generated/codex/hooks.json` (plus a plugin's Codex-only `hooks/codex-only.json`, e.g. sounds' Stop hook), and `.generated/codex/<name>.toml`, which `scripts/install.mjs` copies.
 - **opencode** has no plugin bundles or marketplace: `scripts/install.mjs` copies skills and the generated `.generated/opencode/<name>.md` agents and writes plugin stubs that load `plugins/guard/hooks/opencode.mjs` and `plugins/sounds/hooks/opencode.mjs`, and lists hud's TUI plugin (`plugins/hud/hooks/opencode-tui.mjs`) in `tui.json`, merged into the user's file.
 - **pi** installs the whole repo as a package from the root `package.json` (`pi` key: skills and the extensions `guard` and `sounds` `hooks/pi.mjs`, `hud` `hooks/pi-entry.mjs` and `dev-tools/pi/subagent.mjs`, which runs the Claude-format agents as a `subagent` tool).
+- **OMP** installs marketplace plugins one at a time and discovers their skills and Claude-format `agents/*.md` natively (the Claude `model`/`effort` aliases are discarded). Executable integrations are declared in the plugin's own `package.json` as `omp.extensions` (`guard`, `hud`, `sounds`: native factories, not pi's entries; the manifest names the entry file, `hooks/omp.mjs`, or `hooks/omp-entry.mjs` for hud's host wrapper); the root `package.json#pi` stays pi's. Subagents are OMP's native `task`, never pi's subprocess `subagent` tool. Guard enforces intercepted tool dispatch, `eval` `tool.<name>` calls included, but plain `eval` `sh()` and arbitrary code are not sandboxed ([docs/compatibility.md](docs/compatibility.md#omp)).
 - **Antigravity** reads `.antigravity-plugin/plugin.json` and standard `SKILL.md` skills; `scripts/install.mjs` copies skills and the generated `.generated/antigravity/<name>.md` agents into `~/.gemini/config/` and registers lifecycle hooks (`PreToolUse` on `run_command` with native `ask`/`deny` decisions, and `Stop` with `continue` decisions) into `hooks.json`.
 
 ---
@@ -93,6 +94,7 @@ The other four harnesses read the same sources differently (details in [docs/com
 | `src/**/*.mts` | Authored | TypeScript sources; matching emitted `.mjs` paths outside `src/` are tracked and generated. `make validate` checks their synchronization without writing them. |
 | `plugins/<plugin>/hooks/`, `core/` | Mixed | JSON and unmigrated scripts are authored; `.mjs` files with matching `src/` sources are generated. External-host JavaScript wrappers remain authored. See [docs/guard.md](docs/guard.md). |
 | `package.json` | Authored | pi package: `pi.skills` and `pi.extensions`. |
+| `plugins/{guard,hud,sounds}/package.json` | Authored | OMP: `name` `@giocaizzi-harness/<plugin>`, `private`, `omp.extensions` naming existing files inside the plugin. |
 | `plugins/<plugin>/hooks/pi.mjs`, `plugins/dev-tools/pi/subagent.mjs` | Authored until migrated | pi extensions; edit matching `src/` sources once migrated. Tests live beside runtime files (`make test` globs `plugins/*/pi/*.test.mjs` too). |
 | `.claude-plugin/marketplace.json` | Authored | One entry per plugin; versions must match per-plugin `plugin.json`. |
 
@@ -188,6 +190,7 @@ These are load-bearing — the layout breaks if any of them slip.
 | `.claude-plugin/plugin.json` must NOT contain an `agents` field. | Claude's `agents` field expects file paths and overrides auto-discovery. The Copilot override (`["./.generated/copilot/"]`) lives only in `.github/plugin/plugin.json`. |
 | No `.agent.md` files in `agents/`. | Claude scans `agents/` for any `*.md`; a `foo.agent.md` would be loaded and shadow `foo.md`. Empirically tested. Copilot's files live in `.generated/copilot/`. |
 | Marketplace.json sits at `.claude-plugin/marketplace.json` (repo root). | Claude reads here; Copilot CLI and VS Code fall back to `.claude-plugin/marketplace.json` when looking up marketplaces. |
+| `guard`, `hud` and `sounds` `package.json` declare `omp.extensions` naming existing files in the plugin. | OMP loads executable code only from there; pi's root `package.json` is not reused. |
 | No `.plugin/plugin.json` or root `plugin.json` in a plugin. | VS Code would detect another plugin format and skip the Claude layout. |
 | No `bin/` in a plugin. | claude.ai and Cowork (including account sync) don't install a plugin that has one; skills name their scripts by `${CLAUDE_PLUGIN_ROOT}` instead. |
 | Skill `name` is kebab-case and equals its directory. | VS Code skips any other skill silently. |
@@ -267,6 +270,7 @@ Full runbook: [docs/install.md](docs/install.md).
 | Codex CLI | `codex plugin marketplace add giocaizzi/harness` | `codex plugin add <plugin>@giocaizzi-harness`; agents: `make install HARNESS=codex` |
 | opencode | — | `make install HARNESS=opencode` from a clone |
 | pi | — | `pi install git:github.com/giocaizzi/harness` (the whole repo) |
+| OMP | `omp plugin marketplace add giocaizzi/harness` | `omp plugin install <plugin>@giocaizzi-harness`; `/reload-plugins` for skills and agents, restart for a new extension |
 | Antigravity | — | `make install HARNESS=antigravity` from a clone |
 
 The repo-root `.claude-plugin/marketplace.json` is what both CLI harnesses fetch. Each plugin then exposes the right manifest to the right harness via `.claude-plugin/plugin.json` (Claude) and `.github/plugin/plugin.json` (Copilot).
@@ -280,5 +284,6 @@ The repo-root `.claude-plugin/marketplace.json` is what both CLI harnesses fetch
 - VS Code Copilot — [agent plugins (preview)](https://code.visualstudio.com/docs/copilot/customization/agent-plugins) · [agent skills](https://code.visualstudio.com/docs/copilot/customization/agent-skills)
 - Codex CLI — [plugins](https://learn.chatgpt.com/docs/plugins) · [hooks](https://learn.chatgpt.com/docs/hooks) · [subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents)
 - opencode — [plugins](https://opencode.ai/docs/plugins/) · [agents](https://opencode.ai/docs/agents/) · [skills](https://opencode.ai/docs/skills/)
+- OMP — [oh-my-pi](https://github.com/can1357/oh-my-pi)
 - pi — [packages](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md) · [extensions](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/extensions.md)
 - Agent Skills standard — [agentskills.io](https://agentskills.io/specification)

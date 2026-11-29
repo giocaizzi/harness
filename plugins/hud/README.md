@@ -1,6 +1,6 @@
 # `hud` plugin
 
-Heads-up display for Claude Code (a mod), a status line for Claude Code, a footer and reply rewrites for pi (`adapters/pi.mjs`, loaded through `hooks/pi-entry.mjs`), and running subagents in opencode's TUI (`hooks/opencode-tui.mjs`). No skills or agents. Architecture and the install/verify runbook: [docs/hud.md](../../docs/hud.md).
+Heads-up display for Claude Code (a mod), a status line for Claude Code, a footer and reply rewrites for pi (`adapters/pi.mjs`, loaded through `hooks/pi-entry.mjs`), running subagents in opencode's TUI (`hooks/opencode-tui.mjs`), and a footer plus display-only reply rewrites for OMP (`hooks/omp-entry.mjs`, a host wrapper over `adapters/omp.mjs`, declared in this plugin's `package.json` as `omp.extensions`). No skills or agents. Architecture and the install/verify runbook: [docs/hud.md](../../docs/hud.md).
 
 ## Parts
 
@@ -22,11 +22,16 @@ Heads-up display for Claude Code (a mod), a status line for Claude Code, a foote
 | opencode subagents | TUI plugin (`hooks/opencode-tui.mjs`, slot `session_prompt_right`) | opencode | Each running subagent beside the prompt: `[ scout · <model> · <variant>]`. |
 | Agent-panel rows | `subagentStatusLine.command` | Claude | The default subagent row with the subagent's model and effort before the time: `ticket-103  Ticket-run #103  Sonnet 5.5 · high · 3m 49s · ↓ 286.1k tokens`. |
 
+## OMP
+
+The footer status (key `hud`: context weather, model, PR strip, a running native `task` by agent name, with its model and thinking level only from the task progress details) and the reply rewrites. The rewrites are a synchronous assistant-text renderer: display only, interactive mode only, needing OMP's `extensionRenderers.assistantText` feature, with the stored message and provider context unchanged; a status over RPC does not prove the renderer is on. Settings are read from `hud.json` in the directory OMP's `getAgentDir` returns (profiles and OMP's environment are OMP's; XDG data, state and cache do not move it). No band, pane or spinner. Restart OMP after installing; `/reload-plugins` does not load a new extension.
+
 ## Install
 
 ```bash
 /plugin install hud@giocaizzi-harness          # Claude Code
 pi install git:github.com/giocaizzi/harness      # pi (the whole repo)
+omp plugin install hud@giocaizzi-harness         # OMP (after omp plugin marketplace add giocaizzi/harness), then restart
 make install HARNESS=opencode                    # opencode, from a clone (TUI plugin in tui.json)
 ```
 

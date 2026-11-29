@@ -9,6 +9,7 @@ export type HarnessName =
   | "copilot"
   | "codex"
   | "opencode"
+  | "omp"
   | "pi"
   | "antigravity"
   | "vscode"
@@ -20,6 +21,7 @@ export type TelemetryHarnessName =
   | "vscode-copilot"
   | "codex-cli"
   | "opencode"
+  | "omp"
   | "pi"
   | "antigravity"
   | "other";

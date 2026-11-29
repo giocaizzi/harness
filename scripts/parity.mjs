@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Parity check: every skill and agent this repo authors must reach every supported harness through the repo's own
 // packaging, not just exist on disk. Each harness's delivery is read from what it actually consumes: the marketplace
-// and per-harness plugin manifests (Claude Code, Copilot CLI, Codex), scripts/install.mjs's plan (Codex agents,
+// and per-harness plugin manifests (Claude Code, Copilot CLI, Codex, OMP), scripts/install.mjs's plan (Codex agents,
 // opencode) and package.json's `pi` key plus the subagent tool's loader (pi). VS Code reads the Claude format, so the
 // Claude delivery covers it (validate.mjs checks its format rules). Usage: node scripts/parity.mjs
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -16,6 +16,7 @@ export const HARNESSES = [
     "codex",
     "opencode",
     "pi",
+    "omp",
     "antigravity",
 ];
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
@@ -56,6 +57,13 @@ export function deliveries() {
     out.claude = {
         skills: skillsOf(listed),
         agents: listed.flatMap((p) => files(join(repo, "plugins", p, "agents"), ".md")),
+    };
+    // OMP: reads the Claude-format marketplace and each plugin's `.claude-plugin/plugin.json`, so skills and agents/*.md
+    // arrive as they do for Claude; the executable integrations (`omp.extensions`) are checked by validate.mjs.
+    const ompPlugins = listed.filter((p) => manifest(p, ".claude-plugin/plugin.json") !== null);
+    out.omp = {
+        skills: skillsOf(ompPlugins),
+        agents: ompPlugins.flatMap((p) => files(join(repo, "plugins", p, "agents"), ".md")),
     };
     // Copilot CLI: its own manifest, which must point at .generated/copilot/ for the .agent.md files.
     const copilot = listed.filter((p) => manifest(p, ".github/plugin/plugin.json") !== null);

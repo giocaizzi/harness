@@ -12,7 +12,7 @@ export function rewrite(text, o, ctx, facts) {
     const f = o.f;
     let t = text;
     if (f.replySecrets)
-        t = rewriteSecrets(t, f.replySecrets);
+        t = rewriteSecrets(t, f.replySecrets, ctx.streaming === true);
     if (f.replyUrls)
         t = rewriteUrls(t, f.replyUrls, ctx.repo);
     if (f.replyRefs)

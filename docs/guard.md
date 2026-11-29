@@ -1,6 +1,6 @@
 # guard plugin
 
-Agent rules enforced as hooks, from one plugin, for Claude Code, Copilot CLI, VS Code Copilot (agent plugins), Codex CLI, opencode, pi and Antigravity on macOS, Linux and Windows. What differs per harness: [compatibility.md](compatibility.md).
+Agent rules enforced as hooks, from one plugin, for Claude Code, Copilot CLI, VS Code Copilot (agent plugins), Codex CLI, opencode, pi, OMP and Antigravity on macOS, Linux and Windows. What differs per harness: [compatibility.md](compatibility.md).
 
 ## Architecture
 
@@ -45,6 +45,7 @@ Four layers; an import only goes down the list, and `make lint` fails on one tha
 | `adapters/bridge.mjs` | The guard for in-process harnesses: turns an event into the Claude-shaped payload and calls the same `handle`, `lintFile`, `stopCheck` and `keepAwake`. |
 | `hooks/opencode.mjs`, `adapters/opencode.mjs` | opencode plugin over the bridge; the entry exports the plugin and nothing else (opencode runs every export as a plugin); `scripts/install.mjs` writes a stub in `~/.config/opencode/plugins/` that re-exports it. |
 | `hooks/pi.mjs`, `adapters/pi.mjs` | pi extension over the bridge (the entry re-exports it), listed in the repo's root `package.json`. |
+| `hooks/omp.mjs`, `adapters/omp.mjs` | Native OMP extension over the bridge, declared in the plugin's `package.json` (`omp.extensions`); the entry re-exports the adapter, whose factory keeps state per main or child session. |
 | `adapters/codex.mjs`, `adapters/antigravity.mjs` | Codex (the execpolicy-prompt check and the reviewer lookup in the rollout) and Antigravity (its answer shape). |
 | `hooks/mod.mjs` | Claude Code mod (`modules` in `hooks.json`, ignored by Copilot CLI and VS Code): the usage throttle and the ask timeout. The UI (band, pane, status line, spinner) is the `hud` plugin ([docs/hud.md](hud.md)); toasts and sounds are the `sounds` plugin ([docs/sounds.md](sounds.md)). |
 
@@ -69,6 +70,25 @@ Codex runs the same command hooks (`.generated/codex/hooks.json`) with Claude's 
 | `make check` and result gate on stop | `session.idle`: on failure `client.session.prompt` (make check once, the gate at most twice per run without a checker) | `agent_settled`: on failure `pi.sendUserMessage` (the same) |
 | Keep-awake, `guard.session` | `session.created` (`guard.session` for a root session only) | `session_start` (`guard.session` not in a subagent child) |
 | State cleanup | `session.deleted` | `session_shutdown` |
+
+OMP maps its own events (`hooks/omp.mjs`, source `src/plugins/guard/hooks/omp.mts`):
+
+| Guard step | OMP |
+|---|---|
+| Shell, read and edit guard, skill tracker | `tool_call` on `bash`, `read`, `edit`, `write`, `ast_edit`, `tts` output paths, applying `resolve` and mutating `lsp` calls: `{ block, reason }` denies. Every resolved target is checked; a protected run denies incomplete target sets. Ask is `ctx.ui.confirm`; with no UI, or on timeout, the command is denied. |
+| Post-edit lint, hints | `tool_result`: `additionalContext`, every edited path linted |
+| Typed `/skill`, `skill://<name>` read | `input`, and a `read` of `skill://<name>` or an installed `SKILL.md`, including chained read selectors |
+| `make check` and result gate on stop | `session_stop`: `{ decision: "block", reason }` holds the main turn without the host's advisory-continuation cap (not `agent_end`, not process exit) |
+| Keep-awake, `guard.session`, state cleanup | `session_start`, `session_shutdown` (short runtime budget) |
+| Identity | `ctx.sessionManager.getSessionId()` for the session; `ctx.agent.id` when `ctx.agent.kind` is `sub`. A child's `parentId` is an agent id, never used as a session id. |
+
+**Required tool mode:** `tools.commands=false` exposes OMP's tools directly, keeping staged actions inside the extension wrapper. Guard does not support OMP 19.2.1's Bash-mounted special commands: those helpers can skip the hook. Bash itself remains available. See [Guard setup](compatibility.md#guard-setup) for configuration, verification and rollback.
+
+**Boundary.** The guard sees what OMP dispatches as a tool call, including `tool.bash`, `tool.read`, `tool.write`, `tool.edit` and `tool.ast_edit` called from inside `eval`. Plain `sh()` in `eval` and arbitrary JavaScript or Python in it call the shell or the file system directly, so they are not tool calls and are not guarded. The guard does not sandbox `eval` or turn it off ([compatibility.md](compatibility.md#omp)).
+
+Windows edit roots and targets are compared in their native physical spelling, including short directory aliases. A new file keeps its missing suffix under the canonical existing parent; resolving an alias does not bypass the protected-path check.
+
+Protected-path enforcement fails closed for writing LSP operations, staged `resolve` applies and filesystem-capable URI writes whose complete target set is unavailable. Read-only LSP calls, previews and `reject` still work; use `edit` or `write` with named files to apply changes in a protected run. AST globs and directories are expanded asynchronously, with a 20,000-entry bound and no walk starting at the home directory or filesystem root; a protected run denies a call if its target set cannot be fully enumerated. This is a safety restriction, not an OS sandbox; [the upstream target-visibility contract](https://github.com/giocaizzi/harness/issues/446#issuecomment-7248886073) tracks lifting it without a bypass.
 
 ## Decisions
 
@@ -113,7 +133,7 @@ Codex runs the same command hooks (`.generated/codex/hooks.json`) with Claude's 
 - **Codex: generated hooks file, prompt rules for the ask.** Codex rejects a hooks file with the Claude-only `modules` key and does not support `ask` (it marks the hook failed and runs the command). `build_agents.mjs` writes `.generated/codex/hooks.json` without `modules`, with `--no-ask` on the guard command. With `--no-ask` a risky command of single-spaced plain words (no `$`, `~`, globs, quotes, escapes or operators, which Codex does not parse and so runs without its prompt rules) starting with a rule's `prefixes` passes the hook, and Codex's own prompt rule asks. It does so only when `$CODEX_HOME/rules/giocaizzi-guard.rules` equals this version's `codexRules`, so a stale or missing file never lets a command through unasked, and only when the session's last `turn_context` in the rollout (`transcript_path`) has `approvals_reviewer` `"user"`: that is the effective value from config, profiles, `-c` and `--approve-for-me`, and an AI reviewer could approve the prompt. No record denies. Any other risky command is denied with the reason and "ask the user to run it" ([#69](https://github.com/giocaizzi/harness/issues/69); why not `PermissionRequest`: [compatibility.md](compatibility.md#decisions)). Codex sets `CLAUDE_PLUGIN_ROOT`/`CLAUDE_PLUGIN_DATA`, so the scripts run unchanged. Plugin hooks run only once trusted in `/hooks`.
 - **opencode and pi in-process.** Neither runs command hooks, so `bridge.mjs` calls the handlers directly. They set no data dir: state falls back to `<tmpdir>/guard-plugin-<uid>`, as on VS Code. opencode cannot ask from a plugin, so its `config` hook appends `permission.bash` ask entries for the same prefixes (last, after `*`, so they beat a user's `allow`) and the guard leaves a covered plain command to opencode's prompt; other forms, a user `deny` on `bash` or `*` (the entries are then skipped), `opencode run --auto` in any spelling (`--auto=true`; it approves every ask) and a session with its own bash rule are denied like Codex.
 - **Known limits of the borrowed prompts.** The hook cannot see `opencode run --attach <url> --auto` (the client approves; the server's argv lacks the flag): there `--auto` approves a covered plain command. Persistent approvals (Codex "don't ask again", opencode "Allow always") can cover a whole prefix for later commands. Codex on Windows wraps commands in PowerShell; its prompt rules there are untested. Details: [compatibility.md](compatibility.md#decisions). pi asks through `ctx.ui.confirm` and blocks when there is no UI (`-p`, JSON mode). Neither can block a stop: the failure is sent back as a new message once, and the next idle or settle passes. `make check` runs synchronously, so the harness waits for it.
-- **Skills read, not invoked.** Codex and pi have no skill tool: a read of `skills/<name>/SKILL.md` (a read tool, or a shell reader: `cat`, `head`, `tail`, `less`, `more`, `bat`, `sed` without `-i`, `Get-Content`), a prompt starting `$name` (Codex) or `/skill:name` (pi) counts as loading it. Only a read under a skill root counts (owner decision D8): a plugin cache or install (`.claude`, `.codex`, `.copilot`, `.pi`), `~/.config/opencode`, `.agents/skills`, or a checkout's `plugins/<name>/skills`; writing or editing a `SKILL.md`, or a path elsewhere, never does. Names are stored bare, so `dev-tools:ship` and `/ship` are one skill and one `guard.skill`.
+- **Skills read, not invoked.** Codex, pi and OMP have no skill tool: a read of `skills/<name>/SKILL.md` (a read tool, or a shell reader: `cat`, `head`, `tail`, `less`, `more`, `bat`, `sed` without `-i`, `Get-Content`), a prompt starting `$name` (Codex) or `/skill:name` (pi) counts as loading it. OMP also resolves `skill://<name>` reads, including chained read selectors. Only a read under a skill root counts (owner decision D8): a plugin cache or install (`.claude`, `.codex`, `.copilot`, `.pi`, `.omp`), `~/.config/opencode`, `.agents/skills`, or a checkout's `plugins/<name>/skills`; writing or editing a `SKILL.md`, or a path elsewhere, never does. Names are stored bare, so `dev-tools:ship` and `/ship` are one skill and one `guard.skill`.
 - **The mod is Claude-only.** Copilot CLI and VS Code have no mods API and no rate-limit windows, so the throttle has no Copilot side.
 - **The throttle warns by default; the user picks the mode.** At 90 % of the worst plan window a spawn does what `GUARD_THROTTLE` says: `warn` (default) starts it and shows a toast, `ask` puts it in the guard's Allow/Deny dialog (parked, never called a user deny, after `GUARD_ASK_TIMEOUT_MS` or at once under `GUARD_UNATTENDED`), `deny` refuses it, `off` skips the check. A hard deny by default left reviews unrun near the limit, since the agent did the work itself instead of spawning a reviewer; the person running the session decides that trade, not the guard. The mods API gives a spawn hook no channel to the model, so `warn` reaches the person (a toast), not the agent.
 - **Where a session gets the mod.** Claude Code loads it with the guard plugin, from the config dir the session runs under (`CLAUDE_CONFIG_DIR`, else `~/.claude`). A claude.ai account's plugin sync installs the account's plugins into that dir, so a headless run with its own minimal `CLAUDE_CONFIG_DIR` still gets the guard, mod included, when the account has it, even though nobody installed it there and its `installed_plugins.json` does not list it (observed 2026-10).
@@ -440,7 +460,7 @@ copilot plugin marketplace add "$PWD" && copilot plugin install guard@giocaizzi-
 copilot plugin list                               # shows guard
 rm -rf "$COPILOT_HOME"; unset COPILOT_HOME
 
-# Copilot CLI, Codex, opencode, pi: each in a throwaway home against a scripted model (tests/e2e)
+# Copilot CLI, Codex, opencode, pi, OMP: each in a throwaway home against a scripted model (tests/e2e)
 make e2e
 
 # VS Code: a throwaway profile, never your own

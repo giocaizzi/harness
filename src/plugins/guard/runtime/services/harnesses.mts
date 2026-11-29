@@ -51,6 +51,18 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     supportsNativeAsk: false,
     requiresAutoApprovalDeny: true,
   },
+  omp: {
+    name: "omp",
+    displayName: "Oh My Pi",
+    kind: "in-process",
+    shellTools: ["bash"],
+    readTools: ["read"],
+    // ast_edit rewrites the files its paths and globs match; tts writes its audio to `output_path`.
+    editTools: ["edit", "write", "ast_edit", "tts"],
+    // OMP's native `task` spawns subagents: it is not a shell task runner, so it stays out of taskTools.
+    taskTools: [],
+    supportsNativeAsk: true,
+  },
   pi: {
     name: "pi",
     displayName: "pi",
@@ -146,6 +158,8 @@ export function canonicalHarnessName(
       return "codex-cli";
     case "opencode":
       return "opencode";
+    case "omp":
+      return "omp";
     case "pi":
       return "pi";
     case "antigravity":

@@ -1,6 +1,6 @@
 # sounds
 
-Toasts and sounds for Claude Code, drawn by a mod; the turn and context alerts with the default clips for pi, Codex and opencode. The visual display is [hud](hud.md); guardrails are [guard](guard.md).
+Toasts and sounds for Claude Code, drawn by a mod; the turn and context alerts with the default clips for pi, OMP, Codex and opencode. The visual display is [hud](hud.md); guardrails are [guard](guard.md).
 
 ## Architecture
 
@@ -25,6 +25,7 @@ Toasts and sounds for Claude Code, drawn by a mod; the turn and context alerts w
 - **pi.** `hooks/pi.mjs` plays the default clips (done, error, context alert) on `agent_settled` and shows the turn and context notices with `ctx.ui.notify`. pi has no per-plugin settings, plan windows or cache TTL, so there are no pickers, limit alerts or cache alerts.
 - **Codex.** A `Stop` hook and a `PermissionRequest` hook (`hooks/codex.mjs`, which picks by `hook_event_name`; the latter plays `chime` and returns no decision). The payload carries `turn_id` and `transcript_path` but no duration or usage, so the hook reads the turn's rollout: `task_started.started_at` for the duration, an `error` event after it for the error clip, the last `token_count` (`last_token_usage.total_tokens` over `model_context_window`) for the context. The alert levels persist per session in `$PLUGIN_DATA`. Notices go back as `systemMessage`, which Codex shows as a warning. The hook is Codex-only (`hooks/codex-only.json`) because Claude Code, Copilot CLI and VS Code would also run a `Stop` in `hooks.json`, and Claude already plays from the mod. No subagent, interrupt, limit or cache alerts; the limit windows (`rate_limits` in the same `token_count` events) are left for [#68](https://github.com/giocaizzi/harness/issues/68).
 - **opencode.** A server plugin (`hooks/opencode.mjs`): `session.idle` ends a turn, timed from the session's last `chat.message`; `session.error` picks the error clip (`MessageAbortedError` is an interrupt, silent); a session created with a `parentID` is a subagent and plays `tick`; the context is the last assistant message's tokens over the model's `limit.context` (`client.config.providers()`). Notices are toasts (`client.tui.showToast`), fire-and-forget so `opencode run` (no TUI) never waits on them. The module exports nothing but the plugin, since opencode calls every exported function as one.
+- **OMP.** `hooks/omp.mjs` (native factory, declared in `plugins/sounds/package.json`) starts timing on a new `agent_start`, reads the finished assistant message's stop reason on `message_end`, resets the context level on `session_compact` and settles on `agent_end`. It dispatches nothing while the run will continue or async work is pending. A resumed `agent_start` preserves the elapsed time, abort and error state, so a completion is dispatched once per real end with the whole logical turn's state. Dispatch is not playback: `afplay` runs on macOS only, and a missing player or another platform is silent. The bell and notices require a UI. No limit or cache alerts.
 
 ## Install
 
@@ -34,10 +35,10 @@ codex plugin add sounds@giocaizzi-harness    # Codex; then trust its Stop hook i
 make install HARNESS=opencode                # opencode, from a checkout (install.md)
 ```
 
-pi gets it with the package (`pi install git:github.com/giocaizzi/harness`).
+pi gets it with the package (`pi install git:github.com/giocaizzi/harness`). OMP: `omp plugin install sounds@giocaizzi-harness`, then restart ([install.md](install.md#omp)).
 
 Settings: `/config`, rows `sounds.soundLimit5h` and the rest.
 
 ## Verify
 
-`make check` runs the node tests (`alerts`, `pi`, `codex`, `opencode`) and `claude plugin test plugins/sounds`; `make e2e` checks that Codex ran the installed `Stop` hook. Live: `afplay plugins/sounds/sounds/done.wav` plays a clip; a session crossing 80% context shows the toast and plays `soundContext`. Codex: a finished turn plays `done`, and one over a minute shows `Turn finished in …` as a warning. opencode: a turn plays `done` when the session goes idle; one over a minute or past 80% context shows a toast.
+`make check` runs the node tests (`alerts`, `pi`, `omp`, `codex`, `opencode`) and `claude plugin test plugins/sounds`; `make e2e` checks that Codex ran the installed `Stop` hook and that OMP dispatched exactly one completion clip on macOS (with a recorder, no audible playback). Live: `afplay plugins/sounds/sounds/done.wav` plays a clip; a session crossing 80% context shows the toast and plays `soundContext`. Codex: a finished turn plays `done`, and one over a minute shows `Turn finished in …` as a warning. opencode: a turn plays `done` when the session goes idle; one over a minute or past 80% context shows a toast.

@@ -36,7 +36,7 @@ General development tooling — git, GitHub/GitLab/Azure DevOps, conventional co
 | `reviewer` | Routine-tier reviewer of a change it did not write, raised to the driver tier at `high` effort on the spawn for a sensitive review; maintains and refactors tests, adds x-failing tests to prove issues, and posts a verdict with severities. Never edits production code. |
 | `escalate` | Strongest-tier engineer for work a `driver` failed twice on; returns the user's decisions as open questions. |
 
-On pi, which has no subagents or interactive questions, `pi/subagent.mjs` runs these agents (and every other plugin's, such as `foundations`' `api-reviewer`) as a `subagent` tool (each in its own `pi -p` session), and provides an `ask_question` tool (mapped from `AskUserQuestion`) with a 60-second timeout.
+On pi, which has no subagents or interactive questions, `pi/subagent.mjs` runs these agents (and every other plugin's, such as `foundations`' `api-reviewer`) as a `subagent` tool (each in its own `pi -p` session), and provides an `ask_question` tool (mapped from `AskUserQuestion`) with a 60-second timeout. OMP has native `task` and `ask` tools and reads skills as `skill://<name>`, so it loads neither of pi's tools; it takes these skills and agents from the marketplace package as they are.
 
 ## Install
 
@@ -45,4 +45,4 @@ On pi, which has no subagents or interactive questions, `pi/subagent.mjs` runs t
 /plugin install dev-tools@giocaizzi-harness
 ```
 
-Every harness (Codex, opencode and pi included), updates and local development: [docs/install.md](../../docs/install.md).
+Every harness (Codex, opencode, pi and OMP included), updates and local development: [docs/install.md](../../docs/install.md).

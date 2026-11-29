@@ -7,6 +7,7 @@ import {
   existsSync,
   lstatSync,
   readlinkSync,
+  realpathSync,
 } from "node:fs";
 import { units, commandWords } from "../../core/shell.mjs";
 import { analysis } from "../../core/engine.mjs";
@@ -109,15 +110,32 @@ const READERS = new Set([
 // Where installed or checked-out skills live: a plugin cache or install (Claude Code, Codex, Copilot CLI), user skill
 // dirs (Claude Code, opencode, Antigravity, `.agents`), pi's packages, and a checkout's `plugins/<name>/skills`.
 const SKILL_ROOT =
-  /(?:[\\/]\.(?:claude|codex|copilot|pi|gemini)[\\/]|[\\/]\.config[\\/]opencode[\\/]|[\\/]\.agents[\\/]skills[\\/]|(?:^|[\\/])plugins[\\/](?:cache[\\/][\w.-]+[\\/])?[\w-]+[\\/](?:[\w.-]+[\\/])?skills[\\/])/;
+  /(?:[\\/]\.(?:claude|codex|copilot|pi|omp|gemini)[\\/]|[\\/]\.config[\\/]opencode[\\/]|[\\/]\.agents[\\/]skills[\\/]|(?:^|[\\/])plugins[\\/](?:cache[\\/][\w.-]+[\\/])?[\w-]+[\\/](?:[\w.-]+[\\/])?skills[\\/])/;
 
 export const bareSkill = (s: string): string => s.split(":").pop() ?? s;
 
-// The skills whose SKILL.md is among `paths`, under a skill root.
+// A read selector chain as OMP's `read` peels it: `:` chunks of line lists (`5`, `5-16`, `50-`, `50+10`, `-60`,
+// `5-16,960-973`, a list folded over a repeated colon `1-30,:-30`), `raw` (alone, in a list or around one),
+// `conflicts` and `img`, in any order (`:2-4:raw`, `:raw:2-4`).
+const LINES = String.raw`(?:L?\d+(?:(?:\.\.|-)(?:L?\d+)?|\+L?\d+)?|-\d+(?:[-+]\d+)?)`;
+const SELECTORS = String.raw`(?::(?:raw|conflicts|img|${LINES})(?:,(?:raw|${LINES}))*,?)*`;
+const SKILL_URL = new RegExp(
+  String.raw`^@?skill:\/\/([\w-]+)(?:\/SKILL\.md)?${SELECTORS}$`,
+  "i",
+);
+const SKILL_FILE = new RegExp(
+  String.raw`(?:^|[\\/])skills[\\/]([\w-]+)[\\/]SKILL\.md${SELECTORS}$`,
+  "i",
+);
+
+// The skills whose SKILL.md is among `paths`: under a skill root, or OMP's `skill://<name>` (optionally `/SKILL.md`),
+// either with an optional read selector chain.
 export const skillsRead = (paths: readonly string[]): string[] =>
   paths.flatMap((p) => {
+    const url = SKILL_URL.exec(p);
+    if (url?.[1]) return [url[1]];
     if (!SKILL_ROOT.test(p)) return [];
-    const match = /(?:^|[\\/])skills[\\/]([\w-]+)[\\/]SKILL\.md$/.exec(p);
+    const match = SKILL_FILE.exec(p);
     return match?.[1] ? [match[1]] : [];
   });
 
@@ -212,6 +230,7 @@ export interface LinkEnv {
   >;
   isLink: (path: string) => boolean;
   readLink: (path: string) => string;
+  realPath?: (path: string) => string;
 }
 
 const linkEnv: LinkEnv = {
@@ -219,6 +238,7 @@ const linkEnv: LinkEnv = {
   path: { dirname, isAbsolute, join, parse, resolve, sep },
   isLink: (p) => lstatSync(p).isSymbolicLink(),
   readLink: readlinkSync,
+  realPath: realpathSync.native,
 };
 
 export function realish(
@@ -260,6 +280,30 @@ export function realish(
         ...split(isAbsolute(target) ? target.slice(cur.length) : target),
       );
     } else if (missing) cur = next;
+  }
+  // Windows may spell the same directory with a short name that is not a symlink. Canonicalize the nearest
+  // existing ancestor after resolving links and `..`, keeping the missing suffix for files a write will create.
+  if (env.platform === "win32" && env.realPath) {
+    let ancestor = cur;
+    let suffix = "";
+    for (;;) {
+      try {
+        return slashes(join(env.realPath(ancestor), suffix));
+      } catch (error) {
+        if (
+          !isRecord(error) ||
+          (error.code !== "ENOENT" && error.code !== "ENOTDIR")
+        )
+          return null;
+        const parent = dirname(ancestor);
+        if (parent === ancestor) return null;
+        suffix = join(
+          ancestor.slice(parent.length).replace(/^[\\/]+/, ""),
+          suffix,
+        );
+        ancestor = parent;
+      }
+    }
   }
   return slashes(cur);
 }
