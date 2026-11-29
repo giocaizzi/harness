@@ -1,6 +1,6 @@
 # land-many.ps1 [--interval <s>] [--timeout <s>] <pr>...   land several approved PRs at once, never one after another
 #
-# Every poll (one per interval) walks all PRs still open, in the repo `gh repo view` names ($env:GH_REPO selects
+# Every round walks all PRs still open, in the repo `gh repo view` names ($env:GH_REPO selects
 # another). A PR whose required checks (the base branch's rulesets and classic protection, never a hardcoded name)
 # passed on its current head, with no check failing and no GitHub Actions run on that head still running (WAITING
 # counts; app check suites without a workflow run do not), is enqueued with the enqueuePullRequest mutation when its
@@ -24,6 +24,10 @@
 # refusal, a merge-async request still pending). A cancelled run superseded by a newer, non-skipped run of the same
 # check (name, workflow, event) is ignored, and a cancelled newest run waits while its workflow still runs on the head, then fails. Exits 0 when every PR merged, 1 otherwise, 2 on usage. Needs gh.
 # --interval (1-3600) and --timeout (1-86400) default to LAND_MANY_INTERVAL (30) and LAND_MANY_TIMEOUT (7200) seconds.
+# A round runs on the first PR event (state, head, merge conflict, a check suite completing) on any PR still open,
+# or after the interval, whichever is first; the interval stays the ceiling (a branch falling behind, a commit status,
+# the merge queue and merge-async status have no event). Where `gh event listen` is unavailable (preview: github.com
+# only, accounts with event subscriptions) it says so once on stderr and polls each interval.
 $ErrorActionPreference = 'Stop'
 function Exit-Usage { [Console]::Error.WriteLine('usage: land-many.ps1 [--interval <1-3600 s>] [--timeout <1-86400 s>] <pr>...'); exit 2 }
 function Get-Duration([string]$Value, [int]$Max) {
@@ -61,6 +65,52 @@ function Invoke-Gh([string[]]$GhArgs) {
 function Invoke-GhBody([string[]]$GhArgs) {
     $out = & gh @GhArgs 2>$errFile
     ($out -join "`n")
+}
+$events = $true
+$listeners = @{}
+$eventTypes = 'com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1'
+# Stop every running `gh event listen` with its children, reap them and remove their temp files.
+function Stop-Listeners {
+    foreach ($l in @($script:listeners.Values)) {
+        if (-not $l.Proc.HasExited) {
+            try { & taskkill /PID $l.Proc.Id /T /F *>$null } catch { $null = $_ }
+            try { $null = $l.Proc.WaitForExit(2000) } catch { $null = $_ }
+        }
+        Remove-Item -Force -ErrorAction SilentlyContinue $l.Err, $l.Out
+    }
+    $script:listeners = @{}
+}
+# Wait up to $W seconds for the first event on a PR still open (one `gh event listen` each); the first exit, 0 (an
+# event) or 8 (its timeout), ends the wait. Any other exit turns events off for the run, says so once, and sleeps the rest.
+function Wait-Round([int]$W) {
+    $t0 = [DateTime]::UtcNow
+    if ($script:events) {
+        $rc = 0; $msg = ''
+        try {
+            for ($i = 0; $i -lt $n; $i++) {
+                if ($done[$i]) { continue }
+                $l = @{ Err = [IO.Path]::GetTempFileName(); Out = [IO.Path]::GetTempFileName() }
+                $script:listeners[$i] = $l
+                $l.Proc = Start-Process -FilePath 'gh' -NoNewWindow -PassThru -RedirectStandardOutput $l.Out -RedirectStandardError $l.Err `
+                    -ArgumentList "event listen --resource https://github.com/$repo/pull/$($prs[$i]) --event $eventTypes --timeout $W"
+                $null = $l.Proc.Handle
+            }
+            $first = $null
+            while ($null -eq $first) {
+                foreach ($k in @($script:listeners.Keys)) { if ($script:listeners[$k].Proc.HasExited) { $first = $k; break } }
+                if ($null -eq $first) { Start-Sleep -Milliseconds 200 }
+            }
+            $rc = $script:listeners[$first].Proc.ExitCode
+            $msg = @(Get-Content $script:listeners[$first].Err -TotalCount 1 -ErrorAction SilentlyContinue)[0]
+        } catch { $rc = 127; $msg = $_.Exception.Message }
+        finally { Stop-Listeners }
+        if ($rc -eq 0 -or $rc -eq 8) { return }
+        $script:events = $false
+        if (-not $msg) { $msg = "exit $rc" }
+        [Console]::Error.WriteLine("land-many: gh event listen unavailable ($msg), polling every ${interval}s")
+    }
+    $rest = $W - [int][Math]::Floor(([DateTime]::UtcNow - $t0).TotalSeconds)
+    if ($rest -gt 0) { Start-Sleep -Seconds $rest }
 }
 function Get-Err { $e = @(Get-Content $errFile -ErrorAction SilentlyContinue); if ($e.Count) { $e[0] } else { 'unknown error' } }
 $view = Invoke-Gh @('repo', 'view', '--json', 'nameWithOwner,defaultBranchRef')
@@ -295,8 +345,9 @@ try {
             for ($i = 0; $i -lt $n; $i++) { if (-not $done[$i]) { Complete-Pr $i "TIMEOUT after ${timeout}s, $($last[$i])" } }
             exit $status
         }
-        Start-Sleep -Seconds ([Math]::Min($interval, $waitLeft))
+        Wait-Round ([Math]::Min($interval, $waitLeft))
     }
 } finally {
+    Stop-Listeners
     Remove-Item -Force -ErrorAction SilentlyContinue $errFile
 }
