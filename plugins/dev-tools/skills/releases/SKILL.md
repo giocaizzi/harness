@@ -1,6 +1,7 @@
 ---
 name: releases
 description: "Use when someone wants to release, ship, publish (PyPI, npm, a registry or store), tag or cut a version or hotfix, write release notes or a changelog, ship a pre-release or release candidate, yank a bad version, set up a release pipeline, choose a release tool (release-please, semantic-release, Changesets, goreleaser, fastlane), or a release went wrong. What gets a release, on any stack."
+license: MIT
 ---
 
 # Releases
@@ -48,5 +49,6 @@ Situations with their own reference:
 - A publish that failed halfway is re-run for what is missing only. A version whose content was wrong cannot be replaced: npm, PyPI and crates.io keep a version or file name reserved even after it is deleted, so the fix is the next patch.
 - A moved or re-pushed tag is never seen by consumers who already fetched it, and the Go module proxy and checksum database keep the first content forever.
 - A maintenance release published later than `main`'s newest takes the latest marker, and a `:latest` image tag moves back with it (`release-please`, references/release-flow.md).
+- With GitHub immutable releases on, a job that uploads assets after the release is published fails, and a deleted release's tag name can never be reused: create the release as a draft, attach every asset, then publish (`release-please`, Gotchas).
 - A store rejects a build number it has seen before, even from a build that never shipped.
 - Version-bearing files the tool does not know about drift silently until a user reports the wrong version.

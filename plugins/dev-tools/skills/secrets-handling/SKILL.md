@@ -1,6 +1,7 @@
 ---
 name: secrets-handling
 description: "Use when a task touches credentials, tokens, API keys, .env files, a keyring, a vault or password manager (Bitwarden bw/bws, 1Password, pass, cloud secret managers), or a secret that is logged, printed or committed."
+license: MIT
 ---
 
 # Secrets handling

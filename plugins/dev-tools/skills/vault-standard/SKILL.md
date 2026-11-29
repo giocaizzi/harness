@@ -1,6 +1,7 @@
 ---
 name: vault-standard
 description: "Use whenever a task reads, writes, names, files or renames a secret in any store: a password manager (Bitwarden, 1Password), a cloud secret manager (GCP, AWS, Azure), Vault, pass, a keyring or a CI secret. The one standard for secret names, folders, item types and ids, so every secret is findable by name."
+license: MIT
 ---
 
 # Vault standard

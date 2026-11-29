@@ -1,6 +1,7 @@
 ---
 name: mesh
 description: Use when you need to reach another coding-agent session on this machine (a peer in the same repo, another harness), when a message headed "PEER INPUT (mesh)" arrives, or when the user says "tell the other session", "ask the other agent", "who else is running" or "broadcast".
+license: MIT
 ---
 
 # mesh

@@ -35,13 +35,20 @@ export const CONCURRENCY = 4;
 // `Required status check ... is expected`. A step with `queued: 'after-enqueue'` reports true once that PR was
 // enqueued. stacked: [n...] refuses those PRs' enqueues and merges as part of a stack; async: { <n>: [reply...] }
 // answers that PR's merge-async request and then each poll of it (the last one repeats), a reply being 'pending',
-// 'enqueued' (which counts as an enqueue), 'merged', 'failed' or 'failed-in-progress' (a failure naming a required
+// 'enqueued' (which counts as an enqueue), 'conflict' (HTTP 409: a request already pending, its uuid in the body), 'merged', 'failed' or 'failed-in-progress' (a failure naming a required
 // check still in progress). stack: { <n>: { number, position, size } } puts those PRs in a native stack: their REST
 // object (GET pulls/<n>) and the open-PR list carry it, the others have a null stack. mergeQueue: false drops the
-// default branch's merge queue rule. protection: 'free-plan' | 'error' makes both branch-protection endpoints fail with
-// the Free-plan 403 or a server error. Calls go to <scenario>.log.
+// default branch's merge queue rule. stackAutoMerge: 'ok' | 'refused' (default) answers the includeStack
+// enablePullRequestAutoMerge mutation, logged as `arm-stack <n> <head> includeStack=<true|false>`; refused exits 1 with
+// the stacked-PR GraphQL error. protection: 'free-plan' | 'error' makes both branch-protection endpoints fail with
+// the Free-plan 403 or a server error. An armed PR reads an autoMergeRequest (null on a step with
+// `armDropped: true`); `disablePullRequestAutoMerge` is logged as `disarm <n>` and clears it (disarm: 'refused' fails it).
+// events answers `gh event listen`: 'unsupported' prints a status line, then `unknown command`, and
+// exits 1; 'hang' prints the status line and never exits (it ignores --timeout); a number makes the first listen call print one CloudEvent after that many ms and exit 0 (later calls
+// behave as if absent); absent, a call waits its --timeout seconds and exits 8. Each listen call's pid goes to
+// <scenario>.pids. Calls go to <scenario>.log.
 const shim = `
-import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, appendFileSync, existsSync, unlinkSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 const file = process.env.SHIM_SCENARIO
 const sc = JSON.parse(readFileSync(file, 'utf8'))
@@ -72,6 +79,20 @@ const out = (data) => {
   if (text) process.stdout.write(text + '\\n')
   process.exit(0)
 }
+if (argv[0] === 'event' && argv[1] === 'listen') {
+  log('listen ' + argv.slice(2).join(' '))
+  appendFileSync(file + '.pids', process.pid + '\\n')
+  if (sc.events === 'hang') { process.stderr.write('Listening for events.\\n'); setInterval(() => {}, 1000) }
+  else if (sc.events === 'unsupported') { process.stderr.write('Listening for events.\\n'); process.stderr.write('unknown command "event" for "gh"\\n'); process.exit(1) }
+  if (sc.events !== 'hang') {
+  const calls = existsSync(file + '.listens') ? Number(readFileSync(file + '.listens', 'utf8')) : 0
+  writeFileSync(file + '.listens', String(calls + 1))
+  if (typeof sc.events === 'number' && calls === 0) {
+    setTimeout(() => { process.stdout.write(JSON.stringify({ type: 'com.github.pull_request.state.changed.v1' }) + '\\n'); process.exit(0) }, sc.events)
+  } else setTimeout(() => process.exit(8), Number(argv[argv.indexOf('--timeout') + 1]) * 1000)
+  }
+  await new Promise(() => {})
+}
 if (argv[0] === 'repo' && argv[1] === 'view') out({ nameWithOwner: 'acme/app', defaultBranchRef: { name: 'main' } })
 if (argv[0] === 'pr' && argv[1] === 'merge') {
   if (stack(argv[2])) process.exit(1)
@@ -101,17 +122,36 @@ if (asyncPath) {
   const replies = sc.async[n]
   const r = replies[Math.min(i, replies.length - 1)]
   if (r === 'enqueued') appendFileSync(file + '.enq-' + n, 'x')
+  // 409: a request already pending; gh exits 1 but prints the body, which names that request's uuid.
+  if (r === 'conflict') { process.stdout.write(JSON.stringify({ message: 'A merge request is already pending for this pull request', details: { uuid: 'u' + n, merge_method: 'squash', merge_action: 'default', expected_head_sha: 'head' + n } }) + '\\n'); process.stderr.write('gh: A merge request is already pending for this pull request (HTTP 409)\\n'); process.exit(1) }
   out(r === 'pending' ? { status: 'pending', details: { message: 'Merge requested', uuid: 'u' + n, merge_method: 'squash', merge_action: 'default', expected_head_sha: 'head' + n } }
     : r === 'enqueued' ? { status: 'enqueued', details: { message: 'Added to the merge queue' } }
     : r === 'merged' ? { status: 'merged', details: { message: 'Merged', sha: 'sha' + n } }
     : r === 'failed-in-progress' ? { status: 'failed', details: { message: 'Required status check "check" is in progress. Stack merges are atomic, so nothing was merged' } }
     : { status: 'failed', details: { message: 'Required status check "check" is failing' } })
 }
-const restPr = (n) => ({ number: Number(n), head: { sha: 'head' + n }, stack: sc.stack?.[n] ?? null })
+const restPr = (n) => ({ number: Number(n), node_id: 'PR_' + n, head: { sha: 'head' + n }, stack: sc.stack?.[n] ?? null })
 if (argv[0] === 'api' && /^repos\\/acme\\/app\\/pulls\\/[0-9]+$/.test(argv[1])) out(restPr(argv[1].split('/').pop()))
 if (argv[0] === 'api' && argv[1].startsWith('repos/acme/app/pulls?')) { log('list-open'); out(Object.keys(sc.stack ?? {}).map(restPr)) }
 if (argv[0] === 'api' && argv[1] === 'graphql') {
   const q = field('query')
+  if (q.includes('disablePullRequestAutoMerge')) {
+    const n = field('id').replace('PR_', '')
+    log('disarm ' + n)
+    if (sc.disarm === 'refused') { process.stderr.write('gh: Resource not accessible by integration\\n'); process.exit(1) }
+    if (existsSync(file + '.armed-' + n)) unlinkSync(file + '.armed-' + n)
+    out({ data: { disablePullRequestAutoMerge: { pullRequest: { number: Number(n) } } } })
+  }
+  if (q.includes('enablePullRequestAutoMerge')) {
+    const n = field('id').replace('PR_', '')
+    log('arm-stack ' + n + ' ' + field('head') + ' includeStack=' + q.includes('includeStack:true'))
+    if ((sc.stackAutoMerge ?? 'refused') === 'ok') writeFileSync(file + '.armed-' + n, 'x')
+    if ((sc.stackAutoMerge ?? 'refused') === 'ok') out({ data: { enablePullRequestAutoMerge: { pullRequest: { number: Number(n), autoMergeRequest: { enabledAt: '2026-01-01T00:00:00Z' } } } } })
+    const m = 'Auto-merge is not supported for stacked pull requests.'
+    process.stdout.write(JSON.stringify({ data: { enablePullRequestAutoMerge: null }, errors: [{ message: m }] }) + '\\n')
+    process.stderr.write('gh: ' + m + '\\n')
+    process.exit(1)
+  }
   if (q.startsWith('mutation')) {
     const n = field('id').replace('PR_', '')
     if (stack(n) || refuse(n)) process.exit(1)
@@ -143,7 +183,7 @@ if (argv[0] === 'api' && argv[1] === 'graphql') {
   ]
   const suites = [{ status: 'QUEUED', workflowRun: null }, ...Object.entries(s.runs ?? {}).map(([name, status]) => ({ status, workflowRun: { event: 'pull_request', workflow: { name } } })),
     ...(s.suites ?? []).map((x) => ({ status: x.status, conclusion: x.conclusion ?? null, workflowRun: { event: x.event ?? 'pull_request', workflow: { name: x.workflow } } }))]
-  out({ data: { repository: { pullRequest: { id: 'PR_' + n, state: s.state ?? 'OPEN', mergeStateStatus: s.merge ?? 'BLOCKED', headRefOid: 'head' + n, baseRefName: s.base ?? 'main',
+  out({ data: { repository: { pullRequest: { id: 'PR_' + n, url: 'https://github.com/acme/app/pull/' + n, autoMergeRequest: existsSync(file + '.armed-' + n) && !s.armDropped ? { enabledAt: '2026-01-01T00:00:00Z' } : null, state: s.state ?? 'OPEN', mergeStateStatus: s.merge ?? 'BLOCKED', headRefOid: 'head' + n, baseRefName: s.base ?? 'main',
     isInMergeQueue: queued, isMergeQueueEnabled: s.queue ?? true, mergeCommit: s.state === 'MERGED' ? { oid: 'sha' + n } : null,
     commits: { nodes: [{ commit: { checkSuites: { nodes: suites } } }] }, statusCheckRollup: { contexts: { nodes } } } } } })
 }
@@ -219,6 +259,7 @@ export interface ScenarioStep {
     conclusion?: string;
   }[];
   delay?: number;
+  armDropped?: boolean;
 }
 export interface Scenario {
   required?: string[];
@@ -231,12 +272,15 @@ export interface Scenario {
   async?: Record<string, string[]>;
   stack?: Record<string, { number: number; position: number; size: number }>;
   mergeQueue?: boolean;
+  stackAutoMerge?: "ok" | "refused";
+  disarm?: "refused";
+  events?: "unsupported" | "hang" | number;
 }
 async function landMany(
   kind: string,
   scenario: Scenario,
   args?: string[],
-): Promise<ExecResult & { log: string[] }> {
+): Promise<ExecResult & { log: string[]; pids: number[] }> {
   const dir = mkdtempSync(join(tmpdir(), "land-many-"));
   const file = join(dir, "scenario.json");
   writeFileSync(file, JSON.stringify({ required: ["check"], ...scenario }));
@@ -265,8 +309,23 @@ async function landMany(
         .trim()
         .split("\n")
     : [];
-  return { ...r, log };
+  const pids = existsSync(file + ".pids")
+    ? readFileSync(file + ".pids", "utf8")
+        .trim()
+        .split("\n")
+        .map(Number)
+    : [];
+  return { ...r, log, pids };
 }
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const pending: ScenarioStep = { checks: { check: "pending" } };
 const green: ScenarioStep = { checks: { check: "pass" } };
@@ -274,6 +333,74 @@ const queued: ScenarioStep = { ...green, queued: "after-enqueue" };
 const merged: ScenarioStep = { state: "MERGED", merge: "UNKNOWN" };
 
 export function landManyTests(kind: string): void {
+  void test(`${kind} land-many: an event wakes the next round long before the interval`, async () => {
+    const t0 = Date.now();
+    const r = await landMany(
+      kind,
+      { prs: { 1: [pending, merged] }, events: 300 },
+      ["--interval", "60", "--timeout", "600", "1"],
+    );
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out, "PR 1: MERGED sha1\n");
+    assert.equal(r.err, "");
+    assert.ok(Date.now() - t0 < 15000, "waited for the interval");
+    const listen = r.log.filter((l) => l.startsWith("listen "));
+    assert.equal(listen.length, 1);
+    assert.match(
+      listen[0] ?? "",
+      /--resource https:\/\/github\.com\/acme\/app\/pull\/1 /,
+    );
+    assert.match(
+      listen[0] ?? "",
+      /--event com\.github\.pull_request\.state\.changed\.v1,/,
+    );
+    assert.match(listen[0] ?? "", / --timeout 60$/);
+  });
+
+  void test(`${kind} land-many: gh event listen unavailable is said once, then each interval polls`, async () => {
+    const r = await landMany(kind, {
+      prs: { 1: [pending, pending, queued, merged] },
+      events: "unsupported",
+    });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(
+      r.err.replace(/\r/g, ""),
+      'land-many: gh event listen unavailable (unknown command "event" for "gh"), polling every 1s\n',
+    );
+    assert.equal(r.log.filter((l) => l.startsWith("listen ")).length, 1);
+    assert.match(r.out, /^PR 1: MERGED sha1\n$/);
+  });
+
+  void test(`${kind} land-many: a listener that ignores its --timeout is stopped at timeout + 5 s, the round still ends`, async () => {
+    const r = await landMany(kind, {
+      prs: { 1: [pending, merged] },
+      events: "hang",
+    });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(
+      r.err.replace(/\r/g, ""),
+      "land-many: gh event listen unavailable (still running 5s after its timeout), polling every 1s\n",
+    );
+    assert.equal(r.out, "PR 1: MERGED sha1\n");
+    assert.equal(r.pids.length, 1);
+    for (let i = 0; i < 20 && r.pids.some(alive); i++)
+      await new Promise((res) => setTimeout(res, 100));
+    assert.deepEqual(r.pids.filter(alive), []);
+  });
+
+  void test(`${kind} land-many: no listener outlives the script, with two PRs open`, async () => {
+    const r = await landMany(
+      kind,
+      { prs: { 1: [pending, merged], 2: [pending, merged] }, events: 300 },
+      ["--interval", "60", "--timeout", "600", "1", "2"],
+    );
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.pids.length, 2, "one listener per open PR");
+    for (let i = 0; i < 20 && r.pids.some(alive); i++)
+      await new Promise((res) => setTimeout(res, 100));
+    assert.deepEqual(r.pids.filter(alive), []);
+  });
+
   void test(`${kind} land-many: ready PRs are all enqueued in the same poll, then each merges`, async () => {
     const r = await landMany(kind, {
       prs: {
@@ -835,6 +962,179 @@ export function landManyTests(kind: string): void {
     );
   });
 
+  void test(`${kind} land-many: auto-merge armed on a stack's top layer with includeStack replaces the merge-async request`, async () => {
+    const r = await landMany(kind, {
+      stackAutoMerge: "ok",
+      stack: { 12: layer(1), 13: layer(2) },
+      prs: {
+        12: [upper, upper, upper, merged],
+        13: [upper, upper, merged],
+      },
+    });
+    assert.equal(r.code, 0, r.err + r.out);
+    assert.match(r.out, /PR 13: MERGED sha13\n/);
+    assert.match(r.out, /PR 12: MERGED sha12\n/);
+    assert.deepEqual(
+      r.log.filter((l) => /^(arm-stack|merge-async|enqueue|merge )/.test(l)),
+      ["arm-stack 13 head13 includeStack=true"],
+    );
+  });
+
+  const failing: ScenarioStep = {
+    checks: { check: "fail" },
+    base: "feat/lower",
+  };
+  const short = ["--interval", "1", "--timeout", "4", "13"];
+  void test(`${kind} land-many: an armed native stack whose required check fails ends FAILED, never TIMEOUT, and is disarmed`, async () => {
+    const r = await landMany(
+      kind,
+      {
+        stackAutoMerge: "ok",
+        stack: { 13: layer(2) },
+        prs: { 13: [failing] },
+      },
+      short,
+    );
+    assert.equal(r.code, 1, r.err);
+    assert.equal(
+      r.out,
+      "PR 13: FAILED check check https://ci.example/check (auto-merge disarmed)\n",
+    );
+    assert.deepEqual(
+      r.log.filter((l) => /^(arm-stack|disarm)/.test(l)),
+      ["arm-stack 13 head13 includeStack=true", "disarm 13"],
+    );
+  });
+
+  void test(`${kind} land-many: a layer whose armed top layer is outside the batch ends FAILED on the top's failing check`, async () => {
+    const r = await landMany(
+      kind,
+      {
+        stackAutoMerge: "ok",
+        stack: { 12: layer(1), 13: layer(2) },
+        prs: { 12: [upper], 13: [failing] },
+      },
+      ["--interval", "1", "--timeout", "4", "12"],
+    );
+    assert.equal(r.code, 1, r.err);
+    assert.equal(
+      r.out,
+      "PR 12: FAILED check check https://ci.example/check (auto-merge disarmed)\n",
+    );
+    assert.deepEqual(
+      r.log.filter((l) => l.startsWith("disarm")),
+      ["disarm 13"],
+    );
+  });
+
+  void test(`${kind} land-many: an armed native stack with a conflict ends DIRTY and is disarmed`, async () => {
+    const r = await landMany(
+      kind,
+      {
+        stackAutoMerge: "ok",
+        stack: { 13: layer(2) },
+        prs: { 13: [upper, { ...upper, merge: "DIRTY" }] },
+      },
+      short,
+    );
+    assert.equal(r.code, 1, r.err);
+    assert.equal(r.out, "PR 13: DIRTY (auto-merge disarmed)\n");
+    assert.deepEqual(
+      r.log.filter((l) => l.startsWith("disarm")),
+      ["disarm 13"],
+    );
+  });
+
+  void test(`${kind} land-many: a failing disarm is reported on the line, never fatal`, async () => {
+    const r = await landMany(
+      kind,
+      {
+        stackAutoMerge: "ok",
+        disarm: "refused",
+        stack: { 13: layer(2) },
+        prs: { 13: [failing] },
+      },
+      short,
+    );
+    assert.equal(r.code, 1, r.err);
+    assert.equal(
+      r.out,
+      "PR 13: FAILED check check https://ci.example/check (auto-merge still armed: gh: Resource not accessible by integration)\n",
+    );
+  });
+
+  void test(`${kind} land-many: a TIMEOUT of an armed stack disarms it`, async () => {
+    const r = await landMany(
+      kind,
+      { stackAutoMerge: "ok", stack: { 13: layer(2) }, prs: { 13: [upper] } },
+      ["--interval", "1", "--timeout", "3", "13"],
+    );
+    assert.equal(r.code, 1, r.err);
+    assert.match(
+      r.out,
+      /^PR 13: TIMEOUT after 3s, OPEN \S+, auto-merge armed on stack top 13 \(auto-merge disarmed\)\n$/,
+    );
+    assert.deepEqual(
+      r.log.filter((l) => l.startsWith("disarm")),
+      ["disarm 13"],
+    );
+  });
+
+  void test(`${kind} land-many: an armed stack whose auto-merge GitHub dropped falls back to one merge-async request`, async () => {
+    const r = await landMany(
+      kind,
+      {
+        stackAutoMerge: "ok",
+        stack: { 13: layer(2) },
+        async: { 13: ["merged"] },
+        prs: { 13: [upper, { ...upper, armDropped: true }] },
+      },
+      short,
+    );
+    assert.equal(r.code, 0, r.err + r.out);
+    assert.equal(r.out, "PR 13: MERGED sha13\n");
+    assert.deepEqual(
+      r.log.filter((l) => /^(arm-stack|merge-async|disarm)/.test(l)),
+      [
+        "arm-stack 13 head13 includeStack=true",
+        `merge-async 13 merge_action=merge_queue sha=head13 ${v}`,
+      ],
+    );
+  });
+
+  void test(`${kind} land-many: a PR gh refuses as part of a stack arms itself with includeStack, no merge-async`, async () => {
+    const r = await landMany(kind, {
+      stackAutoMerge: "ok",
+      stacked: [11],
+      prs: { 11: [green, green, merged] },
+    });
+    assert.equal(r.code, 0, r.err + r.out);
+    assert.equal(r.out, "PR 11: MERGED sha11\n");
+    assert.deepEqual(
+      r.log.filter((l) =>
+        /^(stack-refused|arm-stack|merge-async|enqueue|merge )/.test(l),
+      ),
+      ["stack-refused 11", "arm-stack 11 head11 includeStack=true"],
+    );
+  });
+
+  void test(`${kind} land-many: a refused arming is tried once, then merge-async goes out as before`, async () => {
+    const r = await landMany(kind, {
+      stacked: [11],
+      async: { 11: ["pending", "pending", "merged"] },
+      prs: { 11: [green] },
+    });
+    assert.equal(r.code, 0, r.err + r.out);
+    assert.equal(r.out, "PR 11: MERGED sha11\n");
+    assert.deepEqual(
+      r.log.filter((l) => /^(arm-stack|merge-async )/.test(l)),
+      [
+        "arm-stack 11 head11 includeStack=true",
+        `merge-async 11 merge_action=merge_queue sha=head11 ${v}`,
+      ],
+    );
+  });
+
   void test(`${kind} land-many: a failed merge-async request ends the PR with its message`, async () => {
     const r = await landMany(kind, {
       stacked: [11],
@@ -845,6 +1145,21 @@ export function landManyTests(kind: string): void {
     assert.match(
       r.out,
       /^PR 11: FAILED merge-async: Required status check "check" is failing\n$/,
+    );
+  });
+
+  void test(`${kind} land-many: a merge-async 409 polls the pending request it names, never a new one`, async () => {
+    const r = await landMany(kind, {
+      stacked: [11],
+      async: { 11: ["conflict", "merged"] },
+      prs: { 11: [green] },
+    });
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^PR 11: MERGED sha11\n$/);
+    assert.equal(r.log.filter((l) => l.startsWith("merge-async ")).length, 1);
+    assert.ok(
+      r.log.some((l) => l.startsWith("merge-async-poll 11 u11 ")),
+      r.log.join("\n"),
     );
   });
 

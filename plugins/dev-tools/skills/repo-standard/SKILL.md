@@ -1,6 +1,7 @@
 ---
 name: repo-standard
 description: "Use when setting up or auditing a repo (CI with one aggregate check, task runner, secret scan, PR title check, update bot, branch protection) or opening or merging a PR/MR on GitHub, GitLab or Azure DevOps."
+license: MIT
 ---
 
 # Repo standard
@@ -36,6 +37,7 @@ description: "Use when setting up or auditing a repo (CI with one aggregate chec
   - The repo's own convention wins (e.g. an org that keeps MCP config out of the repo).
 - **`README.md` for humans**: name, tagline, badges, short description, quickstart, link to `docs/`, license; it never duplicates `docs/`. Badges grow with maturity: every repo gets CI and license; public adds language/tooling (e.g. Ruff); released adds the release badge (PyPI version and Python versions for packages); a live docs site or coverage adds Docs and Coverage badges.
 - **Squash-only merge**, commit built from the PR title and body; **delete the branch on merge**.
+- **Immutable releases** on a repo that publishes releases (GitHub: repo Settings, "Releases" section, Enable release immutability, or `gh api -X PUT repos/<owner>/<repo>/immutable-releases`; read it with `gh api repos/<owner>/<repo>/immutable-releases`): enable it only once every asset is uploaded before publishing (`releases`, Gotchas), since a published release can no longer change, and it applies to future releases only. Elsewhere, protect the release tags (GitLab protected tags).
 - **Protected default branch**: changes only via PR, requires `check` + the title check, no bypass for anyone. These are a minimum: a repo may require more (e.g. a leak check), and an audit or re-apply must keep them, not flag or overwrite them.
 - **`SECURITY.md`**, issue templates, and a `LICENSE` on public repos.
 - **Dev mode:** a component with a dev mode follows `references/dev-mode.md`.
@@ -78,7 +80,7 @@ Optional: pre-commit (mirrors `make lint`, never replaces CI), `CODEOWNERS`.
 | Change request | pull request (PR) | merge request (MR) | pull request (PR) |
 | Open (draft first) | `gh pr create --draft --title T --body B` | `glab mr create --draft --title T --description B --squash-before-merge --remove-source-branch` | `az repos pr create --draft true --title T --description B` (`-t` is the target branch, not the title) |
 | Ready | `gh pr ready <n>` | `glab mr update <n> --ready` | `az repos pr update --id N --draft false` |
-| Watch CI | `gh pr checks --watch` | `glab ci status --live`, logs `glab ci trace <job>` | `az repos pr policy list --id N`, `az pipelines runs list --branch <branch>` |
+| Watch CI | `gh pr checks`, then `gh event listen` on the PR between reads (`land` step 1; `gh pr checks --watch` where it is unavailable) | `glab ci status --live`, logs `glab ci trace <job>` | `az repos pr policy list --id N`, `az pipelines runs list --branch <branch>` |
 | Review threads | `gh api graphql` (`reviewThreads`) | `glab mr view --unresolved` | `az devops invoke --area git --resource pullRequestThreads` |
 | Merge gating | ruleset on the default branch (see `github-pull-requests`) | protected branch (no direct push) + **Pipelines must succeed** + approval rules | branch policies: build validation, reviewers, comment resolution |
 | Auto-merge | `gh pr merge --auto --squash` | `glab mr merge --auto-merge --squash --remove-source-branch` | `az repos pr update --id N --auto-complete true --squash true --delete-source-branch true` |

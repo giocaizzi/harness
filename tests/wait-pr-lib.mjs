@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 const scripts = fileURLToPath(new URL("../plugins/dev-tools/skills/land/scripts/", import.meta.url));
 // The shim: each `gh pr view` takes the next step (the last one repeats); `gh pr checks` answers from the same step.
 // A step is { view: {state, mergeStateStatus} | 'error' | 'hang' | 'stubborn', checks?: [{name, bucket, link}] | 'hang' | 'stubborn',
-// delay?: ms before answering }; no checks means none reported, 'stubborn' hangs and ignores SIGTERM.
+// delay?: ms before answering, event?: 'unsupported' | ms }; no checks means none reported, 'stubborn' hangs and ignores SIGTERM.
+// `gh event listen` answers from the step of the latest view: 'unsupported' is a status line, then an unknown-command error, a number prints one
+// event after that many ms, and none waits its --timeout and exits 8. The view answer carries the PR's url (only the view: `gh pr checks` answers an array).
 // `--jq` goes through jq, as gh would apply it. Each call appends its pid to <steps>.pids.
 const shim = `
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs'
@@ -22,7 +24,7 @@ const steps = JSON.parse(readFileSync(process.env.SHIM_STEPS, 'utf8'))
 const counter = process.env.SHIM_STEPS + '.n'
 let n = 0
 try { n = Number(readFileSync(counter, 'utf8')) } catch {}
-appendFileSync(process.env.SHIM_STEPS + '.log', sub + '\\n')
+appendFileSync(process.env.SHIM_STEPS + '.log', (cmd === 'event' ? 'listen ' + rest.join(' ') : sub) + '\\n')
 appendFileSync(process.env.SHIM_STEPS + '.pids', process.pid + '\\n')
 if (sub === 'view') writeFileSync(counter, String(++n))
 const step = steps[Math.min(Math.max(n, 1), steps.length) - 1]
@@ -33,13 +35,19 @@ const out = (data, code) => {
   if (text) process.stdout.write(text + '\\n')
   process.exit(code)
 }
+if (cmd === 'event' && sub === 'listen') {
+  if (step.event === 'unsupported') { process.stderr.write('Listening for events.\\n'); process.stderr.write('unknown command "event" for "gh"\\n'); process.exit(1) }
+  const secs = Number(rest[rest.indexOf('--timeout') + 1])
+  if (typeof step.event === 'number') setTimeout(() => { process.stdout.write('{"type":"com.github.pull_request.state.changed.v1"}\\n'); process.exit(0) }, step.event)
+  else setTimeout(() => process.exit(8), secs * 1000)
+} else {
 if (cmd !== 'pr') process.exit(64)
 if (step[sub] === 'stubborn') process.on('SIGTERM', () => {})
 if (step[sub] === 'hang' || step[sub] === 'stubborn') setTimeout(() => {}, 60000)
 else setTimeout(() => {
 if (sub === 'view') {
   if (step.view === 'error') { process.stderr.write('GraphQL: Could not resolve to a PullRequest\\n'); process.exit(1) }
-  out(step.view, 0)
+  out({ url: 'https://github.com/acme/app/pull/12', ...step.view }, 0)
 }
 if (sub === 'checks') {
   if (!step.checks) { process.stderr.write("no checks reported on the 'x' branch\\n"); process.exit(1) }
@@ -48,6 +56,7 @@ if (sub === 'checks') {
 }
 process.exit(64)
 }, step.delay ?? 0)
+}
 `;
 const bin = mkdtempSync(join(tmpdir(), "wait-pr-bin-"));
 writeFileSync(join(bin, "shim.mjs"), shim);
@@ -193,6 +202,7 @@ export function commonTests(kind) {
         assert.equal(dirty.code, 4, dirty.err);
         assert.match(dirty.out, /merge conflict/);
     });
+    const kinds = (r) => r.calls.map((c) => c.split(" ")[0]).join(",");
     const blocked = open("BLOCKED", [
         check("check", "pending"),
         check("Validate PR title", "pending"),
@@ -201,11 +211,11 @@ export function commonTests(kind) {
         ["", blocked],
         [" and a gh that takes 0.3 s", { ...blocked, delay: 300 }],
     ]) {
-        void test(`${kind}: no outcome${name} exits 124 at the timeout, naming no call, one call pair per poll`, async () => {
+        void test(`${kind}: no outcome${name} exits 124 at the timeout, naming no call, one call pair per poll, a listen between`, async () => {
             const r = await run(kind, [step], ["--interval", "1", "--timeout", "3"]);
             assert.equal(r.code, 124, r.err);
             assert.match(r.out, /^PR 12: timed out after 3s, state OPEN, mergeStateStatus BLOCKED, pending required checks: check,Validate PR title\n$/);
-            assert.match(r.calls.join(","), /^view,checks(,view,checks)*$/);
+            assert.match(kinds(r), /^view,checks(,listen,view,checks)*$/);
         });
     }
     for (const [what, step] of [
@@ -219,6 +229,42 @@ export function commonTests(kind) {
             assert.ok(r.secs < 15, `took ${String(r.secs)}s`);
         });
     }
+    const merged = {
+        view: { state: "MERGED", mergeStateStatus: "UNKNOWN" },
+    };
+    const arg = (call, flag) => call.split(" ")[call.split(" ").indexOf(flag) + 1];
+    void test(`${kind}: an event wakes the wait long before the interval`, async () => {
+        const r = await run(kind, [{ ...open("BLOCKED", [check("check", "pending")]), event: 300 }, merged], ["--interval", "60", "--timeout", "120"]);
+        assert.equal(r.code, 0, r.err);
+        assert.ok(r.secs < 20, `took ${String(r.secs)}s`);
+        assert.equal(r.err, "");
+        const listen = r.calls.filter((c) => c.startsWith("listen "));
+        assert.equal(listen.length, 1);
+        assert.equal(arg(listen[0] ?? "", "--resource"), "https://github.com/acme/app/pull/12");
+        assert.equal(arg(listen[0] ?? "", "--timeout"), "60");
+        assert.match(arg(listen[0] ?? "", "--event") ?? "", /^com\.github\.pull_request\.state\.changed\.v1,.*check_suite\.status\.changed\.v1$/);
+    });
+    void test(`${kind}: the listen timeout is bounded by the remaining deadline`, async () => {
+        const r = await run(kind, [open()], ["--interval", "60", "--timeout", "2"]);
+        assert.equal(r.code, 124, r.err);
+        assert.ok(r.secs < 15, `took ${String(r.secs)}s`);
+        const listen = r.calls.filter((c) => c.startsWith("listen "));
+        assert.ok(listen.length > 0);
+        for (const c of listen)
+            assert.ok(Number(arg(c, "--timeout")) <= 2, c);
+    });
+    void test(`${kind}: an unavailable gh event listen is noted once and the wait polls on`, async () => {
+        const r = await run(kind, [
+            { ...open(), event: "unsupported" },
+            open(),
+            merged,
+        ]);
+        assert.equal(r.code, 0, r.err);
+        assert.equal(r.err.trim(), 'wait-pr: gh event listen unavailable (unknown command "event" for "gh"), polling every 1s');
+        assert.equal(kinds(r)
+            .split(",")
+            .filter((k) => k === "listen").length, 1);
+    });
     void test(`${kind}: a hung gh that forks and ignores SIGTERM is killed with its children`, async () => {
         const r = await run(kind, [{ view: "stubborn" }], ["--interval", "1", "--timeout", "1"], {
             SHIM_NOEXEC: "1",

@@ -619,6 +619,15 @@ export function skillDescriptionError(
   return `skills/${skillDir}: description is ${String(description.length)} characters, over the ${String(MAX_SKILL_DESCRIPTION)} limit; Claude Code drops long descriptions from its skill listing (docs/skills.md)`;
 }
 
+/** The error for a skill whose frontmatter has no license field, else null (missing frontmatter is reported elsewhere). */
+export function skillLicenseError(
+  skillDir: string,
+  front: string | undefined,
+): string | null {
+  if (front === undefined || /^license:/m.test(front)) return null;
+  return `skills/${skillDir}: frontmatter needs a license field (license: MIT); gh skill publish warns without it`;
+}
+
 /** Errors for every evals/<case>/case.yaml under pluginsRoot that is not valid YAML. */
 export function evalCaseErrors(pluginsRoot: string): string[] {
   const errors: string[] = [];
@@ -692,6 +701,8 @@ function checkVscode(r: Reporter): void {
         }
         const descriptionError = skillDescriptionError(skillDir, front);
         if (descriptionError !== null) errors.push(descriptionError);
+        const licenseError = skillLicenseError(skillDir, front);
+        if (licenseError !== null) errors.push(licenseError);
         const nameMatch = /^name:\s*['"]?([^'"\r\n]+?)['"]?\s*$/m.exec(text);
         const name = nameMatch?.[1];
         if (name !== skillDir || !KEBAB.test(name)) {

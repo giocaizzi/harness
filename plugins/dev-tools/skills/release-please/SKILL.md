@@ -1,6 +1,7 @@
 ---
 name: release-please
 description: "Use when a repo has release-please-config.json, a manifest or a Release PR and the task is a release, the next version, changelog sections, a new package, or a Release PR that never appeared. The release-please tool."
+license: MIT
 ---
 
 release-please parses Conventional Commits on the default branch and maintains one Release PR. Merging that PR is the release: it bumps tracked version files, regenerates `CHANGELOG.md`, tags `vX.Y.Z` (`<package>-vX.Y.Z` in monorepos) and creates a GitHub Release. Downstream publish/deploy hangs off the release, not the PR; with the default `GITHUB_TOKEN` the tag starts no other workflow, so gate a job on the action's `release_created` output or use an App token ([references/release-flow.md](references/release-flow.md)). It depends on correctly typed commits; see `conventional-commits`, and `semver` for which bump a change deserves. What gets a release at all, when to cut one, recovery and the concepts below hold for every tool: `releases`; this skill is how release-please does them.
@@ -25,6 +26,7 @@ To force a specific version (a prerelease such as `1.0.0-rc.1`, or skipping ahea
 - A squash-merged PR that batches several changes gives one changelog entry, typed by its title: put every change, one Conventional Commit header each, between `BEGIN_COMMIT_OVERRIDE` and `END_COMMIT_OVERRIDE` lines in the PR body (editable after the merge, before the Release PR is merged).
 - Cross-cutting `chore` commits touch no package and produce no bump in monorepos.
 - **`uv.lock` goes stale after every release** in a uv project unless listed in `extra-files`: it records the project's own version. Add one `toml` entry per `[[package]]` that carries a version you bump, filtering on `@.name.value` (the TOML parser wraps strings, so `@.name=='x'` matches nothing). Recipe in `references/config-recipes.md`.
+- Under GitHub immutable releases, a workflow that runs `gh release upload` after release-please publishes fails: set `"draft": true` with `"force-tag-creation": true` (GitHub otherwise creates a draft's tag only on publish, and release-please then cannot find the previous release), upload, then publish (`gh release edit <tag> --draft=false`). A release with no assets needs neither.
 - Hidden types (`docs`, `chore`, ...) trigger no release and no changelog entry by default; surface one via `changelog-sections` with `"hidden": false`.
 
 Config snippets (extra-files types, monorepo layout, changelog sections) are in [references/config-recipes.md](references/config-recipes.md); read when editing `release-please-config.json`.

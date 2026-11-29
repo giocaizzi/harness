@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { evalCaseErrors, ompPackageErrors, resolvedPathErrors, skillDescriptionError, } from "../scripts/validate.mjs";
+import { evalCaseErrors, ompPackageErrors, resolvedPathErrors, skillDescriptionError, skillLicenseError, } from "../scripts/validate.mjs";
 const writeCase = (root, plugin, name, text) => {
     const dir = join(root, plugin, "evals", name);
     mkdirSync(dir, { recursive: true });
@@ -35,6 +35,11 @@ void test("skillDescriptionError: missing frontmatter, no description or invalid
     assert.equal(skillDescriptionError("x", undefined), null);
     assert.equal(skillDescriptionError("x", "name: x\n"), null);
     assert.equal(skillDescriptionError("x", "description: [unclosed\n"), null);
+});
+void test("skillLicenseError: a license line passes, its absence names the skill", () => {
+    assert.equal(skillLicenseError("x", "name: x\nlicense: MIT\n"), null);
+    assert.equal(skillLicenseError("x", undefined), null);
+    assert.match(skillLicenseError("x", "name: x\ndescription: d\n") ?? "", /^skills\/x: frontmatter needs a license field/);
 });
 const writeOmp = (root, plugin, pkg, file) => {
     mkdirSync(join(root, plugin, "hooks"), { recursive: true });

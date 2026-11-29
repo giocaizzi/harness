@@ -153,11 +153,11 @@ jobs:
       - shell: bash
         run: |
           node --test --test-reporter=tap tests/wait-pr-ps1.test.mjs | tee tap.txt
-          if ! grep -qx '# tests 14' tap.txt || ! grep -qx '# pass 14' tap.txt; then echo "::error::expected 14 wait-pr.ps1 tests to pass"; exit 1; fi
+          if ! grep -qx '# tests 17' tap.txt || ! grep -qx '# pass 17' tap.txt; then echo "::error::expected 17 wait-pr.ps1 tests to pass"; exit 1; fi
       - shell: bash
         run: |
           node --test --test-reporter=tap tests/land-scripts-ps1.test.mjs | tee tap.txt
-          if ! grep -qx '# tests 78' tap.txt || ! grep -qx '# pass 78' tap.txt; then echo "::error::expected 78 land-many.ps1, resync-after-squash.ps1 and verify-merge-only.ps1 tests to pass"; exit 1; fi
+          if ! grep -qx '# tests 92' tap.txt || ! grep -qx '# pass 92' tap.txt; then echo "::error::expected 92 land-many.ps1, resync-after-squash.ps1 and verify-merge-only.ps1 tests to pass"; exit 1; fi
       # The repo sweep on Windows paths: node and git only, so it runs without a POSIX shell.
       - shell: bash
         env:

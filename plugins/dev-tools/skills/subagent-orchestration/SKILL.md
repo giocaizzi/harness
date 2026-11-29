@@ -1,6 +1,7 @@
 ---
 name: subagent-orchestration
 description: "Load first, before reading or editing code, when asked to plan, design, investigate, find a root cause, fix a bug, build a feature or review a change, or to spawn subagents, split work in parallel or pick a model."
+license: MIT
 ---
 
 # Subagent orchestration

@@ -27,4 +27,4 @@ Post it where the brief says, opening with the fixed marker so the waiting side 
 - Findings, count first, one per line: severity (`Blocker`, `Major`, `Minor`), `path:line`, what is wrong and its impact, how to show it fails, the remediation you recommend.
 - What you ran, with the output that matters.
 
-On a PR, post it with `gh pr comment <n> --body-file <file>` (or the forge's equivalent). Your last message repeats the verdict line and where it was posted.
+On a GitHub PR, post it as a comment review, `gh pr review <n> --comment --body-file <file>` (the waiting side listens for review events; a comment review is accepted even on your own PR's account, approve and request-changes are not); on another forge, its comment equivalent. Your last message repeats the verdict line and where it was posted.
