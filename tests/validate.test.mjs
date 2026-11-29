@@ -89,3 +89,21 @@ void test("resolvedPathErrors: ${CLAUDE_PLUGIN_ROOT} and the allow-listed doc pa
     writeText(root, "docs/compatibility.md", "~/.copilot/installed-plugins/g/dev-tools/\n~/.omp/plugins/cache/plugins/giocaizzi-harness___dev-tools___2.7.0/\n$CODEX_HOME/plugins/cache/g/dev-tools/2.7.0/\n");
     assert.deepEqual(resolvedPathErrors(root), []);
 });
+void test("resolvedPathErrors: legitimate text is not flagged", () => {
+    const root = mkdtempSync(join(tmpdir(), "validate-paths-"));
+    writeText(root, "plugins/dev-tools/skills/host-hygiene/SKILL.md", [
+        "Reads `plugins/installed_plugins.json` and the `<marketplace>/<plugin>/<version>` dirs under plugins/cache/.",
+        "The giocaizzi-harness plugin dev-tools shipped in 2.7.0 (see CHANGELOG).",
+        "Run `node ${CLAUDE_PLUGIN_ROOT}/hooks/x.mjs`; bump to v1.2.3.",
+        "",
+    ].join("\n"));
+    writeText(root, "docs/changelog.md", "## 1.2.3\n- giocaizzi-harness 2.0.0\n");
+    assert.deepEqual(resolvedPathErrors(root), []);
+});
+void test("resolvedPathErrors: CRLF files report the right line", () => {
+    const root = mkdtempSync(join(tmpdir(), "validate-paths-"));
+    writeText(root, "docs/win.md", "a\r\nb\r\n~/.claude/plugins/cache/x\r\n");
+    const errors = resolvedPathErrors(root);
+    assert.equal(errors.length, 1);
+    assert.ok(errors[0]?.startsWith("docs/win.md:3: "));
+});
