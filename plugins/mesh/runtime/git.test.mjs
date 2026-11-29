@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -90,4 +90,49 @@ void test("real git: two worktrees share a repo, differ in worktree, and the def
         r.cleanup();
         rmSync(root, { recursive: true, force: true });
     }
+});
+void test("real git: a path with spaces reached through a symlink and a detached head give the canonical repo", () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "mesh-git-")));
+    try {
+        const main = join(root, "my repo");
+        const link = join(root, "link");
+        mkdirSync(main);
+        symlinkSync(main, link);
+        const g = (...args) => {
+            execFileSync("git", [
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                ...args,
+            ], { cwd: main, stdio: "ignore" });
+        };
+        g("init", "-q", "-b", "main");
+        g("commit", "-q", "--allow-empty", "-m", "init");
+        g("checkout", "-q", "--detach");
+        const viaLink = workFacts(link, run);
+        const direct = workFacts(main, run);
+        assert.deepEqual(viaLink, direct);
+        assert.equal(direct.repo, main);
+        assert.equal(direct.worktree, main);
+        assert.equal(direct.branch, null);
+    }
+    finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+// Review finding: `--path-format=absolute` needs git 2.31; an older git fails the call and the session loses its repo.
+void test("workFacts: a git without --path-format still finds the repository", { todo: "xfail: git < 2.31 rejects --path-format, repo becomes null" }, () => {
+    const old = (_command, args) => {
+        if (args.includes("--path-format=absolute"))
+            return null;
+        if (args.includes("--git-common-dir"))
+            return "/nonexistent/app/.git";
+        if (args.includes("--show-toplevel"))
+            return "/nonexistent/app";
+        return "main";
+    };
+    assert.equal(workFacts("/nonexistent/app", old).repo, "/nonexistent/app");
 });
