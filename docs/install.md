@@ -92,6 +92,14 @@ That copies the skills to `~/.gemini/config/skills/`, the agents to `~/.gemini/c
 
 Update: `git pull` in the checkout, then `make install HARNESS=antigravity` again. Check: `/agents` shows `scout`; running `pip install x` in a uv repo is denied with the guard's reason.
 
+## Skills only, with gh skill
+
+```bash
+gh skill install giocaizzi/harness <skill> --agent opencode|antigravity|pi --scope user
+```
+
+`gh skill` (gh 2.90+, a preview) copies one skill (or every skill with `--all`) into that harness's skills directory. It installs skills only, not agents, hooks, the guard or the other extensions, so it does not replace `make install` or `pi install` for those harnesses. This repo has no release tag, so it installs from the default branch HEAD; `gh skill update` refreshes it.
+
 ## A plugin removed from the marketplace
 
 A plugin can leave this marketplace, for example when it moves to a separate plugin repository (the `factory` plugin did in 4.0.0). In Claude Code (checked with 2.1.318 in a throwaway `HOME`, with a git-sourced marketplace):

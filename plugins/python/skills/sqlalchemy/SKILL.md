@@ -1,6 +1,7 @@
 ---
 name: sqlalchemy
 description: "Use when defining SQLAlchemy models, writing queries, managing sessions and transactions, loading relationships, adding a migration, or tuning performance, sync or async. SQLAlchemy 2.x ORM and Core."
+license: MIT
 compatibility: "SQLAlchemy >=2.0, Python >=3.14"
 ---
 

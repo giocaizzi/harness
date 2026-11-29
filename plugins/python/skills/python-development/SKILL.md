@@ -1,6 +1,7 @@
 ---
 name: python-development
 description: "Use when you write or change Python (.py), pyproject.toml or a ruff config: a feature, fix, refactor or review, even a one-line bug fix, and even when conventions are not mentioned. House rules: typing, errors, uv, ruff, mypy --strict."
+license: MIT
 ---
 
 # Python Development (3.14+)

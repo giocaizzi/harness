@@ -1,6 +1,7 @@
 ---
 name: domain-driven-design
 description: "Use when designing or restructuring a service's domain, deciding where business logic or a dependency goes, a business rule or invariant must hold, a concept such as money is passed around as primitives, two areas share one package, or adding a use case, port or adapter, even when the user does not say DDD. Domain-driven design with ports and adapters, in Go and Python."
+license: MIT
 ---
 
 # Domain-driven design with ports and adapters

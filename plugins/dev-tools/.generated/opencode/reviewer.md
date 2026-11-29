@@ -27,4 +27,4 @@ Post it where the brief says, opening with the fixed marker so the waiting side 
 
 Minors are listed and do not block: with only Minors left the verdict is APPROVE. After APPROVE the Minors go to the follow-ups issue or the next PR on the theme, not a push to the approved head.
 
-On a PR, post it with `gh pr comment <n> --body-file <file>` (or the forge's equivalent). Your last message repeats the verdict line and where it was posted. Give a link or id only after the command that produced it has returned, in a later step than that command: never in the same batch, and never a guess.
+On a GitHub PR, post it as a comment review, `gh pr review <n> --comment --body-file <file>` (the waiting side listens for review events; a comment review is accepted even on your own PR's account, approve and request-changes are not); on another forge, its comment equivalent. Your last message repeats the verdict line and where it was posted. Give a link or id only after the command that produced it has returned, in a later step than that command: never in the same batch, and never a guess.

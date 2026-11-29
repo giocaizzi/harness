@@ -1,6 +1,7 @@
 ---
 name: unattended-runs
 description: "Use before an overnight, autopilot or headless run, when launching a harness in an auto-approve mode (bypass, --allow-all, --auto, -a never), or when an agent hangs on a prompt nobody answers."
+license: MIT
 ---
 
 # Unattended runs

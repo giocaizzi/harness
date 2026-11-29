@@ -1,6 +1,7 @@
 ---
 name: design-patterns
 description: "Use when deciding whether to add an interface, base class, factory or layer, when the same code is wrapped or copied in several places, when a conditional on a type keeps growing, or when reviewing a design for over-engineering. When to abstract and which pattern fits: rule of three, SOLID as review questions, strategy, decorator, repository, composition root, anti-patterns."
+license: MIT
 ---
 
 # Design patterns

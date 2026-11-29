@@ -1,6 +1,7 @@
 ---
 name: ship
 description: "Use when the user asks to commit, push, save or back up work, put it up for review, or open a PR; /ship [ready]. Small Conventional Commits, push every commit, draft PR on first push."
+license: MIT
 ---
 
 # Ship

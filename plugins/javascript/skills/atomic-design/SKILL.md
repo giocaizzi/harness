@@ -1,6 +1,7 @@
 ---
 name: atomic-design
 description: "Use when extracting shared components or layouts, structuring a UI kit or component folders, deciding where a component goes, or adding lint rules for import boundaries (feature to feature, UI kit to features, layers, cycles). Atomic design."
+license: MIT
 ---
 
 # Atomic design

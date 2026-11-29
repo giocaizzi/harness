@@ -1,6 +1,7 @@
 ---
 name: go-testing
 description: "Use when you write, fix, review or debug Go tests (_test.go), including flaky, slow or hanging tests, tests that sleep, hit the network or use testify. Table tests, go-cmp, fakes, httptest, synctest, fuzzing, -race."
+license: MIT
 ---
 
 # Go Testing
