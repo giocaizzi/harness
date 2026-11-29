@@ -24,7 +24,7 @@ const scripts = fileURLToPath(
 // A step is { view: {state, mergeStateStatus} | 'error' | 'hang' | 'stubborn', checks?: [{name, bucket, link}] | 'hang' | 'stubborn',
 // delay?: ms before answering, event?: 'unsupported' | ms }; no checks means none reported, 'stubborn' hangs and ignores SIGTERM.
 // `gh event listen` answers from the step of the latest view: 'unsupported' is an unknown command, a number prints one
-// event after that many ms, and none waits its --timeout and exits 8. The view answer carries the PR's url.
+// event after that many ms, and none waits its --timeout and exits 8. The view answer carries the PR's url (only the view: `gh pr checks` answers an array).
 // `--jq` goes through jq, as gh would apply it. Each call appends its pid to <steps>.pids.
 const shim = `
 import { readFileSync, writeFileSync, appendFileSync } from 'node:fs'
@@ -40,7 +40,7 @@ if (sub === 'view') writeFileSync(counter, String(++n))
 const step = steps[Math.min(Math.max(n, 1), steps.length) - 1]
 const jq = rest.indexOf('--jq')
 const out = (data, code) => {
-  let text = JSON.stringify({ url: 'https://github.com/acme/app/pull/12', ...data })
+  let text = JSON.stringify(data)
   if (jq >= 0) text = spawnSync('jq', ['-r', rest[jq + 1]], { input: text, encoding: 'utf8' }).stdout.replace(/\\n$/, '')
   if (text) process.stdout.write(text + '\\n')
   process.exit(code)
@@ -57,7 +57,7 @@ if (step[sub] === 'hang' || step[sub] === 'stubborn') setTimeout(() => {}, 60000
 else setTimeout(() => {
 if (sub === 'view') {
   if (step.view === 'error') { process.stderr.write('GraphQL: Could not resolve to a PullRequest\\n'); process.exit(1) }
-  out(step.view, 0)
+  out({ url: 'https://github.com/acme/app/pull/12', ...step.view }, 0)
 }
 if (sub === 'checks') {
   if (!step.checks) { process.stderr.write("no checks reported on the 'x' branch\\n"); process.exit(1) }
