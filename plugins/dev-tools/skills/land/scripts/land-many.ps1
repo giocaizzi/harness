@@ -81,7 +81,7 @@ $listeners = @{}
 $ghFile = (Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 $eventTypes = 'com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1'
 # Stop every running `gh event listen` with its children, reap them and remove their temp files.
-function Stop-Listeners {
+function Close-Listener {
     foreach ($l in @($script:listeners.Values)) {
         if (-not $l.Proc.HasExited) {
             try { & taskkill /PID $l.Proc.Id /T /F *>$null } catch { $null = $_ }
@@ -114,7 +114,7 @@ function Wait-Round([int]$W) {
             $rc = $script:listeners[$first].Proc.ExitCode
             $msg = @(Get-Content $script:listeners[$first].Err -TotalCount 1 -ErrorAction SilentlyContinue)[0]
         } catch { $rc = 127; $msg = $_.Exception.Message }
-        finally { Stop-Listeners }
+        finally { Close-Listener }
         if ($rc -eq 0 -or $rc -eq 8) { return }
         $script:events = $false
         if (-not $msg) { $msg = "exit $rc" }
@@ -367,6 +367,6 @@ try {
         Wait-Round ([Math]::Min($interval, $waitLeft))
     }
 } finally {
-    Stop-Listeners
+    Close-Listener
     Remove-Item -Force -ErrorAction SilentlyContinue $errFile
 }
