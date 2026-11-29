@@ -1,7 +1,7 @@
 // The subagent tracker: each spawned subagent with its type, model, state, time and tokens, in `/subagents`; the
 // band counts the running ones.
 import { atom, read, update } from 'claude-code'
-import { duration, tokens } from './weather.mjs'
+import { duration, tokens } from '../core/format/display.mjs'
 
 const agents = atom({ plugin: 'hud', key: 'agents' }, [])
 const PANE = 'subagents'

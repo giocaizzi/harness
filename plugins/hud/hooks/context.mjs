@@ -1,5 +1,5 @@
 // `/ctx`: the context window broken down as /context breaks it, live, in a pane.
-import { tokens } from './weather.mjs'
+import { tokens } from '../core/format/display.mjs'
 
 const PANE = 'ctx'
 // Catppuccin Mocha, one colour per used category in order; free space and the buffer are dim.

@@ -18,10 +18,5 @@
     "max-lines": {
       "count": 1
     }
-  },
-  "src/plugins/hud/hooks/rewrite.mts": {
-    "max-lines": {
-      "count": 1
-    }
   }
 }

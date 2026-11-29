@@ -4,7 +4,7 @@
 // the tests take opencode-agents.mjs.
 import { createElement, insert } from '@opentui/solid'
 import { createSignal } from 'solid-js'
-import { createChildren, EVENTS } from './opencode-agents.mjs'
+import { createChildren, EVENTS } from '../core/opencode-agents.mjs'
 
 export default {
   id: 'giocaizzi-hud',

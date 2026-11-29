@@ -1,0 +1,29 @@
+import {} from "./settings.mjs";
+import { rewriteSecrets } from "./masking.mjs";
+import { rewriteUrls } from "./urls.mjs";
+import { rewriteWorkItems } from "./work-items.mjs";
+import { rewritePaths } from "./paths.mjs";
+import { rewriteCommits } from "./commits.mjs";
+import { rewriteTimes } from "./times.mjs";
+import { rewriteStatuses } from "./statuses.mjs";
+export function rewrite(text, o, ctx, facts) {
+    if (!text)
+        return text;
+    const f = o.f;
+    let t = text;
+    if (f.replySecrets)
+        t = rewriteSecrets(t, f.replySecrets);
+    if (f.replyUrls)
+        t = rewriteUrls(t, f.replyUrls, ctx.repo);
+    if (f.replyRefs)
+        t = rewriteWorkItems(t, f.replyRefs, ctx.repo, facts, f.replyState);
+    if (f.replyPaths || f.replyFileLinks)
+        t = rewritePaths(t, o, facts, ctx);
+    if (f.replyCommits)
+        t = rewriteCommits(t, f.replyCommits, ctx.repo, facts);
+    if (f.replyTimes)
+        t = rewriteTimes(t, f.replyTimes, o.timeFormat, ctx.now ?? Date.now());
+    if (f.replyStatus)
+        t = rewriteStatuses(t, f.replyStatus);
+    return t;
+}

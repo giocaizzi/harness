@@ -1,6 +1,6 @@
 // The turn footer: the engine's `Baked for 3s` line, followed by what the turn read, wrote and cost.
 import { atom, read } from 'claude-code'
-import { footerText } from './weather.mjs'
+import { footerText } from '../core/format/display.mjs'
 
 // The main loop's last turns: duration (the footer's key), usage, the session cost after it and the turn's own.
 const turns = atom({ plugin: 'hud', key: 'turns' }, [])
