@@ -775,13 +775,9 @@ async function check(name: string): Promise<string[]> {
           `subagent: results ${JSON.stringify(results).slice(0, 300)}\n${out.stdout.slice(-600)}\n${out.stderr.slice(-600)}`,
         );
       }
-      const footer = out.stdout
-        .split("\n")
-        .filter((l) => l.includes('"statusKey":"hud"'))
-        .map((l) => (JSON.parse(l) as { statusText: string }).statusText);
-      if (!footer.some((t) => t.includes("scout · mock")))
+      if (out.stdout.includes('"statusKey":"hud"'))
         failures.push(
-          `hud: no footer with the running subagent: ${JSON.stringify(footer).slice(0, 300)}\n${out.stderr.slice(-600)}`,
+          `hud: set a footer status, pi's footer is native\n${out.stderr.slice(-600)}`,
         );
     }
   } catch (err: unknown) {
