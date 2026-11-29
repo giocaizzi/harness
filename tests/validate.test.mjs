@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { evalCaseErrors, ompPackageErrors, skillDescriptionError, } from "../scripts/validate.mjs";
+import { dirname, join } from "node:path";
+import { evalCaseErrors, ompPackageErrors, resolvedPathErrors, skillDescriptionError, } from "../scripts/validate.mjs";
 const writeCase = (root, plugin, name, text) => {
     const dir = join(root, plugin, "evals", name);
     mkdirSync(dir, { recursive: true });
@@ -63,4 +63,29 @@ void test("ompPackageErrors: missing manifest, wrong name, absent or escaping ex
     assert.ok(errors.some((e) => e.includes('must be "private": true')));
     assert.ok(errors.some((e) => e.includes("missing.mjs does not exist")));
     assert.ok(errors.some((e) => e.includes("leaves the plugin directory")));
+});
+const writeText = (root, rel, text) => {
+    const file = join(root, rel);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+};
+void test("resolvedPathErrors: fails on each resolved-path form with file:line", () => {
+    const root = mkdtempSync(join(tmpdir(), "validate-paths-"));
+    writeText(root, "plugins/dev-tools/skills/x/SKILL.md", "ok\nrun ~/.omp/plugins/cache/plugins/giocaizzi-harness___dev-tools___2.7.0/skills/x/a.sh\n");
+    writeText(root, "plugins/dev-tools/agents/a.md", "/home/u/plugins/cache/giocaizzi-harness/dev-tools/2.7.0/skills/x\n");
+    writeText(root, "docs/guide.md", "see ~/.claude/plugins/cache/foo/bar\n");
+    writeText(root, "README.md", "~/.copilot/installed-plugins/g/dev-tools/\n");
+    writeText(root, "AGENTS.md", "plugins/cache/x/1.2.3/y\n");
+    const errors = resolvedPathErrors(root);
+    assert.ok(errors.some((e) => e.startsWith("plugins/dev-tools/skills/x/SKILL.md:2: OMP cache")));
+    assert.ok(errors.some((e) => e.startsWith("plugins/dev-tools/agents/a.md:1:")));
+    assert.ok(errors.some((e) => e.startsWith("docs/guide.md:1: Claude plugin")));
+    assert.ok(errors.some((e) => e.startsWith("README.md:1: installed-plugins")));
+    assert.ok(errors.some((e) => e.startsWith("AGENTS.md:1:")));
+});
+void test("resolvedPathErrors: ${CLAUDE_PLUGIN_ROOT} and the allow-listed doc pass", () => {
+    const root = mkdtempSync(join(tmpdir(), "validate-paths-"));
+    writeText(root, "plugins/dev-tools/skills/x/SKILL.md", "${CLAUDE_PLUGIN_ROOT}/skills/x/scripts/a.sh\n");
+    writeText(root, "docs/compatibility.md", "~/.copilot/installed-plugins/g/dev-tools/\n~/.omp/plugins/cache/plugins/giocaizzi-harness___dev-tools___2.7.0/\n$CODEX_HOME/plugins/cache/g/dev-tools/2.7.0/\n");
+    assert.deepEqual(resolvedPathErrors(root), []);
 });
