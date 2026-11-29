@@ -103,11 +103,14 @@ function Close-Listener {
 # Any other exit turns events off for the run, says so once, and sleeps the rest.
 function Wait-Round([int]$W) {
     $t0 = [DateTime]::UtcNow
-    if ($script:events) {
+    # A PR never read yet has no url to listen on; with none to listen on, this round just sleeps.
+    $started = $false
+    for ($i = 0; $i -lt $n; $i++) { if (-not $done[$i] -and $prUrl[$i] -and $prUrl[$i] -ne '-') { $started = $true } }
+    if ($script:events -and $started) {
         $rc = 0; $msg = ''; $hung = $false
         try {
             for ($i = 0; $i -lt $n; $i++) {
-                if ($done[$i]) { continue }
+                if ($done[$i] -or -not $prUrl[$i] -or $prUrl[$i] -eq '-') { continue }
                 $l = @{ Err = [IO.Path]::GetTempFileName(); Out = [IO.Path]::GetTempFileName() }
                 $script:listeners[$i] = $l
                 $l.Proc = Start-Process -FilePath $ghFile -NoNewWindow -PassThru -RedirectStandardOutput $l.Out -RedirectStandardError $l.Err `

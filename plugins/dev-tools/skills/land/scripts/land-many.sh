@@ -234,9 +234,12 @@ event_types=com.github.pull_request.state.changed.v1,com.github.pull_request.hea
 wait_round() {
   local w=$1 t0 i first=-1 rc msg rest
   t0=$(date +%s)
-  if [ "$events" = on ]; then
+  local started=0
+  # A PR never read yet has no url to listen on; with none to listen on, this round just sleeps.
+  for ((i = 0; i < n; i++)); do [ "${done_[i]}" != 0 ] || [ "${url[i]}" = - ] || started=1; done
+  if [ "$events" = on ] && [ "$started" = 1 ]; then
     for ((i = 0; i < n; i++)); do
-      [ "${done_[i]}" = 0 ] || continue
+      [ "${done_[i]}" = 0 ] && [ "${url[i]}" != - ] || continue
       gh event listen --resource "${url[i]}" --event "$event_types" --timeout "$w" \
         >/dev/null 2>"$tmp/listen-$i" &
       lp[i]=$!
