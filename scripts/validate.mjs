@@ -33,6 +33,8 @@
  *  13. Every eval case (plugins/<plugin>/evals/<case>/case.yaml) parses as YAML.
  *  14. OMP loads executable integrations from each plugin's own package.json `omp.extensions`: the guard, hud and
  *      sounds manifests name existing files inside the plugin, and no root `plugin.json` exists.
+ *  15. No committed skill, agent, doc, README or AGENTS.md text holds a resolved plugin install path: scripts are
+ *      named `${CLAUDE_PLUGIN_ROOT}/...`, which the harness renders per session.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, } from "node:fs";
@@ -791,6 +793,62 @@ function checkSkillsSelfContained(r) {
         r.ok("no skill file points at docs/");
     }
 }
+// A resolved install path is version-pinned and per machine; committed text names `${CLAUDE_PLUGIN_ROOT}/...` instead.
+const RESOLVED_PATH_PATTERNS = [
+    ["OMP cache directory", /giocaizzi-harness___[\w-]+___\d+\.\d+\.\d+/],
+    [
+        "plugin cache path with a version",
+        /plugins\/cache\/[^\s`'"<>)]*\d+\.\d+\.\d+/,
+    ],
+    ["Claude plugin cache path", /~\/\.claude\/plugins\/cache\//],
+    ["installed-plugins path", /installed-plugins\//],
+];
+// The one file allowed to hold such paths: its compatibility table documents each harness's install location.
+const RESOLVED_PATH_ALLOWED = new Set(["docs/compatibility.md"]);
+// Returns the label of each resolved-path pattern the line matches.
+export function resolvedPathHits(line) {
+    return RESOLVED_PATH_PATTERNS.filter(([, re]) => re.test(line)).map(([label]) => label);
+}
+// One `file:line: ...` message per resolved plugin install path in the committed text under `root`.
+export function resolvedPathErrors(root) {
+    const paths = [];
+    const plugins = join(root, "plugins");
+    if (existsSync(plugins)) {
+        for (const entry of readdirSync(plugins, { withFileTypes: true })) {
+            if (!entry.isDirectory() || entry.name.startsWith("."))
+                continue;
+            paths.push(...findFilesRecursive(join(plugins, entry.name, "skills"), (p) => extname(p) !== "" && !p.endsWith(".png")), ...findFilesRecursive(join(plugins, entry.name, "agents"), (p) => extname(p) === ".md"));
+        }
+    }
+    paths.push(...findFilesRecursive(join(root, "docs"), (p) => extname(p) === ".md"));
+    for (const name of ["README.md", "AGENTS.md"]) {
+        if (existsSync(join(root, name)))
+            paths.push(join(root, name));
+    }
+    const errors = [];
+    for (const filePath of paths.sort()) {
+        const rel = relPosix(root, filePath);
+        if (RESOLVED_PATH_ALLOWED.has(rel))
+            continue;
+        const lines = readFileSync(filePath, "utf-8").split(/\r?\n/);
+        lines.forEach((line, i) => {
+            for (const label of resolvedPathHits(line)) {
+                errors.push(`${rel}:${String(i + 1)}: ${label}; name the script \`\${CLAUDE_PLUGIN_ROOT}/...\` instead`);
+            }
+        });
+    }
+    return errors;
+}
+function checkResolvedPaths(r) {
+    r.section("No resolved plugin install paths in committed text");
+    const errors = resolvedPathErrors(REPO_ROOT);
+    for (const e of errors) {
+        r.fail(e);
+    }
+    if (errors.length === 0) {
+        r.ok("no skill, agent, doc or README holds a resolved plugin path");
+    }
+}
 function checkParity(r) {
     r.section("Parity: every skill and agent reaches every harness");
     const parityScript = join(REPO_ROOT, "scripts", "parity.mjs");
@@ -869,6 +927,7 @@ export function run() {
     checkOmpPackages(r);
     checkParity(r);
     checkSkillsSelfContained(r);
+    checkResolvedPaths(r);
     checkReadme(r);
     console.log();
     if (r.errors.length > 0) {
