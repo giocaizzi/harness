@@ -1,0 +1,324 @@
+// The mesh directory: the only module that touches its files. Layout under the root:
+//   sessions/<id>.json          one registry entry per live session, written whole and renamed into place
+//   inbox/<id>/<ts>-<seq>-<from>.json   mail for that session, one file per message (Maildir style)
+// Every write goes to a temp file in the same directory and is renamed over its name, so a reader sees a whole file
+// or none. Delivery is at most once: a drain reads a message and removes it, and a message another drain already
+// took is skipped.
+
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, join } from "node:path";
+
+import {
+  isMessageFile,
+  messageFileName,
+  parseMessageName,
+} from "../core/ids.mjs";
+import { admit, takeCount, textOf } from "../core/policy.mjs";
+import { parseEntry, parseMessage } from "../core/schema.mjs";
+import {
+  DEFAULT_LIMITS,
+  type Limits,
+  type MeshMessage,
+  type SessionEntry,
+} from "../core/types.mjs";
+
+export type StoreFailure =
+  "unsafe-dir" | "unavailable" | "too-long" | "rate-limited" | "empty" | "gone";
+
+export type StoreResult<T> =
+  { ok: true; value: T } | { ok: false; reason: StoreFailure; detail?: string };
+
+const unavailable = (
+  error: unknown,
+): { ok: false; reason: "unavailable"; detail: string } => ({
+  ok: false,
+  reason: "unavailable",
+  detail: error instanceof Error ? error.message : String(error),
+});
+
+const MAX_FILE_BYTES = 64 * 1024;
+const STRAY_TEMP_MS = 60_000;
+
+const isCode = (error: unknown, code: string): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "code" in error &&
+  error.code === code;
+
+/** The uid of this process, or null where files have no owners (Windows). */
+export const currentUid = (): number | null =>
+  typeof process.getuid === "function" ? process.getuid() : null;
+
+export interface Drained {
+  messages: MeshMessage[];
+  /** Messages still pending after this drain. */
+  remaining: number;
+}
+
+export interface StoreOptions {
+  limits?: Limits;
+  uid?: number | null;
+  now?: () => number;
+}
+
+export class MeshStore {
+  readonly sessionsDir: string;
+  readonly inboxDir: string;
+  private readonly limits: Limits;
+  private readonly now: () => number;
+
+  private constructor(
+    readonly root: string,
+    options: StoreOptions,
+  ) {
+    this.sessionsDir = join(root, "sessions");
+    this.inboxDir = join(root, "inbox");
+    this.limits = options.limits ?? DEFAULT_LIMITS;
+    this.now = options.now ?? Date.now;
+  }
+
+  /**
+   * Open the store, creating the directory private (0700). A root that is a link, not a directory, or owned by
+   * another user is refused: its files are not ours to read, and a hostile directory could feed a session text.
+   */
+  static open(
+    root: string,
+    options: StoreOptions = {},
+  ): StoreResult<MeshStore> {
+    const uid = options.uid === undefined ? currentUid() : options.uid;
+    try {
+      const store = new MeshStore(root, options);
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      for (const dir of [root, store.sessionsDir, store.inboxDir]) {
+        if (dir !== root) mkdirSync(dir, { recursive: true, mode: 0o700 });
+        const st = lstatSync(dir);
+        if (st.isSymbolicLink() || !st.isDirectory()) {
+          return {
+            ok: false,
+            reason: "unsafe-dir",
+            detail: `${dir} is not a plain directory`,
+          };
+        }
+        if (uid !== null && st.uid !== uid) {
+          return {
+            ok: false,
+            reason: "unsafe-dir",
+            detail: `${dir} is owned by another user`,
+          };
+        }
+        if (uid !== null && (st.mode & 0o077) !== 0) chmodSync(dir, 0o700);
+      }
+      return { ok: true, value: store };
+    } catch (error) {
+      return unavailable(error);
+    }
+  }
+
+  // ---- registry ----
+
+  private entryFile(id: string): string {
+    return join(this.sessionsDir, `${id}.json`);
+  }
+
+  /** Write `entry` whole (temp file, then rename). */
+  writeEntry(entry: SessionEntry): void {
+    this.atomicWrite(this.entryFile(entry.id), JSON.stringify(entry, null, 2));
+  }
+
+  readEntry(id: string): SessionEntry | null {
+    return this.readJson(this.entryFile(id), (raw) => {
+      const parsed = parseEntry(raw);
+      return parsed.ok ? parsed.value : null;
+    });
+  }
+
+  /** Every readable entry; a malformed file is skipped (a sweep removes it once it is old). */
+  entries(): SessionEntry[] {
+    const found: SessionEntry[] = [];
+    for (const name of this.list(this.sessionsDir)) {
+      if (!name.endsWith(".json") || name.startsWith(".")) continue;
+      const entry = this.readEntry(name.slice(0, -5));
+      if (entry !== null) found.push(entry);
+    }
+    return found.sort(
+      (a, b) => a.startedAt - b.startedAt || a.id.localeCompare(b.id),
+    );
+  }
+
+  /** Remove a session's entry, then its inbox. */
+  removeSession(id: string): void {
+    rmSync(this.entryFile(id), { force: true });
+    rmSync(join(this.inboxDir, id), { recursive: true, force: true });
+  }
+
+  /**
+   * Remove what no session owns: the entries `isLive` rejects, inboxes without an entry, malformed or temp files
+   * that are old. Returns the removed session ids.
+   */
+  sweep(isLive: (entry: SessionEntry) => boolean): string[] {
+    const removed: string[] = [];
+    const kept = new Set<string>();
+    for (const entry of this.entries()) {
+      if (isLive(entry)) {
+        kept.add(entry.id);
+      } else {
+        this.removeSession(entry.id);
+        removed.push(entry.id);
+      }
+    }
+    for (const name of this.list(this.sessionsDir)) {
+      const file = join(this.sessionsDir, name);
+      const stale = name.startsWith(".") || !kept.has(name.slice(0, -5));
+      if (stale && this.olderThan(file, STRAY_TEMP_MS))
+        rmSync(file, { force: true });
+    }
+    for (const name of this.list(this.inboxDir)) {
+      if (!kept.has(name))
+        rmSync(join(this.inboxDir, name), { recursive: true, force: true });
+    }
+    return removed;
+  }
+
+  // ---- mail ----
+
+  private inboxOf(id: string): string {
+    return join(this.inboxDir, id);
+  }
+
+  /** The names of a session's pending messages, oldest first. */
+  pending(id: string): string[] {
+    return this.list(this.inboxOf(id)).filter(isMessageFile).sort();
+  }
+
+  /**
+   * Put `message` in `to`'s inbox, if the policy allows: the oldest pending messages go when the inbox is full.
+   * The recipient must have an entry (a session that has left has no inbox to fill).
+   */
+  deliver(to: string, message: MeshMessage, seq: string): StoreResult<string> {
+    if (this.readEntry(to) === null) return { ok: false, reason: "gone" };
+    const dir = this.inboxOf(to);
+    try {
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const names = this.pending(to);
+      const pending = names.flatMap((name) => {
+        const info = parseMessageName(name);
+        return info === null ? [] : [info];
+      });
+      const text = textOf(message);
+      const verdict = admit(
+        this.limits,
+        pending,
+        message.from,
+        text,
+        this.now(),
+      );
+      if (!verdict.ok) return { ok: false, reason: verdict.reason };
+      for (const name of names.slice(0, verdict.drop))
+        rmSync(join(dir, name), { force: true });
+      const name = messageFileName(message.sentAt, seq, message.from);
+      this.atomicWrite(join(dir, name), JSON.stringify(message));
+      return { ok: true, value: message.messageId };
+    } catch (error) {
+      return unavailable(error);
+    }
+  }
+
+  /**
+   * Take the oldest pending messages inside the delivery budget and remove them. A file that is not a message
+   * (unreadable, malformed, too large) is removed unread: it can never be delivered and would block the queue.
+   */
+  drain(id: string): Drained {
+    const dir = this.inboxOf(id);
+    const parsed: { file: string; message: MeshMessage }[] = [];
+    for (const name of this.pending(id)) {
+      const file = join(dir, name);
+      const message = this.readJson(file, (raw) => {
+        const result = parseMessage(raw);
+        return result.ok ? result.value : null;
+      });
+      if (message === null) {
+        rmSync(file, { force: true });
+      } else {
+        parsed.push({ file, message });
+      }
+    }
+    const count = takeCount(
+      this.limits,
+      parsed.map((item) => item.message),
+    );
+    const taken: MeshMessage[] = [];
+    for (const { file, message } of parsed.slice(0, count)) {
+      try {
+        rmSync(file); // a drain that lost the race for this file gets ENOENT and skips it
+        taken.push(message);
+      } catch (error) {
+        if (!isCode(error, "ENOENT")) throw error;
+      }
+    }
+    return { messages: taken, remaining: parsed.length - count };
+  }
+
+  /** Remove every pending message of a session; returns how many. */
+  discard(id: string): number {
+    const names = this.pending(id);
+    for (const name of names)
+      rmSync(join(this.inboxOf(id), name), { force: true });
+    return names.length;
+  }
+
+  // ---- files ----
+
+  private list(dir: string): string[] {
+    try {
+      return readdirSync(dir);
+    } catch {
+      return [];
+    }
+  }
+
+  private olderThan(file: string, ms: number): boolean {
+    try {
+      return this.now() - statSync(file).mtimeMs > ms;
+    } catch {
+      return false;
+    }
+  }
+
+  /** The value `pick` makes of a JSON file, or null when it is missing, not a regular file, large or unreadable. */
+  private readJson<T>(
+    file: string,
+    pick: (raw: unknown) => T | null,
+  ): T | null {
+    try {
+      const st = lstatSync(file);
+      if (!st.isFile() || st.size > MAX_FILE_BYTES) return null;
+      return pick(JSON.parse(readFileSync(file, "utf8")) as unknown);
+    } catch {
+      return null;
+    }
+  }
+
+  private atomicWrite(file: string, text: string): void {
+    const tmp = join(
+      dirname(file),
+      `.tmp-${String(process.pid)}-${Math.random().toString(16).slice(2, 10)}`,
+    );
+    try {
+      writeFileSync(tmp, text, { mode: 0o600 });
+      renameSync(tmp, file);
+    } catch (error) {
+      rmSync(tmp, { force: true });
+      throw error;
+    }
+  }
+}
