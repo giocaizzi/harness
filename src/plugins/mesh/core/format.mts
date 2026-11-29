@@ -99,10 +99,14 @@ export function formatPeers(
   if (peers.length === 0) return "No other live sessions.";
   return peers
     .map((peer) => {
-      const where = [peer.repo ?? peer.cwd, peer.branch]
+      const place = [peer.repo ?? peer.cwd, peer.branch]
         .filter((x): x is string => x !== null)
         .map(oneLine)
         .join(" @ ");
+      const where =
+        peer.worktree === null || peer.worktree === peer.repo
+          ? place
+          : `${place} worktree:${oneLine(peer.worktree)}`;
       const flags = [
         peer.id === selfId ? "you" : null,
         peer.inbound === "accept" ? null : `inbound:${peer.inbound}`,

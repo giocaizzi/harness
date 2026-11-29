@@ -19,8 +19,13 @@ export interface SessionEntry {
   /** Epoch ms the process started, to tell the session from a later process that reused its pid; null when unknown. */
   pidStartedAt: number | null;
   cwd: string;
-  /** The git toplevel of `cwd`, or null outside a repository. */
+  /**
+   * The repository every worktree of it shares: the main checkout's root (the parent of the common `.git`), the
+   * common directory of a bare repository, or null outside git.
+   */
   repo: string | null;
+  /** The git toplevel of `cwd`, the worktree the session works in; null outside git and in a bare repository. */
+  worktree: string | null;
   branch: string | null;
   startedAt: number;
   updatedAt: number;

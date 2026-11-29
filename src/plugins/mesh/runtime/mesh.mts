@@ -53,6 +53,7 @@ export interface Registration {
   pidStartedAt: number | null;
   cwd: string;
   repo: string | null;
+  worktree: string | null;
   branch: string | null;
   name?: string;
   description?: string;
@@ -146,6 +147,7 @@ export class Mesh {
       pidStartedAt: info.pidStartedAt,
       cwd: info.cwd,
       repo: info.repo,
+      worktree: info.worktree,
       branch: info.branch,
       startedAt: before?.startedAt ?? now,
       updatedAt: now,

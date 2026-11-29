@@ -9,12 +9,12 @@ Every agent session on this machine that has the mesh installed is registered in
 
 ```bash
 MESH='node "${CLAUDE_PLUGIN_ROOT}/skills/mesh/scripts/mesh.mjs"'
-$MESH list                              # live sessions: id, name, harness, repo @ branch
+$MESH list                              # live sessions: id, name, harness, repo @ branch (+ worktree when not the repo root)
 $MESH me                                # who you are in the mesh
 $MESH send <id|name> "<text>"           # one peer; a unique id prefix works
-$MESH broadcast "<text>"                # every live session in your repo
+$MESH broadcast "<text>"                # every live session in your repo, all its worktrees included
 $MESH broadcast --all "<text>"          # the whole machine
-$MESH broadcast --topic harness:omp "<text>"   # repo:, cwd:, branch:, harness:, name:
+$MESH broadcast --topic harness:omp "<text>"   # repo:, worktree:, cwd:, branch:, harness:, name:
 $MESH read                              # take the messages waiting for you
 $MESH rename <name>                     # a name peers can use
 $MESH inbound accept|hold|refuse        # deliver, hold (count only) or drop peer mail
