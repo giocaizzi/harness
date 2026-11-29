@@ -1,6 +1,6 @@
 {
   "name": "giocaizzi-harness",
-  "version": "6.1.0",
+  "version": "6.2.0",
   "private": true,
   "packageManager": "npm@11.19.1",
   "description": "pi package: the giocaizzi-harness skills, the guard, ask_question and subagent tools for the plugins' agents, and hud's reply rewrites and sounds' alerts. Install with `pi install git:github.com/giocaizzi/harness`.",
@@ -20,7 +20,8 @@
       "./plugins/guard/hooks/pi.mjs",
       "./plugins/dev-tools/pi/subagent.mjs",
       "./plugins/hud/hooks/pi-entry.mjs",
-      "./plugins/sounds/hooks/pi.mjs"
+      "./plugins/sounds/hooks/pi.mjs",
+      "./plugins/mesh/hooks/pi.mjs"
     ],
     "skills": [
       "./plugins/*/skills"

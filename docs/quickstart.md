@@ -8,7 +8,7 @@ You need `node` 22+ on PATH and a [Nerd Font](https://www.nerdfonts.com/) in the
 
 ```bash
 claude plugin marketplace add giocaizzi/harness
-for p in dev-tools guard hud sounds python go javascript; do claude plugin install "$p@giocaizzi-harness"; done
+for p in dev-tools guard hud sounds mesh python go javascript; do claude plugin install "$p@giocaizzi-harness"; done
 ```
 
 Skip the language plugins (`python`, `go`, `javascript`) you do not need. `foundations` (language-neutral design and practice skills and `api-reviewer`) is optional: `claude plugin install foundations@giocaizzi-harness`. `infra` (Terraform, Docker and Kubernetes skills, not tied to a language) is optional too: `claude plugin install infra@giocaizzi-harness`. Then add the status line and the agent-panel rows to `~/.claude/settings.json`:

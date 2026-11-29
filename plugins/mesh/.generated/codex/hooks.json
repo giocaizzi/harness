@@ -1,0 +1,49 @@
+{
+  "description": "mesh: registers the session in the machine-wide mesh, hands peer messages to the model at turn boundaries and removes the session on exit, for Claude Code, Copilot CLI, VS Code and Codex",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mesh.mjs\" SessionStart --harness=codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mesh.mjs\" UserPromptSubmit --harness=codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mesh.mjs\" PostToolUse --harness=codex",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mesh.mjs\" SessionEnd --harness=codex",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

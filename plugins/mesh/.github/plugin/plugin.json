@@ -1,0 +1,23 @@
+{
+  "name": "mesh",
+  "version": "0.1.0",
+  "description": "A local, daemon-free mesh between the coding-agent sessions on one machine: each session registers, finds its peers, messages one or broadcasts, and is removed when it closes; peer messages reach the model at the next turn boundary. Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity.",
+  "author": {
+    "name": "giocaizzi",
+    "url": "https://github.com/giocaizzi"
+  },
+  "repository": "https://github.com/giocaizzi/harness",
+  "license": "MIT",
+  "keywords": [
+    "multi-agent",
+    "messaging",
+    "sessions",
+    "hooks",
+    "claude-code",
+    "copilot-cli",
+    "vscode"
+  ],
+  "agents": [
+    "./.generated/copilot/"
+  ]
+}

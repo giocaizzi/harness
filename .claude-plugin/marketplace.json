@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Personal agent harness: skills, agents and guards for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity",
-    "version": "6.1.0"
+    "version": "6.2.0"
   },
   "plugins": [
     {
@@ -81,8 +81,8 @@
     {
       "name": "dev-tools",
       "source": "./plugins/dev-tools",
-      "description": "General development tooling — git, GitHub, conventional commits, semantic versioning",
-      "version": "2.7.0",
+      "description": "General development tooling \u2014 git, GitHub, conventional commits, semantic versioning",
+      "version": "2.7.1",
       "keywords": [
         "git",
         "github",
@@ -128,6 +128,18 @@
         "notifications",
         "mod",
         "claude-code"
+      ]
+    },
+    {
+      "name": "mesh",
+      "source": "./plugins/mesh",
+      "description": "Session mesh: coding-agent sessions on one machine register, find peers, message one or broadcast, and are removed on close",
+      "version": "0.1.0",
+      "keywords": [
+        "multi-agent",
+        "messaging",
+        "sessions",
+        "hooks"
       ]
     }
   ]

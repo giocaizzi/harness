@@ -2,13 +2,13 @@
 
 Runbook for every supported harness. What each one gets: [compatibility.md](compatibility.md). The hooks need `node` 22+ on PATH; everything works on macOS, Linux and Windows.
 
-Plugins: `foundations`, `infra`, `python`, `go`, `javascript`, `dev-tools`, `guard`, `hud`, `sounds` (`hud` does something in Claude Code, pi and OMP, running subagents in opencode; `sounds` in Claude Code, pi, OMP, Codex and opencode).
+Plugins: `foundations`, `infra`, `python`, `go`, `javascript`, `dev-tools`, `guard`, `hud`, `mesh`, `sounds` (`mesh` in every harness; `hud` does something in Claude Code, pi and OMP, running subagents in opencode; `sounds` in Claude Code, pi, OMP, Codex and opencode).
 
 ## Claude Code
 
 ```bash
 claude plugin marketplace add giocaizzi/harness
-claude plugin install dev-tools@giocaizzi-harness   # and foundations, infra, python, go, javascript, guard, hud, sounds
+claude plugin install dev-tools@giocaizzi-harness   # and foundations, infra, python, go, javascript, guard, hud, mesh, sounds
 ```
 
 Update: `claude plugin marketplace update giocaizzi-harness`; an installed plugin updates when its version changes. Check: `/plugin` lists them, `/agents` shows `scout`. Old versions stay in the plugin cache: `sweep-stale.sh --plugins` (dev-tools `host-hygiene`) lists them, and keeps any version a session started before the update may still run. It covers every marketplace in the cache; add `--marketplace giocaizzi-harness` to leave other marketplaces' plugins alone. Once every open session ran `/reload-plugins`, `sweep-stale.sh --plugins --marketplace giocaizzi-harness --after-reload --apply` removes this marketplace's old versions.
@@ -28,18 +28,18 @@ Settings (`chat.plugins.enabled` on): `"chat.plugins.marketplaces": ["giocaizzi/
 
 ## Codex CLI
 
-Plugins (skills, the guard's hooks and sounds' Stop hook) come from the marketplace; agents from a checkout, since Codex plugins carry none.
+Plugins (skills, the guard's hooks, the mesh's hooks and sounds' Stop hook) come from the marketplace; agents from a checkout, since Codex plugins carry none.
 
 ```bash
 codex plugin marketplace add giocaizzi/harness
-codex plugin add dev-tools@giocaizzi-harness        # and foundations, infra, python, go, javascript, guard, sounds
+codex plugin add dev-tools@giocaizzi-harness        # and foundations, infra, python, go, javascript, guard, mesh, sounds
 git clone https://github.com/giocaizzi/harness ~/.local/share/giocaizzi-harness
 make -C ~/.local/share/giocaizzi-harness install HARNESS=codex   # agents -> ~/.codex/agents, guard prompt rules -> ~/.codex/rules ($CODEX_HOME)
 ```
 
 The prompt rules (`rules/giocaizzi-guard.rules`) make Codex itself ask before a plain risky command (`rm -rf build`, `git reset --hard`); without them, when they are older than the installed guard, or when the session's approvals go to Codex's AI reviewer (`approvals_reviewer`, `--approve-for-me`), the guard denies those commands instead.
 
-Then trust the guard's and sounds' hooks once per version: `/hooks` in a Codex session, review, trust. Untrusted plugin hooks are skipped.
+Then trust the guard's, mesh's and sounds' hooks once per version: `/hooks` in a Codex session, review, trust. Untrusted plugin hooks are skipped.
 
 Update: `codex plugin marketplace upgrade`, then `git -C ~/.local/share/giocaizzi-harness pull` and the `make install` line again. Check: `codex plugin list` shows the plugins installed; `codex debug prompt-input hi` lists `dev-tools:*` skills; in a uv project, asking Codex to run `pip install x` is blocked with "This repo uses uv"; asking it to run `rm -rf build` shows Codex's approval prompt with "guard: recursive delete".
 
@@ -52,7 +52,7 @@ git clone https://github.com/giocaizzi/harness ~/.local/share/giocaizzi-harness
 make -C ~/.local/share/giocaizzi-harness install HARNESS=opencode
 ```
 
-That copies the skills to `~/.config/opencode/skills/`, the agents to `~/.config/opencode/agents/`, and writes `~/.config/opencode/plugins/giocaizzi-guard.js` and `giocaizzi-sounds.js`, stubs that load `plugins/guard/hooks/opencode.mjs` and `plugins/sounds/hooks/opencode.mjs` from the checkout, and adds hud's TUI plugin (`plugins/hud/hooks/opencode-tui.mjs`) to the `plugin` list of `~/.config/opencode/tui.json`, keeping the rest of that file (one with comments is left alone, with the entry to add printed) (`$XDG_CONFIG_HOME` moves all of them). A skill or agent of the same name already there is replaced; the installer records what it wrote in `.giocaizzi-harness.json` and removes what a later run no longer ships.
+That copies the skills to `~/.config/opencode/skills/`, the agents to `~/.config/opencode/agents/`, and writes `~/.config/opencode/plugins/giocaizzi-guard.js`, `giocaizzi-mesh.js` and `giocaizzi-sounds.js`, stubs that load `plugins/guard/hooks/opencode.mjs`, `plugins/mesh/hooks/opencode.mjs` and `plugins/sounds/hooks/opencode.mjs` from the checkout, and adds hud's TUI plugin (`plugins/hud/hooks/opencode-tui.mjs`) to the `plugin` list of `~/.config/opencode/tui.json`, keeping the rest of that file (one with comments is left alone, with the entry to add printed) (`$XDG_CONFIG_HOME` moves all of them). A skill or agent of the same name already there is replaced; the installer records what it wrote in `.giocaizzi-harness.json` and removes what a later run no longer ships.
 
 Update: `git pull` in the checkout (the guard updates with it), then the `make install` line again for skills and agents. Check: `opencode debug skill` lists `ship`; `opencode agent list` shows `scout`.
 
@@ -62,20 +62,20 @@ Update: `git pull` in the checkout (the guard updates with it), then the `make i
 pi install git:github.com/giocaizzi/harness
 ```
 
-pi reads the repo's `package.json`: every plugin's skills and four extensions: the guard, a `subagent` tool that runs `scout`, `driver`, `reviewer`, `escalate` and `api-reviewer` in their own pi sessions, hud's reply rewrites and sounds' alerts. Update: `pi update --extensions`. Check: `pi list` shows the package; `/skill:ship` loads a skill; asking for a scout runs the `subagent` tool.
+pi reads the repo's `package.json`: every plugin's skills and five extensions: the guard, the mesh, a `subagent` tool that runs `scout`, `driver`, `reviewer`, `escalate` and `api-reviewer` in their own pi sessions, hud's reply rewrites and sounds' alerts. Update: `pi update --extensions`. Check: `pi list` shows the package; `/skill:ship` loads a skill; asking for a scout runs the `subagent` tool.
 
 ## OMP
 
-[OMP](https://github.com/can1357/oh-my-pi) installs plugins one by one from the Claude-format marketplace, so skills and agents need nothing else. `guard`, `hud` and `sounds` also carry a native extension, declared in the plugin's own `package.json` (`omp.extensions`):
+[OMP](https://github.com/can1357/oh-my-pi) installs plugins one by one from the Claude-format marketplace, so skills and agents need nothing else. `guard`, `hud`, `mesh` and `sounds` also carry a native extension, declared in the plugin's own `package.json` (`omp.extensions`):
 
 ```bash
 omp plugin marketplace add giocaizzi/harness
-omp plugin install dev-tools@giocaizzi-harness   # and foundations, infra, python, go, javascript, guard, hud, sounds
+omp plugin install dev-tools@giocaizzi-harness   # and foundations, infra, python, go, javascript, guard, hud, mesh, sounds
 ```
 
 Do not use `pi install` or pi's root `package.json` for OMP. Subagents there are OMP's native `task`, questions its `ask`, and a skill is loaded by reading `skill://<name>`; pi's `subagent` and `ask_question` tools are not loaded. The Claude `model` and `effort` values in the agent files are discarded, so agents run on the session's model unless your own OMP configuration overrides a role.
 
-Reload and update: `/reload-plugins` in a session refreshes skills, agents and MCP servers. An extension is loaded once per process, so after installing or upgrading `guard`, `hud` or `sounds`, restart OMP. Update from the marketplace with `omp plugin upgrade`; `omp plugin list` and `omp plugin doctor` (`--fix` repairs) check what is installed. Flags from `omp plugin --help`: `--scope user` (default) or `--scope project` for where a plugin installs, `--dry-run` to preview an install, uninstall or upgrade, `--force` to reinstall, `--json` for machine output. The marketplace and plugin names above are not checked against a live listing yet.
+Reload and update: `/reload-plugins` in a session refreshes skills, agents and MCP servers. An extension is loaded once per process, so after installing or upgrading `guard`, `hud`, `mesh` or `sounds`, restart OMP. Update from the marketplace with `omp plugin upgrade`; `omp plugin list` and `omp plugin doctor` (`--fix` repairs) check what is installed. Flags from `omp plugin --help`: `--scope user` (default) or `--scope project` for where a plugin installs, `--dry-run` to preview an install, uninstall or upgrade, `--force` to reinstall, `--json` for machine output. The marketplace and plugin names above are not checked against a live listing yet.
 
 What the guard covers, and what it cannot: [compatibility.md](compatibility.md#omp). In short, it enforces the tools OMP dispatches, including `tool.bash` and the other tools called from `eval`; plain `sh()` and other code run inside `eval` are not tool calls and are not sandboxed.
 

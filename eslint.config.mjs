@@ -3,7 +3,7 @@ import { defineConfig } from "eslint/config";
 import { createNodeResolver, importX } from "eslint-plugin-import-x";
 import tseslint from "typescript-eslint";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
-const plugins = ["guard", "hud", "sounds", "dev-tools"];
+const plugins = ["guard", "hud", "mesh", "sounds", "dev-tools"];
 const at = (path) => `src/plugins/${path}`;
 // Architecture rules (docs/wip/separation-of-concerns.md). Direction only goes down:
 // hooks (entries) -> adapters -> runtime/handlers -> runtime/services -> core (pure).
@@ -26,11 +26,13 @@ const layerZones = [
         "src/scripts",
         "src/tests",
     ], ["shell", "command", "features", "evaluate"].map((d) => at(`guard/core/${d}`)), "core's internals are private: import core/engine.mjs (or rules, registration, result, constants, types)."),
-    ...["hud", "sounds"].flatMap((p) => [
+    zone(at("mesh/runtime"), [at("mesh/adapters"), at("mesh/hooks"), at("mesh/skills")], "runtime is harness-neutral: wire formats belong in adapters/, and nothing imports an entry file."),
+    zone(at("mesh/adapters"), [at("mesh/hooks"), at("mesh/skills")], "adapters never import an entry file (hooks/, skills/*/scripts/). Put the shared code in runtime/ or adapters/."),
+    ...["hud", "mesh", "sounds"].flatMap((p) => [
         zone(at(`${p}/core`), [at(`${p}/adapters`), at(`${p}/hooks`)], "core is pure and imports nothing above it. Pass what you need in as an argument."),
         zone(at(`${p}/adapters`), at(`${p}/hooks`), "adapters never import an entry file (hooks/). Put the shared code in core/ or adapters/."),
     ]),
-    zone(["src/scripts", "src/tests"], ["guard", "hud", "sounds"].map((p) => at(`${p}/hooks`)), "Tooling imports a plugin's public core files, never an entry file (hooks/). Move the constant you need into core/."),
+    zone(["src/scripts", "src/tests"], ["guard", "hud", "mesh", "sounds"].map((p) => at(`${p}/hooks`)), "Tooling imports a plugin's public core files, never an entry file (hooks/). Move the constant you need into core/."),
 ];
 const IMPURE = [
     "fs",
@@ -123,6 +125,7 @@ export default defineConfig({
     ignores: [
         "**/*.test.mts",
         "plugins/*/hooks/**",
+        "plugins/mesh/skills/*/scripts/mesh.mts",
         "plugins/dev-tools/pi/subagent.mts",
         "plugins/guard/runtime/services/checker-run.mts",
         "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mts",

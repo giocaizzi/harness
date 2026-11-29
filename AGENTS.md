@@ -28,10 +28,10 @@ Skills, manifests and agents are authored in the plugin they ship with. Migrated
 The other harnesses read the same sources differently (details in [docs/compatibility.md](docs/compatibility.md)):
 
 - **Codex** resolves `.claude-plugin/marketplace.json` and the plugins' skills as-is, but reads `.codex-plugin/plugin.json` first, rejects a hooks file with `modules`, and takes agents only as TOML in `~/.codex/agents`. So the build generates `.codex-plugin/plugin.json` (pointing at `.generated/codex/hooks.json`), `.generated/codex/hooks.json` (plus a plugin's Codex-only `hooks/codex-only.json`, e.g. sounds' Stop hook), and `.generated/codex/<name>.toml`, which `scripts/install.mjs` copies.
-- **opencode** has no plugin bundles or marketplace: `scripts/install.mjs` copies skills and the generated `.generated/opencode/<name>.md` agents and writes plugin stubs that load `plugins/guard/hooks/opencode.mjs` and `plugins/sounds/hooks/opencode.mjs`, and lists hud's TUI plugin (`plugins/hud/hooks/opencode-tui.mjs`) in `tui.json`, merged into the user's file.
-- **pi** installs the whole repo as a package from the root `package.json` (`pi` key: skills and the extensions `guard` and `sounds` `hooks/pi.mjs`, `hud` `hooks/pi-entry.mjs` and `dev-tools/pi/subagent.mjs`, which runs the Claude-format agents as a `subagent` tool).
-- **OMP** installs marketplace plugins one at a time and discovers their skills and Claude-format `agents/*.md` natively (the Claude `model`/`effort` aliases are discarded). Executable integrations are declared in the plugin's own `package.json` as `omp.extensions` (`guard`, `hud`, `sounds`: native factories, not pi's entries; the manifest names the entry file, `hooks/omp.mjs`, or `hooks/omp-entry.mjs` for hud's host wrapper); the root `package.json#pi` stays pi's. Subagents are OMP's native `task`, never pi's subprocess `subagent` tool. Guard enforces intercepted tool dispatch, `eval` `tool.<name>` calls included, but plain `eval` `sh()` and arbitrary code are not sandboxed ([docs/compatibility.md](docs/compatibility.md#omp)).
-- **Antigravity** reads `.antigravity-plugin/plugin.json` and standard `SKILL.md` skills; `scripts/install.mjs` copies skills and the generated `.generated/antigravity/<name>.md` agents into `~/.gemini/config/` and registers lifecycle hooks (`PreToolUse` on `run_command` with native `ask`/`deny` decisions, and `Stop` with `continue` decisions) into `hooks.json`.
+- **opencode** has no plugin bundles or marketplace: `scripts/install.mjs` copies skills and the generated `.generated/opencode/<name>.md` agents and writes plugin stubs that load `plugins/guard/hooks/opencode.mjs`, `plugins/mesh/hooks/opencode.mjs` and `plugins/sounds/hooks/opencode.mjs`, and lists hud's TUI plugin (`plugins/hud/hooks/opencode-tui.mjs`) in `tui.json`, merged into the user's file.
+- **pi** installs the whole repo as a package from the root `package.json` (`pi` key: skills and the extensions `guard`, `mesh` and `sounds` `hooks/pi.mjs`, `hud` `hooks/pi-entry.mjs` and `dev-tools/pi/subagent.mjs`, which runs the Claude-format agents as a `subagent` tool).
+- **OMP** installs marketplace plugins one at a time and discovers their skills and Claude-format `agents/*.md` natively (the Claude `model`/`effort` aliases are discarded). Executable integrations are declared in the plugin's own `package.json` as `omp.extensions` (`guard`, `hud`, `mesh`, `sounds`: native factories, not pi's entries; the manifest names the entry file, `hooks/omp.mjs`, or `hooks/omp-entry.mjs` for hud's host wrapper); the root `package.json#pi` stays pi's. Subagents are OMP's native `task`, never pi's subprocess `subagent` tool. Guard enforces intercepted tool dispatch, `eval` `tool.<name>` calls included, but plain `eval` `sh()` and arbitrary code are not sandboxed ([docs/compatibility.md](docs/compatibility.md#omp)).
+- **Antigravity** reads `.antigravity-plugin/plugin.json` and standard `SKILL.md` skills; `scripts/install.mjs` copies skills and the generated `.generated/antigravity/<name>.md` agents into `~/.gemini/config/` and registers lifecycle hooks (the guard's `PreToolUse` on `run_command` with native `ask`/`deny` decisions and `Stop` with `continue` decisions, and the mesh's `PreToolUse`) into `hooks.json`.
 
 ---
 
@@ -94,13 +94,13 @@ The other harnesses read the same sources differently (details in [docs/compatib
 | `src/**/*.mts` | Authored | TypeScript sources; matching emitted `.mjs` paths outside `src/` are tracked and generated. `make validate` checks their synchronization without writing them. |
 | `plugins/<plugin>/hooks/`, `core/` | Mixed | JSON and unmigrated scripts are authored; `.mjs` files with matching `src/` sources are generated. External-host JavaScript wrappers remain authored. See [docs/guard.md](docs/guard.md). |
 | `package.json` | Authored | pi package: `pi.skills` and `pi.extensions`. |
-| `plugins/{guard,hud,sounds}/package.json` | Authored | OMP: `name` `@giocaizzi-harness/<plugin>`, `private`, `omp.extensions` naming existing files inside the plugin. |
+| `plugins/{guard,hud,mesh,sounds}/package.json` | Authored | OMP: `name` `@giocaizzi-harness/<plugin>`, `private`, `omp.extensions` naming existing files inside the plugin. |
 | `plugins/<plugin>/hooks/pi.mjs`, `plugins/dev-tools/pi/subagent.mjs` | Authored until migrated | pi extensions; edit matching `src/` sources once migrated. Tests live beside runtime files (`make test` globs `plugins/*/pi/*.test.mjs` too). |
 | `.claude-plugin/marketplace.json` | Authored | One entry per plugin; versions must match per-plugin `plugin.json`. |
 
 ### Code layout (TypeScript plugins)
 
-Every plugin with TypeScript (`guard`, `hud`, `sounds`; `dev-tools` for its two script areas) keeps one concern per module and one direction of imports, and `make lint` fails on a violation (`src/eslint.config.mts`):
+Every plugin with TypeScript (`guard`, `hud`, `mesh`, `sounds`; `dev-tools` for its two script areas) keeps one concern per module and one direction of imports, and `make lint` fails on a violation (`src/eslint.config.mts`):
 
 | Layer | Directory | Holds | May import |
 |---|---|---|---|
@@ -155,6 +155,15 @@ If `make validate` fails, check the common drift points first:
 - Probe the guard (spawning `hooks/guard.mjs`, importing the engine) with `GUARD_OTEL=off` and `GUARD_PUSH_SCAN=off` (otherwise a probed `git push` is scanned with gitleaks): the hook otherwise posts its decisions to the collector your shell exports, and fake sessions pollute the real telemetry. `make test` sets it (and `GUARD_LIFECYCLE=off`, `GUARD_PUSH_SCAN=off`), and empties `AGENT_RUN_EVENTS_FILE` so a runner's events file gets no fake decisions; do the same in a probe.
 - Every guard false ask or missed command found in telemetry or transcripts becomes a row in `plugins/guard/core/corpus.json` (the regression corpus, [docs/guard.md](docs/guard.md#regression-corpus)), with its bug id open in `corpus.test.mjs` until the fix lands.
 
+## Session mesh (the `mesh` plugin)
+
+`plugins/mesh` lets the sessions on one machine register, message each other and be removed on close, through files in one per-user directory (no daemon). Architecture, file formats, security model and runbook: [docs/mesh.md](docs/mesh.md).
+
+- Same layers as the other TypeScript plugins (`core/` pure, `runtime/` I/O, `adapters/` one host each, `hooks/` and `skills/mesh/scripts/mesh.mts` entries); `make lint` enforces them. A plugin installs without `node_modules`, so its emitted modules import only node's own: no zod; the file schemas are validated in `core/schema.mts`.
+- A hook or adapter never fails a turn: every error is silence. Keep it that way in a new adapter, and add a case to `adapters/*.test.mts` for the host's wire format.
+- Probe a harness with `HARNESS_MESH_DIR` set to a throwaway directory, so the probe neither joins nor pollutes your real mesh. `make test` runs `tests/e2e/mesh.mjs`, a real multi-process run on a throwaway directory.
+- Bump the `mesh` version (plugin.json + marketplace entry) for every behaviour change.
+
 ---
 
 ## How agents work
@@ -190,7 +199,7 @@ These are load-bearing — the layout breaks if any of them slip.
 | `.claude-plugin/plugin.json` must NOT contain an `agents` field. | Claude's `agents` field expects file paths and overrides auto-discovery. The Copilot override (`["./.generated/copilot/"]`) lives only in `.github/plugin/plugin.json`. |
 | No `.agent.md` files in `agents/`. | Claude scans `agents/` for any `*.md`; a `foo.agent.md` would be loaded and shadow `foo.md`. Empirically tested. Copilot's files live in `.generated/copilot/`. |
 | Marketplace.json sits at `.claude-plugin/marketplace.json` (repo root). | Claude reads here; Copilot CLI and VS Code fall back to `.claude-plugin/marketplace.json` when looking up marketplaces. |
-| `guard`, `hud` and `sounds` `package.json` declare `omp.extensions` naming existing files in the plugin. | OMP loads executable code only from there; pi's root `package.json` is not reused. |
+| `guard`, `hud`, `mesh` and `sounds` `package.json` declare `omp.extensions` naming existing files in the plugin. | OMP loads executable code only from there; pi's root `package.json` is not reused. |
 | No `.plugin/plugin.json` or root `plugin.json` in a plugin. | VS Code would detect another plugin format and skip the Claude layout. |
 | No `bin/` in a plugin. | claude.ai and Cowork (including account sync) don't install a plugin that has one; skills name their scripts by `${CLAUDE_PLUGIN_ROOT}` instead. |
 | Skill `name` is kebab-case and equals its directory. | VS Code skips any other skill silently. |

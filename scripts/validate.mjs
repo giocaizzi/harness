@@ -461,6 +461,11 @@ const PINNED_ENTRIES = [
     "plugins/hud/hooks/statusline.mjs",
     "plugins/hud/hooks/pi-entry.mjs",
     "plugins/hud/hooks/opencode-tui.mjs",
+    "plugins/mesh/hooks/mesh.mjs",
+    "plugins/mesh/hooks/opencode.mjs",
+    "plugins/mesh/hooks/pi.mjs",
+    "plugins/mesh/hooks/omp.mjs",
+    "plugins/mesh/skills/mesh/scripts/mesh.mjs",
     "plugins/sounds/hooks/mod.mjs",
     "plugins/sounds/hooks/codex.mjs",
     "plugins/sounds/hooks/opencode.mjs",
@@ -682,7 +687,7 @@ function checkPiPackage(r) {
         r.ok("pi package loads all skills and the guard extension");
     }
 }
-const OMP_PLUGINS = ["guard", "hud", "sounds"];
+const OMP_PLUGINS = ["guard", "hud", "mesh", "sounds"];
 // OMP discovers skills and agents from the Claude-format marketplace package and loads executable code only from the
 // plugin's own package.json `omp.extensions`. Returns one message per broken manifest or extension path.
 export function ompPackageErrors(pluginsRoot, plugins = OMP_PLUGINS) {
