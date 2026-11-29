@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # wait-pr.sh <pr> [--interval <s>] [--timeout <s>]   wait on a PR until it ends, whichever way it ends
 #
-# Polls `gh pr view` and `gh pr checks --required` once per interval (GH_REPO selects another repo)
-# and exits on the first terminal outcome, printing one line on what happened:
+# Reads `gh pr view` and `gh pr checks --required` (GH_REPO selects another repo), then waits for the next PR event
+# (state change, new head, merge conflict, a check suite completing) or the interval, whichever comes first, and
+# reads again. The interval is the ceiling: a branch falling behind or a commit status has no event. Where
+# `gh event listen` is unavailable (a preview: github.com only, accounts with event subscriptions) it says so once
+# on stderr and polls each interval. It exits on the first terminal outcome, printing one line on what happened:
 #   0    merged
 #   1    closed without merging
 #   3    a required check failed or was cancelled (each one's name and link follow)
@@ -50,7 +53,7 @@ stop_call() {
 trap 'stop_call; rm -rf "$tmp"' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
-deadline=$(($(date +%s) + timeout)) fails=0 state='' merge='' pending=''
+deadline=$(($(date +%s) + timeout)) fails=0 state='' merge='' pending='' url='' events=1
 timed_out() {
   echo "PR $pr: timed out after ${timeout}s, state ${state:-unknown}, mergeStateStatus ${merge:-unknown}, pending required checks: ${pending:-none}${1:+ ($1 did not return)}"
   exit 124
@@ -70,9 +73,9 @@ gh_call() {
   return "$rc"
 }
 while :; do
-  if gh_call "gh pr view" pr view "$pr" --json state,mergeStateStatus --jq '.state + " " + .mergeStateStatus'; then
+  if gh_call "gh pr view" pr view "$pr" --json state,mergeStateStatus,url --jq '.state + " " + .mergeStateStatus + " " + .url'; then
     view=$(cat "$tmp/out")
-    fails=0 state=${view%% *} merge=${view#* }
+    fails=0 state=${view%% *} merge=${view#* } url=${merge#* } merge=${merge%% *}
     case $state in
       MERGED) echo "PR $pr merged"; exit 0 ;;
       CLOSED) echo "PR $pr closed without merging"; exit 1 ;;
@@ -96,5 +99,18 @@ while :; do
   fi
   left=$((deadline - $(date +%s)))
   [ "$left" -gt 0 ] || timed_out
-  sleep $((interval < left ? interval : left)) & wait $!  # a signal is handled at once, not after the sleep
+  wait_s=$((interval < left ? interval : left))
+  if [ "$events" = 1 ] && [ -n "$url" ]; then
+    # An event (0) or its timeout (8) just means: read again. Its stdout is not needed.
+    rc=0
+    gh_call "gh event listen" event listen --resource "$url" --timeout "$wait_s" \
+      --event com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1 || rc=$?
+    case $rc in 0|8) continue ;; esac
+    events=0 why=$(head -n 1 "$tmp/err")
+    echo "wait-pr: gh event listen unavailable (${why:-exit $rc}), polling every ${interval}s" >&2
+    left=$((deadline - $(date +%s)))
+    [ "$left" -gt 0 ] || timed_out
+    wait_s=$((interval < left ? interval : left))
+  fi
+  sleep "$wait_s" & wait $!  # a signal is handled at once, not after the sleep
 done

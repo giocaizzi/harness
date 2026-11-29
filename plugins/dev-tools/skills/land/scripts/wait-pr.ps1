@@ -1,7 +1,10 @@
 # wait-pr.ps1 <pr> [--interval <s>] [--timeout <s>]   wait on a PR until it ends, whichever way it ends
 #
-# Polls `gh pr view` and `gh pr checks --required` once per interval ($env:GH_REPO selects another repo)
-# and exits on the first terminal outcome, printing one line on what happened:
+# Reads `gh pr view` and `gh pr checks --required` ($env:GH_REPO selects another repo), then waits for the next PR event
+# (state change, new head, merge conflict, a check suite completing) or the interval, whichever comes first, and
+# reads again. The interval is the ceiling: a branch falling behind or a commit status has no event. Where
+# `gh event listen` is unavailable (a preview: github.com only, accounts with event subscriptions) it says so once
+# on stderr and polls each interval. It exits on the first terminal outcome, printing one line on what happened:
 #   0    merged
 #   1    closed without merging
 #   3    a required check failed or was cancelled (each one's name and link follow)
@@ -40,7 +43,7 @@ $gh = (Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | S
 if (-not $gh) { [Console]::Error.WriteLine('wait-pr: gh not found on PATH'); exit 5 }
 
 $deadline = [DateTime]::UtcNow.AddSeconds($timeout)
-$fails = 0; $state = ''; $merge = ''; $pending = ''
+$fails = 0; $state = ''; $merge = ''; $pending = ''; $url = ''; $events = $true
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ([Guid]::NewGuid())
 New-Item -ItemType Directory -Path $tmp | Out-Null
 $outFile = Join-Path $tmp 'out'; $errFile = Join-Path $tmp 'err'
@@ -72,11 +75,11 @@ function Invoke-Gh([string]$Label, [string[]]$GhArgs) {
 }
 try {
     while ($true) {
-        $viewExit = Invoke-Gh 'gh pr view' @('pr', 'view', $pr, '--json', 'state,mergeStateStatus')
+        $viewExit = Invoke-Gh 'gh pr view' @('pr', 'view', $pr, '--json', 'state,mergeStateStatus,url')
         if ($viewExit -eq 0) {
             $fails = 0
             $v = ConvertFrom-Json -InputObject (Get-Content -Raw $outFile)
-            $state = $v.state; $merge = $v.mergeStateStatus
+            $state = $v.state; $merge = $v.mergeStateStatus; $url = $v.url
             if ($state -eq 'MERGED') { "PR $pr merged"; exit 0 }
             if ($state -eq 'CLOSED') { "PR $pr closed without merging"; exit 1 }
             # Exits non-zero while checks are pending or failed, and prints nothing when the PR has none: read the output only.
@@ -102,7 +105,21 @@ try {
         }
         $left = [int][Math]::Ceiling(($deadline - [DateTime]::UtcNow).TotalSeconds)
         if ($left -le 0) { Exit-Timeout '' }
-        Start-Sleep -Seconds ([Math]::Min($interval, $left))
+        $wait = [Math]::Min($interval, $left)
+        if ($events -and $url) {
+            # An event (0) or its timeout (8) just means: read again. Its stdout is not needed.
+            $rc = Invoke-Gh 'gh event listen' @('event', 'listen', '--resource', $url, '--timeout', "$wait",
+                '--event', 'com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1')
+            if ($rc -eq 0 -or $rc -eq 8) { continue }
+            $events = $false
+            $why = Get-Content -Path $errFile -TotalCount 1
+            if (-not $why) { $why = "exit $rc" }
+            [Console]::Error.WriteLine("wait-pr: gh event listen unavailable ($why), polling every ${interval}s")
+            $left = [int][Math]::Ceiling(($deadline - [DateTime]::UtcNow).TotalSeconds)
+            if ($left -le 0) { Exit-Timeout '' }
+            $wait = [Math]::Min($interval, $left)
+        }
+        Start-Sleep -Seconds $wait
     }
 } finally {
     Close-Call
