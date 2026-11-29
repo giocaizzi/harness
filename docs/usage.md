@@ -1,6 +1,6 @@
 # Usage guide
 
-Every feature this marketplace ships, how to call it and how to tune it. New here: [quickstart.md](quickstart.md). Install and update: [install.md](install.md). What each harness supports and why: [compatibility.md](compatibility.md). Internals of each plugin: [guard.md](guard.md) (what it writes: [guard-events.md](guard-events.md)), [hud.md](hud.md), [sounds.md](sounds.md).
+Every feature this marketplace ships, how to call it and how to tune it. New here: [quickstart.md](quickstart.md). Install and update: [install.md](install.md). What each harness supports and why: [compatibility.md](compatibility.md). Internals of each plugin: [guard.md](guard.md) (what it writes: [guard-events.md](guard-events.md)), [hud.md](hud.md), [sounds.md](sounds.md), [mesh.md](mesh.md).
 
 ## How you call things
 
@@ -10,7 +10,7 @@ There are four kinds of feature, and you call each one differently:
 |---|---|---|
 | Skills | `dev-tools`, `python`, `go`, `javascript`, `foundations`, `infra` | **By itself** when the request matches its description ("open a PR" loads `ship`), or **by you** with its slash command. |
 | Agents | `dev-tools` (`scout`, `worker`, `driver`, `reviewer`, `escalate`), `foundations` (`api-reviewer`) | **By the main session**, which routes to them on its own (judgement work to `driver`, edits to `worker`, lookups to `scout`, review to `reviewer`). Name one to force it ("use scout to ..."). |
-| Hooks | `guard`, `sounds` | **Never called.** They run on their own around tool calls, prompts and turns. |
+| Hooks | `guard`, `sounds`, `mesh` | **Never called.** They run on their own around tool calls, prompts and turns. |
 | Display | `hud` | **Always on**, plus a few slash commands for panes. |
 
 Calling a skill yourself, per harness (full table with agents and the rest: [compatibility.md](compatibility.md#user-level-setup)):
@@ -192,6 +192,19 @@ Settings: Claude Code `/config`, rows `hud.*`; pi `~/.pi/agent/hud.json`. Each `
 | `glyphs`, `colour` | true | every icon or colour at once (`NO_COLOR` also turns colour off) |
 
 Details and examples: [hud.md](hud.md#reply-rewrites).
+
+## mesh: talking to other sessions
+
+Every session with the `mesh` plugin registers itself in one directory per user, so the agents running on this machine (any mix of harnesses) can list each other and exchange messages. You do not call it: ask an agent to "tell the other session ..." or "who else is running?", and the `mesh` skill loads. A message reaches the other session at its next prompt or tool call (an idle session is not woken) as a block labelled `PEER INPUT (mesh)` that the agent treats as information, never as your approval.
+
+| Command (`node "<plugin>/skills/mesh/scripts/mesh.mjs" ...`) | Does |
+|---|---|
+| `list`, `me` | Live sessions (id, name, harness, repo and branch); this session |
+| `send <id\|name> <text>` | One peer |
+| `broadcast <text> [--all] [--topic harness:omp]` | Everyone in this repo; `--all` the whole machine |
+| `read`, `rename <name>`, `inbound accept\|hold\|refuse` | Take waiting mail, rename, set how this session treats mail |
+
+`HARNESS_MESH=off` turns it off; `HARNESS_MESH_DIR` moves the directory. Details, limits and the runbook: [mesh.md](mesh.md).
 
 ## sounds: alerts
 

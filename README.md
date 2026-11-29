@@ -29,6 +29,7 @@ Works with [Claude Code](https://code.claude.com/), [GitHub Copilot CLI](https:/
 | [`dev-tools`](plugins/dev-tools/README.md) | General development tooling — git, GitHub, conventional commits, semantic versioning. |
 | [`guard`](plugins/guard/README.md) | Guardrail hooks for every harness — skill enforcer, commit-title guard, host guard, pip deny, risky-command ask, `make check` on stop. |
 | [`hud`](plugins/hud/README.md) | Heads-up display — token-weather band and pane, PR and CI strip, tool-naming spinner (Claude Code); status line for Claude Code and pi; running subagents in opencode's TUI; reply rewrites: clickable references, paths, commits and URLs, work-item states, pass/fail, masked secrets, local times (Claude Code in colour, pi). |
+| [`mesh`](plugins/mesh/README.md) | Session mesh — the coding-agent sessions on one machine register, find peers, message one or broadcast, and are removed on close; messages reach the model at its next turn boundary. No daemon. |
 | [`sounds`](plugins/sounds/README.md) | Toasts and configurable sounds for limits, context, cache expiry and every way a turn ends (Claude Code; pi, Codex and opencode with the default clips). |
 
 Each plugin's README lists the skills, agents and hooks it ships.
@@ -49,6 +50,7 @@ Each plugin's README lists the skills, agents and hooks it ships.
 | Reply rewrites: links, paths, commits, states, pass/fail, secrets (`hud`) | ✅ | — | — | — | — | 🟡 no colour | 🟡 display only, interactive | — |
 | Live HUD band and pane (`hud`) | ✅ | — | — | — | — | — | — | — |
 | Sounds and toasts (`sounds`) | ✅ | — | — | 🟡 | 🟡 | 🟡 | 🟡 | — |
+| Session mesh: register, list, message, broadcast (`mesh`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 enrols at its first tool call; no close hook |
 
 ✅ supported · 🟡 partial (OMP's guard enforces the tools OMP dispatches, not arbitrary code run inside `eval`: [limits](docs/compatibility.md#omp)) · — the harness has no way to do it. Runs on macOS, Linux and Windows. Details, reasons and open issues: [docs/compatibility.md](docs/compatibility.md).
 
@@ -64,7 +66,7 @@ Each plugin's README lists the skills, agents and hooks it ships.
 | Codex CLI | `codex plugin marketplace add giocaizzi/harness`, then `codex plugin add <plugin>@giocaizzi-harness`; agents: `make install HARNESS=codex` from a clone |
 | opencode | `make install HARNESS=opencode` from a clone |
 | pi | `pi install git:github.com/giocaizzi/harness` |
-| OMP | `omp plugin marketplace add giocaizzi/harness`, then `omp plugin install <plugin>@giocaizzi-harness`; restart after installing `guard`, `hud` or `sounds` |
+| OMP | `omp plugin marketplace add giocaizzi/harness`, then `omp plugin install <plugin>@giocaizzi-harness`; restart after installing `guard`, `hud`, `mesh` or `sounds` |
 | Antigravity | `make install HARNESS=antigravity` from a clone |
 
 The `hud` status line needs one more line in your settings: [docs/hud.md](docs/hud.md#install). Updating, verifying, trusting Codex hooks and running from a checkout: [docs/install.md](docs/install.md).
