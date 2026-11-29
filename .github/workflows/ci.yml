@@ -157,7 +157,7 @@ jobs:
       - shell: bash
         run: |
           node --test --test-reporter=tap tests/land-scripts-ps1.test.mjs | tee tap.txt
-          if ! grep -qx '# tests 85' tap.txt || ! grep -qx '# pass 85' tap.txt; then echo "::error::expected 85 land-many.ps1, resync-after-squash.ps1 and verify-merge-only.ps1 tests to pass"; exit 1; fi
+          if ! grep -qx '# tests 86' tap.txt || ! grep -qx '# pass 86' tap.txt; then echo "::error::expected 86 land-many.ps1, resync-after-squash.ps1 and verify-merge-only.ps1 tests to pass"; exit 1; fi
       # The repo sweep on Windows paths: node and git only, so it runs without a POSIX shell.
       - shell: bash
         env:

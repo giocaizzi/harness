@@ -948,6 +948,30 @@ export function landManyTests(kind: string): void {
     );
   });
 
+  // xfail (strict): it pins today's wrong outcome and fails once the fix lands, so the fix turns it into a plain test
+  // asserting FAILED. Before includeStack arming, merge-async's `failed` reply ended this PR with FAILED at once; armed,
+  // nothing reads the stack's checks again, so it waits for the whole --timeout (7200 s by default).
+  void test(`${kind} land-many: xfail: an armed native stack whose required check fails ends FAILED, never TIMEOUT`, async () => {
+    const r = await landMany(
+      kind,
+      {
+        stackAutoMerge: "ok",
+        stack: { 13: layer(2) },
+        prs: { 13: [{ checks: { check: "fail" }, base: "feat/lower" }] },
+      },
+      ["--interval", "1", "--timeout", "4", "13"],
+    );
+    assert.doesNotMatch(
+      r.out,
+      /^PR 13: FAILED /,
+      "fixed: drop the xfail and assert FAILED",
+    );
+    assert.match(
+      r.out,
+      /^PR 13: TIMEOUT after 4s, OPEN \S+, auto-merge armed on stack top 13\n$/,
+    );
+  });
+
   void test(`${kind} land-many: a PR gh refuses as part of a stack arms itself with includeStack, no merge-async`, async () => {
     const r = await landMany(kind, {
       stackAutoMerge: "ok",
