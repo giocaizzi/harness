@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # land-many.sh [--interval <s>] [--timeout <s>] <pr>...   land several approved PRs at once, never one after another
 #
-# Every poll (one per interval) walks all PRs still open, in the repo `gh repo view` names (GH_REPO selects
+# Every round walks all PRs still open, in the repo `gh repo view` names (GH_REPO selects
 # another). A PR whose required checks (the base branch's rulesets and classic protection, never a hardcoded name)
 # passed on its current head, with no check failing and no GitHub Actions run on that head still running (WAITING
 # counts; app check suites without a workflow run do not), is enqueued with the enqueuePullRequest mutation when its
@@ -25,6 +25,10 @@
 # refusal, a merge-async request still pending). A cancelled run superseded by a newer, non-skipped run of the same
 # check (name, workflow, event) is ignored, and a cancelled newest run waits while its workflow still runs on the head, then fails. Exits 0 when every PR merged, 1 otherwise, 2 on usage. Needs gh and jq.
 # --interval (1-3600) and --timeout (1-86400) default to LAND_MANY_INTERVAL (30) and LAND_MANY_TIMEOUT (7200) seconds.
+# A round runs on the first PR event (state, head, merge conflict, a check suite completing) on any PR still open,
+# or after the interval, whichever is first; the interval stays the ceiling (a branch falling behind, a commit status,
+# the merge queue and merge-async status have no event). Where `gh event listen` is unavailable (preview: github.com
+# only, accounts with event subscriptions) it says so once on stderr and polls each interval.
 set -u
 usage() { echo "usage: land-many.sh [--interval <1-3600 s>] [--timeout <1-86400 s>] <pr>..." >&2; exit 2; }
 seconds() { case $1 in [1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]|[1-9][0-9][0-9][0-9][0-9]) [ "$1" -le "$2" ] || usage ;; *) usage ;; esac; }
@@ -48,7 +52,18 @@ view=$(gh repo view --json nameWithOwner,defaultBranchRef --jq '.nameWithOwner +
   || { echo "land-many: gh repo view failed" >&2; exit 1; }
 repo=${view% *} default=${view#* }
 owner=${repo%/*} name=${repo#*/}
-tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+tmp=$(mktemp -d) lp=()
+# stop_listeners: stop every running `gh event listen` and its children, and reap them.
+stop_listeners() {
+  local i
+  for ((i = 0; i < n; i++)); do
+    [ -n "${lp[i]:-}" ] || continue
+    pkill -P "${lp[i]}" 2>/dev/null; kill "${lp[i]}" 2>/dev/null; wait "${lp[i]}" 2>/dev/null
+    lp[i]=
+  done
+}
+cleanup() { stop_listeners; rm -rf "$tmp"; }
+trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
 api_version=2026-03-10 # the REST version whose docs define merge-async
 
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones
@@ -167,6 +182,37 @@ stack_top() {
 default_queue() {
   gh api "repos/$repo/rules/branches/$default" --jq 'any(.[]; .type == "merge_queue")' 2>"$tmp/err"
 }
+events=on
+event_types=com.github.pull_request.state.changed.v1,com.github.pull_request.head.changed.v1,com.github.pull_request.merge_conflict.v1,com.github.pull_request.check_suite.status.changed.v1
+# wait_round <s>: wait up to that many seconds for the first event on a PR still open (one `gh event listen` each); the
+# first exit, 0 (an event) or 8 (its timeout), ends the wait. Any other exit turns events off for the run, says so once,
+# and sleeps the rest.
+wait_round() {
+  local w=$1 t0 i first=-1 rc msg rest
+  t0=$(date +%s)
+  if [ "$events" = on ]; then
+    for ((i = 0; i < n; i++)); do
+      [ "${done_[i]}" = 0 ] || continue
+      gh event listen --resource "https://github.com/$repo/pull/${prs[i]}" --event "$event_types" --timeout "$w" \
+        >/dev/null 2>"$tmp/listen-$i" &
+      lp[i]=$!
+    done
+    while [ "$first" -lt 0 ]; do
+      for ((i = 0; i < n; i++)); do
+        [ -n "${lp[i]:-}" ] || continue
+        kill -0 "${lp[i]}" 2>/dev/null || { first=$i; break; }
+      done
+      [ "$first" -ge 0 ] || sleep 0.2
+    done
+    wait "${lp[first]}"; rc=$?; lp[first]=
+    stop_listeners
+    case $rc in 0 | 8) return ;; esac
+    events=off msg=$(head -n 1 "$tmp/listen-$first" 2>/dev/null)
+    echo "land-many: gh event listen unavailable (${msg:-exit $rc}), polling every ${interval}s" >&2
+  fi
+  rest=$((w - ($(date +%s) - t0)))
+  [ "$rest" -le 0 ] || sleep "$rest"
+}
 deadline=$(($(date +%s) + timeout))
 while :; do
   for ((i = 0; i < n; i++)); do
@@ -248,5 +294,5 @@ while :; do
     for ((i = 0; i < n; i++)); do [ "${done_[i]}" = 1 ] || finish "$i" "TIMEOUT after ${timeout}s, ${last[i]}"; done
     exit "$status"
   fi
-  sleep $((interval < wait_left ? interval : wait_left))
+  wait_round $((interval < wait_left ? interval : wait_left))
 done

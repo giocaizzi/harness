@@ -39,7 +39,10 @@ export const CONCURRENCY = 4;
 // check still in progress). stack: { <n>: { number, position, size } } puts those PRs in a native stack: their REST
 // object (GET pulls/<n>) and the open-PR list carry it, the others have a null stack. mergeQueue: false drops the
 // default branch's merge queue rule. protection: 'free-plan' | 'error' makes both branch-protection endpoints fail with
-// the Free-plan 403 or a server error. Calls go to <scenario>.log.
+// the Free-plan 403 or a server error. events answers `gh event listen`: 'unsupported' prints `unknown command` and
+// exits 1; a number makes the first listen call print one CloudEvent after that many ms and exit 0 (later calls
+// behave as if absent); absent, a call waits its --timeout seconds and exits 8. Each listen call's pid goes to
+// <scenario>.pids. Calls go to <scenario>.log.
 const shim = `
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -71,6 +74,17 @@ const out = (data) => {
   if (jq >= 0) text = spawnSync('jq', ['-r', argv[jq + 1]], { input: text, encoding: 'utf8' }).stdout.replace(/\\n$/, '')
   if (text) process.stdout.write(text + '\\n')
   process.exit(0)
+}
+if (argv[0] === 'event' && argv[1] === 'listen') {
+  log('listen ' + argv.slice(2).join(' '))
+  appendFileSync(file + '.pids', process.pid + '\\n')
+  if (sc.events === 'unsupported') { process.stderr.write('unknown command "event" for "gh"\\n'); process.exit(1) }
+  const calls = existsSync(file + '.listens') ? Number(readFileSync(file + '.listens', 'utf8')) : 0
+  writeFileSync(file + '.listens', String(calls + 1))
+  if (typeof sc.events === 'number' && calls === 0) {
+    setTimeout(() => { process.stdout.write(JSON.stringify({ type: 'com.github.pull_request.state.changed.v1' }) + '\\n'); process.exit(0) }, sc.events)
+  } else setTimeout(() => process.exit(8), Number(argv[argv.indexOf('--timeout') + 1]) * 1000)
+  await new Promise(() => {})
 }
 if (argv[0] === 'repo' && argv[1] === 'view') out({ nameWithOwner: 'acme/app', defaultBranchRef: { name: 'main' } })
 if (argv[0] === 'pr' && argv[1] === 'merge') {
@@ -231,12 +245,13 @@ export interface Scenario {
   async?: Record<string, string[]>;
   stack?: Record<string, { number: number; position: number; size: number }>;
   mergeQueue?: boolean;
+  events?: "unsupported" | number;
 }
 async function landMany(
   kind: string,
   scenario: Scenario,
   args?: string[],
-): Promise<ExecResult & { log: string[] }> {
+): Promise<ExecResult & { log: string[]; pids: number[] }> {
   const dir = mkdtempSync(join(tmpdir(), "land-many-"));
   const file = join(dir, "scenario.json");
   writeFileSync(file, JSON.stringify({ required: ["check"], ...scenario }));
@@ -265,8 +280,23 @@ async function landMany(
         .trim()
         .split("\n")
     : [];
-  return { ...r, log };
+  const pids = existsSync(file + ".pids")
+    ? readFileSync(file + ".pids", "utf8")
+        .trim()
+        .split("\n")
+        .map(Number)
+    : [];
+  return { ...r, log, pids };
 }
+
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const pending: ScenarioStep = { checks: { check: "pending" } };
 const green: ScenarioStep = { checks: { check: "pass" } };
@@ -274,6 +304,57 @@ const queued: ScenarioStep = { ...green, queued: "after-enqueue" };
 const merged: ScenarioStep = { state: "MERGED", merge: "UNKNOWN" };
 
 export function landManyTests(kind: string): void {
+  void test(`${kind} land-many: an event wakes the next round long before the interval`, async () => {
+    const t0 = Date.now();
+    const r = await landMany(
+      kind,
+      { prs: { 1: [pending, merged] }, events: 300 },
+      ["--interval", "60", "--timeout", "600", "1"],
+    );
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.out, "PR 1: MERGED sha1\n");
+    assert.equal(r.err, "");
+    assert.ok(Date.now() - t0 < 15000, "waited for the interval");
+    const listen = r.log.filter((l) => l.startsWith("listen "));
+    assert.equal(listen.length, 1);
+    assert.match(
+      listen[0] ?? "",
+      /--resource https:\/\/github\.com\/acme\/app\/pull\/1 /,
+    );
+    assert.match(
+      listen[0] ?? "",
+      /--event com\.github\.pull_request\.state\.changed\.v1,/,
+    );
+    assert.match(listen[0] ?? "", / --timeout 60$/);
+  });
+
+  void test(`${kind} land-many: gh event listen unavailable is said once, then each interval polls`, async () => {
+    const r = await landMany(kind, {
+      prs: { 1: [pending, pending, queued, merged] },
+      events: "unsupported",
+    });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(
+      r.err.replace(/\r/g, ""),
+      'land-many: gh event listen unavailable (unknown command "event" for "gh"), polling every 1s\n',
+    );
+    assert.equal(r.log.filter((l) => l.startsWith("listen ")).length, 1);
+    assert.match(r.out, /^PR 1: MERGED sha1\n$/);
+  });
+
+  void test(`${kind} land-many: no listener outlives the script, with two PRs open`, async () => {
+    const r = await landMany(
+      kind,
+      { prs: { 1: [pending, merged], 2: [pending, merged] }, events: 300 },
+      ["--interval", "60", "--timeout", "600", "1", "2"],
+    );
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.pids.length, 2, "one listener per open PR");
+    for (let i = 0; i < 20 && r.pids.some(alive); i++)
+      await new Promise((res) => setTimeout(res, 100));
+    assert.deepEqual(r.pids.filter(alive), []);
+  });
+
   void test(`${kind} land-many: ready PRs are all enqueued in the same poll, then each merges`, async () => {
     const r = await landMany(kind, {
       prs: {
