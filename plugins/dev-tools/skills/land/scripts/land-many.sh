@@ -11,13 +11,22 @@
 # LAND_MANY_REQUEUES (2) times. gh refusing with `Required status check ... is expected` is waited on like a pending
 # check, never counted as a gh failure. A PR in a stack, which gh refuses with `part of a stack`, goes through the
 # asynchronous merge REST API instead (PUT pulls/<n>/merge-async with the head sha: merge_queue with a queue, else
-# default with squash), which lands the stack up to that PR atomically; the refusal is never a gh failure, and the
+# default with squash), which lands the stack up to that PR atomically (that request is tried only after auto-merge
+# was refused for the stack, see below); the refusal is never a gh failure, and the
 # request is polled until merged, enqueued or failed. A merge-async `failed` naming a required check that is `in
 # progress` or `expected` is not an end: the request is made again on a later poll. A PR based on another branch
 # whose REST object carries a non-null `stack` is a layer of a native stack: one merge-async request goes to the top
 # layer (the highest `position` among the open PRs of that stack, sha of its head, merge_queue when the default
 # branch has a merge queue rule), which lands every layer; the other layers of that stack in the batch wait for it,
-# and the server gates the checks. Nothing is bypassed. One line per PR, as soon as it ends:
+# and the server gates the checks. Nothing is bypassed.
+# Before any merge-async request, once per PR, the stack's top layer (or the PR itself, when gh refused it as part of a
+# stack) is armed with GraphQL enablePullRequestAutoMerge(includeStack: true, expectedHeadOid: its head, mergeMethod:
+# SQUASH). Probed on github.com: on a ready top layer with pending checks it succeeds and only the top layer then reads
+# an autoMergeRequest; without includeStack it fails `Auto-merge is not supported for stacked pull requests.`; a draft
+# top layer and a stale head are refused too (gh exits 1, the message is in stdout `.errors[0].message`). Armed, no
+# merge-async request is made: the stack's merge is still observed through the PR states below (it was not observed
+# when probing). Any refusal is remembered, never retried for that PR, and the merge-async request goes out as above.
+# One line per PR, as soon as it ends:
 #   PR <n>: MERGED <sha> | CLOSED | DIRTY | BEHIND | STACKED <base> | FAILED <why> | ERROR <gh error> | TIMEOUT <state>
 # DIRTY is a conflict; BEHIND (only without a queue) needs the base merged in; STACKED is a PR based on another
 # branch than the default one and outside a native stack (retarget it as `land` step 3 says); ERROR is gh
@@ -124,8 +133,8 @@ verdict() {
 }
 
 n=${#prs[@]} left=$n status=0
-done_=() enq=() fails=() armed=() last=() stacked=() uuid=() tgt=() res=()
-for ((i = 0; i < n; i++)); do done_[i]=0 enq[i]=0 fails[i]=0 armed[i]=0 last[i]='unknown' stacked[i]=0 uuid[i]=- tgt[i]=${prs[i]} res[i]=; done
+done_=() enq=() fails=() armed=() last=() stacked=() uuid=() tgt=() res=() sarm=()
+for ((i = 0; i < n; i++)); do done_[i]=0 enq[i]=0 fails[i]=0 armed[i]=0 last[i]='unknown' stacked[i]=0 uuid[i]=- tgt[i]=${prs[i]} sarm[i]=0 res[i]=; done
 finish() { echo "PR ${prs[$1]}: $2"; res[$1]=$2 done_[$1]=1 left=$((left - 1)); case $2 in MERGED*) ;; *) status=1 ;; esac; }
 # expected <i>: true when gh refused because a required check is not reported yet; the PR then waits like a pending one.
 expected() {
@@ -157,26 +166,35 @@ async_result() {
   esac
   fails[$1]=0
 }
-# merge_async <i> [<pr> <sha> <queue>]: request the asynchronous merge of that PR's head (enqueue with a queue, else
-# the default action); a stack layer passes its top layer's number, head and the default branch's queue flag instead.
+# merge_async <i> [<pr> <sha> <queue> <node id>]: land that PR's stack (the PR itself by default). First, once per PR,
+# arm auto-merge on it with includeStack (sarm: 0 untried, 1 refused, 2 armed); armed, later rounds only wait on the PR
+# states. Refused: request the asynchronous merge of its head (enqueue with a queue, else the default action). A stack
+# layer passes its top layer's number, head, the default branch's queue flag and node id instead.
 merge_async() {
-  local pr=${2:-${prs[$1]}} sha=${3:-$head} q=${4:-$queue}
+  local pr=${2:-${prs[$1]}} sha=${3:-$head} q=${4:-$queue} node=${5:-$id}
   local action=(-f merge_action=merge_queue)
   [ "$q" = true ] || action=(-f merge_action=default -f merge_method=squash)
   stacked[$1]=1 armed[$1]=async tgt[$1]=$pr
+  if [ "${sarm[$1]}" = 0 ]; then
+    sarm[$1]=1
+    # shellcheck disable=SC2016
+    if gh api graphql -f query='mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,expectedHeadOid:$head,includeStack:true,mergeMethod:SQUASH}){pullRequest{number autoMergeRequest{enabledAt}}}}' \
+      -f id="$node" -f head="$sha" >/dev/null 2>"$tmp/err"; then sarm[$1]=2; fi
+  fi
+  if [ "${sarm[$1]}" = 2 ]; then last[$1]="$state $merge, auto-merge armed on stack top $pr" fails[$1]=0; return; fi
   gh api -X PUT "repos/$repo/pulls/$pr/merge-async" -H "X-GitHub-Api-Version: $api_version" \
     "${action[@]}" -f sha="$sha" >"$tmp/async" 2>"$tmp/err"
   async_result "$1"
 }
-# stack_top <pr>: for a PR whose REST object has a non-null `stack`, prints "<top number> <top head sha>" (the highest
+# stack_top <pr>: for a PR whose REST object has a non-null `stack`, prints "<top number> <top head sha> <top node id>" (the highest
 # position among the open PRs of that stack); returns 1 when the PR is in no stack, 2 when gh failed.
 stack_top() {
   local s
   s=$(gh api "repos/$repo/pulls/$1" --jq '.stack | if . == null then "-" else .number end' 2>"$tmp/err") || return 2
   [ "$s" != - ] || return 1
   gh api "repos/$repo/pulls?per_page=100" --paginate \
-    --jq ".[] | select(.stack.number == $s) | [.stack.position, .number, .head.sha] | @tsv" >"$tmp/layers" 2>"$tmp/err" || return 2
-  sort -k1,1nr "$tmp/layers" | head -n 1 | cut -f2,3 | grep . || { echo "stack $s lists no open layer" >"$tmp/err"; return 2; }
+    --jq ".[] | select(.stack.number == $s) | [.stack.position, .number, .head.sha, .node_id] | @tsv" >"$tmp/layers" 2>"$tmp/err" || return 2
+  sort -k1,1nr "$tmp/layers" | head -n 1 | cut -f2,3,4 | grep . || { echo "stack $s lists no open layer" >"$tmp/err"; return 2; }
 }
 # default_queue: true when the default branch has a merge queue rule (a layer's own base is a branch without one).
 default_queue() {
@@ -236,7 +254,7 @@ while :; do
       top=$(stack_top "$pr"); rc=$?
       [ "$rc" != 1 ] || { finish "$i" "STACKED on $base: retarget it (land step 3)"; continue; }
       [ "$rc" = 0 ] || { strike "$i"; continue; }
-      IFS=$'\t' read -r top_pr top_head <<<"$top"
+      IFS=$'\t' read -r top_pr top_head top_node <<<"$top"
       if [ "$top_pr" != "$pr" ]; then
         j=-; for ((k = 0; k < n; k++)); do [ "${prs[k]}" != "$top_pr" ] || j=$k; done
         if [ "$j" != - ]; then
@@ -252,7 +270,7 @@ while :; do
       [ "$queued" = false ] || { fails[i]=0; continue; }
       if [ "${enq[i]}" -gt "$requeues" ]; then finish "$i" "FAILED left the merge queue ${enq[i]} times (read its merge_group run)"; continue; fi
       sq=$(default_queue) || { strike "$i"; continue; }
-      merge_async "$i" "$top_pr" "$top_head" "$sq"; continue
+      merge_async "$i" "$top_pr" "$top_head" "$sq" "$top_node"; continue
     fi
     [ "$merge" != DIRTY ] || { finish "$i" "DIRTY"; continue; }
     [ "$merge" != BEHIND ] || [ "$queue" = true ] || { finish "$i" "BEHIND"; continue; }

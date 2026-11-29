@@ -10,13 +10,22 @@
 # LAND_MANY_REQUEUES (2) times. gh refusing with `Required status check ... is expected` is waited on like a pending
 # check, never counted as a gh failure. A PR in a stack, which gh refuses with `part of a stack`, goes through the
 # asynchronous merge REST API instead (PUT pulls/<n>/merge-async with the head sha: merge_queue with a queue, else
-# default with squash), which lands the stack up to that PR atomically; the refusal is never a gh failure, and the
+# default with squash), which lands the stack up to that PR atomically (that request is tried only after auto-merge
+# was refused for the stack, see below); the refusal is never a gh failure, and the
 # request is polled until merged, enqueued or failed. A merge-async `failed` naming a required check that is `in
 # progress` or `expected` is not an end: the request is made again on a later poll. A PR based on another branch
 # whose REST object carries a non-null `stack` is a layer of a native stack: one merge-async request goes to the top
 # layer (the highest `position` among the open PRs of that stack, sha of its head, merge_queue when the default
 # branch has a merge queue rule), which lands every layer; the other layers of that stack in the batch wait for it,
-# and the server gates the checks. Nothing is bypassed. One line per PR, as soon as it ends:
+# and the server gates the checks. Nothing is bypassed.
+# Before any merge-async request, once per PR, the stack's top layer (or the PR itself, when gh refused it as part of a
+# stack) is armed with GraphQL enablePullRequestAutoMerge(includeStack: true, expectedHeadOid: its head, mergeMethod:
+# SQUASH). Probed on github.com: on a ready top layer with pending checks it succeeds and only the top layer then reads
+# an autoMergeRequest; without includeStack it fails `Auto-merge is not supported for stacked pull requests.`; a draft
+# top layer and a stale head are refused too (gh exits 1, the message is in stdout `.errors[0].message`). Armed, no
+# merge-async request is made: the stack's merge is still observed through the PR states below (it was not observed
+# when probing). Any refusal is remembered, never retried for that PR, and the merge-async request goes out as above.
+# One line per PR, as soon as it ends:
 #   PR <n>: MERGED <sha> | CLOSED | DIRTY | BEHIND | STACKED <base> | FAILED <why> | ERROR <gh error> | TIMEOUT <state>
 # DIRTY is a conflict; BEHIND (only without a queue) needs the base merged in; STACKED is a PR based on another
 # branch than the default one and outside a native stack (retarget it as `land` step 3 says); ERROR is gh
@@ -126,6 +135,7 @@ $query = 'query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,na
     'statusCheckRollup{contexts(first:100){nodes{__typename ' +
     '... on CheckRun{databaseId name status conclusion detailsUrl checkSuite{workflowRun{event workflow{name}}}} ... on StatusContext{context state targetUrl}}}}}}}'
 $apiVersion = '2026-03-10' # the REST version whose docs define merge-async
+$armMutation = 'mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,expectedHeadOid:$head,includeStack:true,mergeMethod:SQUASH}){pullRequest{number autoMergeRequest{enabledAt}}}}'
 $mutation = 'mutation($id:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}){mergeQueueEntry{position}}}'
 $requiredByBase = @{}
 # The required check names on a branch, from its rulesets and classic protection; $null when gh failed. A 403
@@ -180,7 +190,7 @@ function Get-Rollup($Pr) {
 $n = $prs.Count
 $left = $n; $status = 0
 $done = @(0) * $n; $enq = @(0) * $n; $fails = @(0) * $n; $armed = @('0') * $n; $last = @('unknown') * $n
-$stacked = @(0) * $n; $uuid = @('') * $n; $tgt = @($prs); $res = @('') * $n
+$stacked = @(0) * $n; $uuid = @('') * $n; $tgt = @($prs); $res = @('') * $n; $sarm = @(0) * $n
 function Complete-Pr([int]$I, [string]$What) {
     "PR $($prs[$I]): $What"
     $script:res[$I] = $What
@@ -230,16 +240,23 @@ function Complete-Async([int]$I, [string]$Body, $Pr) {
     }
     $script:fails[$I] = 0
 }
-# Request the asynchronous merge of that PR's head (enqueue with a queue, else the default action); a stack layer
-# passes its top layer's number, head and the default branch's queue flag instead.
-function Request-MergeAsync([int]$I, $Pr, [string]$Target = $prs[$I], [string]$Sha = $Pr.headRefOid, $Queue = $Pr.isMergeQueueEnabled) {
+# Land that PR's stack (the PR itself by default). First, once per PR, arm auto-merge on it with includeStack ($sarm: 0
+# untried, 1 refused, 2 armed); armed, later rounds only wait on the PR states. Refused: request the asynchronous merge
+# of its head (enqueue with a queue, else the default action). A stack layer passes its top layer's number, head, the
+# default branch's queue flag and node id instead.
+function Request-MergeAsync([int]$I, $Pr, [string]$Target = $prs[$I], [string]$Sha = $Pr.headRefOid, $Queue = $Pr.isMergeQueueEnabled, [string]$Node = $Pr.id) {
     $script:stacked[$I] = 1; $script:armed[$I] = 'async'; $script:tgt[$I] = $Target
+    if ($script:sarm[$I] -eq 0) {
+        $script:sarm[$I] = 1
+        if ($null -ne (Invoke-Gh @('api', 'graphql', '-f', "query=$armMutation", '-f', "id=$Node", '-f', "head=$Sha"))) { $script:sarm[$I] = 2 }
+    }
+    if ($script:sarm[$I] -eq 2) { $script:last[$I] = "$($Pr.state) $($Pr.mergeStateStatus), auto-merge armed on stack top $Target"; $script:fails[$I] = 0; return }
     $action = if ($Queue) { @('-f', 'merge_action=merge_queue') } else { @('-f', 'merge_action=default', '-f', 'merge_method=squash') }
     $body = Invoke-GhBody (@('api', '-X', 'PUT', "repos/$repo/pulls/$Target/merge-async", '-H', "X-GitHub-Api-Version: $apiVersion") + $action + @('-f', "sha=$Sha"))
     Complete-Async -I $I -Body $body -Pr $Pr
 }
 # For a PR whose REST object has a non-null `stack`: its top layer (the highest position among the open PRs of that
-# stack) as number and head sha; 'none' when the PR is in no stack, $null when gh failed.
+# stack) as number, head sha and node id; 'none' when the PR is in no stack, $null when gh failed.
 function Get-StackTop([string]$Pr) {
     $r = Invoke-Gh @('api', "repos/$repo/pulls/$Pr")
     if ($null -eq $r) { return $null }
@@ -249,7 +266,7 @@ function Get-StackTop([string]$Pr) {
     if ($null -eq $l) { return $null }
     $top = @((ConvertFrom-Json -InputObject $l) | Where-Object { $_.stack -and $_.stack.number -eq $s.number } | Sort-Object { [int]$_.stack.position } -Descending | Select-Object -First 1)
     if ($top.Count -eq 0) { Set-Content -Path $errFile -Value "stack $($s.number) lists no open layer"; return $null }
-    [pscustomobject]@{ number = "$($top[0].number)"; sha = "$($top[0].head.sha)" }
+    [pscustomobject]@{ number = "$($top[0].number)"; sha = "$($top[0].head.sha)"; node = "$($top[0].node_id)" }
 }
 # True when the default branch has a merge queue rule (a layer's own base is a branch without one); $null when gh failed.
 function Get-DefaultQueue {
@@ -293,7 +310,7 @@ try {
                 if ($enq[$i] -gt $requeues) { Complete-Pr $i "FAILED left the merge queue $($enq[$i]) times (read its merge_group run)"; continue }
                 $sq = Get-DefaultQueue
                 if ($null -eq $sq) { Add-Strike $i; continue }
-                Request-MergeAsync -I $i -Pr $p -Target $top.number -Sha $top.sha -Queue $sq
+                Request-MergeAsync -I $i -Pr $p -Target $top.number -Sha $top.sha -Queue $sq -Node $top.node
                 continue
             }
             if ($p.mergeStateStatus -ceq 'DIRTY') { Complete-Pr $i 'DIRTY'; continue }
