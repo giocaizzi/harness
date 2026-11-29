@@ -38,7 +38,9 @@ export const CONCURRENCY = 4;
 // 'enqueued' (which counts as an enqueue), 'conflict' (HTTP 409: a request already pending, its uuid in the body), 'merged', 'failed' or 'failed-in-progress' (a failure naming a required
 // check still in progress). stack: { <n>: { number, position, size } } puts those PRs in a native stack: their REST
 // object (GET pulls/<n>) and the open-PR list carry it, the others have a null stack. mergeQueue: false drops the
-// default branch's merge queue rule. protection: 'free-plan' | 'error' makes both branch-protection endpoints fail with
+// default branch's merge queue rule. stackAutoMerge: 'ok' | 'refused' (default) answers the includeStack
+// enablePullRequestAutoMerge mutation, logged as `arm-stack <n> <head> includeStack=<true|false>`; refused exits 1 with
+// the stacked-PR GraphQL error. protection: 'free-plan' | 'error' makes both branch-protection endpoints fail with
 // the Free-plan 403 or a server error. events answers `gh event listen`: 'unsupported' prints `unknown command` and
 // exits 1; a number makes the first listen call print one CloudEvent after that many ms and exit 0 (later calls
 // behave as if absent); absent, a call waits its --timeout seconds and exits 8. Each listen call's pid goes to
@@ -123,11 +125,20 @@ if (asyncPath) {
     : r === 'failed-in-progress' ? { status: 'failed', details: { message: 'Required status check "check" is in progress. Stack merges are atomic, so nothing was merged' } }
     : { status: 'failed', details: { message: 'Required status check "check" is failing' } })
 }
-const restPr = (n) => ({ number: Number(n), head: { sha: 'head' + n }, stack: sc.stack?.[n] ?? null })
+const restPr = (n) => ({ number: Number(n), node_id: 'PR_' + n, head: { sha: 'head' + n }, stack: sc.stack?.[n] ?? null })
 if (argv[0] === 'api' && /^repos\\/acme\\/app\\/pulls\\/[0-9]+$/.test(argv[1])) out(restPr(argv[1].split('/').pop()))
 if (argv[0] === 'api' && argv[1].startsWith('repos/acme/app/pulls?')) { log('list-open'); out(Object.keys(sc.stack ?? {}).map(restPr)) }
 if (argv[0] === 'api' && argv[1] === 'graphql') {
   const q = field('query')
+  if (q.includes('enablePullRequestAutoMerge')) {
+    const n = field('id').replace('PR_', '')
+    log('arm-stack ' + n + ' ' + field('head') + ' includeStack=' + q.includes('includeStack:true'))
+    if ((sc.stackAutoMerge ?? 'refused') === 'ok') out({ data: { enablePullRequestAutoMerge: { pullRequest: { number: Number(n), autoMergeRequest: { enabledAt: '2026-01-01T00:00:00Z' } } } } })
+    const m = 'Auto-merge is not supported for stacked pull requests.'
+    process.stdout.write(JSON.stringify({ data: { enablePullRequestAutoMerge: null }, errors: [{ message: m }] }) + '\\n')
+    process.stderr.write('gh: ' + m + '\\n')
+    process.exit(1)
+  }
   if (q.startsWith('mutation')) {
     const n = field('id').replace('PR_', '')
     if (stack(n) || refuse(n)) process.exit(1)
@@ -247,6 +258,7 @@ export interface Scenario {
   async?: Record<string, string[]>;
   stack?: Record<string, { number: number; position: number; size: number }>;
   mergeQueue?: boolean;
+  stackAutoMerge?: "ok" | "refused";
   events?: "unsupported" | number;
 }
 async function landMany(
@@ -914,6 +926,57 @@ export function landManyTests(kind: string): void {
         `merge-async-poll 11 u11 ${v}`,
         `merge-async-poll 12 u12 ${v}`,
         `merge-async-poll 12 u12 ${v}`,
+      ],
+    );
+  });
+
+  void test(`${kind} land-many: auto-merge armed on a stack's top layer with includeStack replaces the merge-async request`, async () => {
+    const r = await landMany(kind, {
+      stackAutoMerge: "ok",
+      stack: { 12: layer(1), 13: layer(2) },
+      prs: {
+        12: [upper, upper, upper, merged],
+        13: [upper, upper, merged],
+      },
+    });
+    assert.equal(r.code, 0, r.err + r.out);
+    assert.match(r.out, /PR 13: MERGED sha13\n/);
+    assert.match(r.out, /PR 12: MERGED sha12\n/);
+    assert.deepEqual(
+      r.log.filter((l) => /^(arm-stack|merge-async|enqueue|merge )/.test(l)),
+      ["arm-stack 13 head13 includeStack=true"],
+    );
+  });
+
+  void test(`${kind} land-many: a PR gh refuses as part of a stack arms itself with includeStack, no merge-async`, async () => {
+    const r = await landMany(kind, {
+      stackAutoMerge: "ok",
+      stacked: [11],
+      prs: { 11: [green, green, merged] },
+    });
+    assert.equal(r.code, 0, r.err + r.out);
+    assert.equal(r.out, "PR 11: MERGED sha11\n");
+    assert.deepEqual(
+      r.log.filter((l) =>
+        /^(stack-refused|arm-stack|merge-async|enqueue|merge )/.test(l),
+      ),
+      ["stack-refused 11", "arm-stack 11 head11 includeStack=true"],
+    );
+  });
+
+  void test(`${kind} land-many: a refused arming is tried once, then merge-async goes out as before`, async () => {
+    const r = await landMany(kind, {
+      stacked: [11],
+      async: { 11: ["pending", "pending", "merged"] },
+      prs: { 11: [green] },
+    });
+    assert.equal(r.code, 0, r.err + r.out);
+    assert.equal(r.out, "PR 11: MERGED sha11\n");
+    assert.deepEqual(
+      r.log.filter((l) => /^(arm-stack|merge-async )/.test(l)),
+      [
+        "arm-stack 11 head11 includeStack=true",
+        `merge-async 11 merge_action=merge_queue sha=head11 ${v}`,
       ],
     );
   });
