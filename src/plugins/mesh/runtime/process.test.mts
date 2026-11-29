@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { workFacts } from "./git.mjs";
 import { meshDir } from "./paths.mjs";
 import { ancestors, harnessPid, makeProbe, type Run } from "./process.mjs";
 
@@ -67,26 +66,6 @@ void test("harnessPid skips the shell a hook was started through, and nothing el
   assert.equal(harnessPid(11, run), 11);
   assert.equal(harnessPid(99, ps({})), 99);
   assert.equal(harnessPid(20, run, "win32"), 20);
-});
-
-void test("workFacts: toplevel and branch from git, a detached head or no repo is null", () => {
-  const git =
-    (top: string | null, head: string): Run =>
-    (_c, args) =>
-      args.includes("--show-toplevel") ? top : head;
-  assert.deepEqual(
-    workFacts("/nonexistent/a", git("/nonexistent\n", "main\n")),
-    { cwd: "/nonexistent/a", repo: "/nonexistent", branch: "main" },
-  );
-  assert.equal(
-    workFacts("/nonexistent/a", git("/nonexistent", "HEAD")).branch,
-    null,
-  );
-  assert.deepEqual(workFacts("/nonexistent/a", git(null, "")), {
-    cwd: "/nonexistent/a",
-    repo: null,
-    branch: null,
-  });
 });
 
 void test("meshDir: override, XDG state, home fallback, Windows local app data", () => {

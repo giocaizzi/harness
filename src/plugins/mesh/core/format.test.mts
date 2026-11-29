@@ -84,6 +84,7 @@ void test("held note and peer list", () => {
     pidStartedAt: null,
     cwd: "/w",
     repo: "/w/app",
+    worktree: "/w/app",
     branch: "main",
     startedAt: 1,
     updatedAt: 1,
@@ -92,9 +93,23 @@ void test("held note and peer list", () => {
   });
   assert.equal(formatPeers([], null), "No other live sessions.");
   const text = formatPeers(
-    [peer({}), peer({ id: "pi-2", inbound: "hold", repo: null, branch: null })],
+    [
+      peer({}),
+      peer({
+        id: "pi-2",
+        inbound: "hold",
+        repo: null,
+        worktree: null,
+        branch: null,
+      }),
+      peer({ id: "omp-3", worktree: "/w/wt/feat", branch: "feat" }),
+    ],
     "omp-1",
   );
   assert.match(text, /omp-1  scout  omp  \/w\/app @ main  \[you\]/);
   assert.match(text, /pi-2  scout  omp  \/w  \[inbound:hold\]/);
+  assert.match(
+    text,
+    /omp-3  scout  omp  \/w\/app @ feat worktree:\/w\/wt\/feat/,
+  );
 });

@@ -29,13 +29,7 @@
       "source": "./plugins/foundations",
       "description": "Language-neutral design and practice: domain-driven design, system design, architecture fitness tests, API design, design patterns; plus the api-reviewer agent",
       "version": "1.2.0",
-      "keywords": [
-        "design",
-        "ddd",
-        "architecture",
-        "api",
-        "patterns"
-      ]
+      "keywords": ["design", "ddd", "architecture", "api", "patterns"]
     },
     {
       "name": "infra",
@@ -56,13 +50,7 @@
       "source": "./plugins/javascript",
       "description": "JavaScript, TypeScript, React and Next.js development",
       "version": "1.8.0",
-      "keywords": [
-        "javascript",
-        "typescript",
-        "react",
-        "nextjs",
-        "frontend"
-      ]
+      "keywords": ["javascript", "typescript", "react", "nextjs", "frontend"]
     },
     {
       "name": "go",
@@ -111,36 +99,21 @@
       "source": "./plugins/hud",
       "description": "Heads-up display for Claude Code: token-weather band with PR, git and limit forecasts, turn footer, tool rows, spinner, /weather, /subagents and /ctx panes (Claude mod), a two-line status line, and reply rewrites (links, paths, commits, states, pass/fail, secrets, URLs, times) in Claude Code, pi and OMP",
       "version": "0.15.0",
-      "keywords": [
-        "statusline",
-        "ui",
-        "mod",
-        "claude-code"
-      ]
+      "keywords": ["statusline", "ui", "mod", "claude-code"]
     },
     {
       "name": "sounds",
       "source": "./plugins/sounds",
       "description": "Toasts, configurable sounds and system notifications for Claude Code: usage limits, context, prompt-cache expiry, every way a turn ends, questions and permission prompts waiting and PR checks finishing (Claude mod); native completion and compaction cues for OMP",
       "version": "0.7.0",
-      "keywords": [
-        "sounds",
-        "notifications",
-        "mod",
-        "claude-code"
-      ]
+      "keywords": ["sounds", "notifications", "mod", "claude-code"]
     },
     {
       "name": "mesh",
       "source": "./plugins/mesh",
       "description": "Session mesh: coding-agent sessions on one machine register, find peers, message one or broadcast, and are removed on close",
-      "version": "0.1.0",
-      "keywords": [
-        "multi-agent",
-        "messaging",
-        "sessions",
-        "hooks"
-      ]
+      "version": "0.1.1",
+      "keywords": ["multi-agent", "messaging", "sessions", "hooks"]
     }
   ]
 }
