@@ -1,6 +1,6 @@
 # `sounds` plugin
 
-Toasts and configurable sounds for Claude Code (a mod), and the turn and context alerts with the default clips for pi (`hooks/pi.mjs`), Codex (a `Stop` hook, `hooks/codex.mjs`) and opencode (`hooks/opencode.mjs`). No skills or agents. Architecture and runbook: [docs/sounds.md](../../docs/sounds.md).
+Toasts and configurable sounds for Claude Code (a mod), and the turn and context alerts with the default clips for pi (`hooks/pi.mjs`), Codex (a `Stop` hook, `hooks/codex.mjs`) opencode (`hooks/opencode.mjs`) and OMP (`hooks/omp.mjs`, declared in this plugin's `package.json` as `omp.extensions`). No skills or agents. Architecture and runbook: [docs/sounds.md](../../docs/sounds.md).
 
 ## Alerts and sounds
 
@@ -17,10 +17,15 @@ Toasts and configurable sounds for Claude Code (a mod), and the turn and context
 
 Each sound is a picker in `/config` over `off`, `chime`, `ping`, `alert`, `warn`, `error`, `done`, `tick`; `soundGain` sets the volume. Sounds play on macOS only.
 
+## OMP
+
+A completion is dispatched once per real end of a turn: `agent_end` with no continuation or pending async work, with the abort, error and context state the turn had; the terminal bell and notices need a UI. Dispatch is not playback: `afplay` runs on macOS only, and another platform or a missing player plays nothing and fails nothing. No limit or cache alerts. Restart OMP after installing; `/reload-plugins` does not load a new extension.
+
 ## Install
 
 ```bash
 /plugin install sounds@giocaizzi-harness     # Claude Code
 codex plugin add sounds@giocaizzi-harness    # Codex; trust the hook in /hooks
 make install HARNESS=opencode                # opencode, from a checkout
+omp plugin install sounds@giocaizzi-harness  # OMP (after omp plugin marketplace add giocaizzi/harness), then restart
 ```

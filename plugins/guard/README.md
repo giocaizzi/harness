@@ -1,6 +1,6 @@
 # `guard` plugin
 
-Agent guardrails as hooks: one rule engine that runs under Claude Code, GitHub Copilot CLI, VS Code Copilot, Codex and Antigravity as command hooks (`hooks/hooks.json`, `.generated/codex/hooks.json`, Antigravity `hooks.json`) and under opencode and pi as in-process plugins (`hooks/opencode.mjs`, `hooks/pi.mjs`), on macOS, Linux and Windows. Per-harness differences: [docs/compatibility.md](../../docs/compatibility.md). No skills or agents. Architecture and the install/verify runbook: [docs/guard.md](../../docs/guard.md). The UI moved to [`hud`](../hud/README.md) and toasts and sounds to [`sounds`](../sounds/README.md).
+Agent guardrails as hooks: one rule engine that runs under Claude Code, GitHub Copilot CLI, VS Code Copilot, Codex and Antigravity as command hooks (`hooks/hooks.json`, `.generated/codex/hooks.json`, Antigravity `hooks.json`) and under opencode, pi and OMP as in-process plugins (`hooks/opencode.mjs`, `hooks/pi.mjs`, `hooks/omp.mjs`), on macOS, Linux and Windows. Per-harness differences: [docs/compatibility.md](../../docs/compatibility.md). No skills or agents. Architecture and the install/verify runbook: [docs/guard.md](../../docs/guard.md). The UI moved to [`hud`](../hud/README.md) and toasts and sounds to [`sounds`](../sounds/README.md).
 
 ## Hooks
 
@@ -28,6 +28,19 @@ Agent guardrails as hooks: one rule engine that runs under Claude Code, GitHub C
 | `branch-lifecycle` | Stop, SubagentStop (Claude Code `driver`, `escalate`)                                                       | warning only: Claude, Codex, opencode, pi; agent context only on Copilot CLI, VS Code, Antigravity                                                                                    | Warns about commits origin does not have and a pushed branch with no PR; never holds a stop.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `skill-tracker`   | PreToolUse (Skill, a read of `SKILL.md`), UserPromptSubmit (`/skill`, `/skill:name`, `$skill`)              | all                                                                                                                                                                                   | Records loaded skills and typed slash commands for the skill enforcer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
+## OMP
+
+| | |
+|---|---|
+| Native extension | `hooks/omp.mjs`, declared in this plugin's `package.json` as `omp.extensions` (not pi's entry); a factory over the same engine, with state kept inside it |
+| Enforced | `bash`, `read`, `edit` and `write` calls OMP dispatches as tool calls, including `tool.bash` and the other tools called from inside `eval`; every path of a multi-file edit |
+| Edit paths | every path in a multi-file hashline edit is checked and linted; an injected `_path` parameter is never trusted alone |
+| Not enforced | plain `eval` `sh()`, arbitrary JavaScript or Python run by `eval` (processes, file access), and the stop of a child agent: none are tool calls or a main-turn stop, and guard does not sandbox `eval` |
+| Risky ask | OMP's native confirm dialog with a timeout (`GUARD_ASK_TIMEOUT_MS`, default 60s, reported by its explicit `onTimeout` callback); a dismissed or aborted dialog is recorded `unavailable`, `via=cancelled`; denied when there is no UI |
+| Stop | `session_stop` continuation for the main turn (`make check`, the run result gate); not a process-exit barrier, and child stop gating is not claimed |
+
+Install: `omp plugin install guard@giocaizzi-harness`; restart OMP afterwards (`/reload-plugins` refreshes skills, agents and MCP servers, not a new extension). Boundaries in full: [docs/compatibility.md](../../docs/compatibility.md#omp). Live behaviour is verified by the integrator, not claimed here.
+
 ## Install
 
 ```bash
@@ -38,6 +51,7 @@ make install HARNESS=antigravity                 # Antigravity
 make install HARNESS=codex                       # Codex prompt rules for risky commands, from a clone
 make install HARNESS=opencode                    # opencode, from a clone
 pi install git:github.com/giocaizzi/harness      # pi
+omp plugin install guard@giocaizzi-harness       # OMP (after omp plugin marketplace add giocaizzi/harness), then restart
 ```
 
 VS Code and the details per harness: [docs/install.md](../../docs/install.md).

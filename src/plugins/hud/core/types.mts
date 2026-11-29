@@ -140,4 +140,6 @@ export interface RewriteContext {
   cwd?: string;
   home?: string;
   now?: number;
+  /** The text is still streaming: a credential cut off at its end is masked too. */
+  streaming?: boolean;
 }

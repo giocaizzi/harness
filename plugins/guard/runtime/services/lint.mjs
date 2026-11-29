@@ -6,19 +6,21 @@ import { existsSync, readFileSync } from "node:fs";
 import { isTempPath } from "../../core/engine.mjs";
 const PS_LINT = "if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { $r = Invoke-ScriptAnalyzer -Path $env:GUARD_LINT_FILE -Severity Error,Warning; " +
     "if ($r) { $r | Format-List RuleName,Line,Message | Out-String } }";
-// Edited files: Claude `file_path`, Copilot `path`, VS Code `filePath` or `replacements[].filePath`, and the
+// Edited files: Claude `file_path`, Copilot `path`, VS Code `filePath` or `replacements[].filePath`, the
 // `*** Add/Update File:` lines of an apply_patch (Copilot sends the patch as the whole tool_input, VS Code as `input`,
-// Codex as `command`).
+// Codex as `command`), and the `paths` an adapter lists beside any of them (OMP's multi-file edits).
 // The paths as the tool call spells them, nothing resolved.
 export function editedPaths(input) {
     const t = input.tool_input;
     let patch;
     let paths = [];
+    let listed = [];
     if (typeof t === "string") {
         patch = t;
     }
     else if (t && typeof t === "object") {
         const obj = t;
+        listed = Array.isArray(obj.paths) ? obj.paths : [];
         if (typeof obj.command === "string" &&
             obj.command.trimStart().startsWith("*** Begin Patch")) {
             patch = obj.command;
@@ -38,7 +40,7 @@ export function editedPaths(input) {
         const matches = [...patch.matchAll(/^\*\*\* (?:Add|Update) File: (.+)$/gm)];
         paths = matches.map((m) => m[1]?.trim());
     }
-    return paths.filter((p) => typeof p === "string" && p.length > 0);
+    return [...paths, ...listed].filter((p) => typeof p === "string" && p.length > 0);
 }
 export function editedFiles(input) {
     const baseDir = input.cwd ?? ".";

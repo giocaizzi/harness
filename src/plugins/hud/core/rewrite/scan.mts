@@ -77,4 +77,19 @@ export const SECRET = new RegExp(
 );
 export const KEY_BLOCK =
   /(-----BEGIN [A-Z ]*PRIVATE KEY-----)[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----)/g;
+// A reply drawn while it streams ends mid-token: the full patterns above need a token's length, so the first
+// characters after a recognized prefix would show until enough arrive. These match a prefix and any fragment that runs
+// to the very end of the text, and only a caller that knows the text is still growing applies them.
+export const SECRET_TAIL = new RegExp(
+  [
+    "\\b(gh[pousr]_)[A-Za-z0-9]+$",
+    "\\b(github_pat_)\\w+$",
+    "\\b(sk-(?:ant-|proj-)?)[\\w-]+$",
+    "\\b(A(?:KIA|SIA))[0-9A-Z]+$",
+    "\\b(xox[abprse]-)[\\w-]+$",
+    "\\b(Bearer\\s+)[\\w.~+/=-]+$",
+  ].join("|"),
+);
+export const KEY_TAIL =
+  /(-----BEGIN [A-Z ]*PRIVATE KEY-----)(?![\s\S]*-----END [A-Z ]*PRIVATE KEY-----)[\s\S]*$/;
 export const MASK = "••••••••";

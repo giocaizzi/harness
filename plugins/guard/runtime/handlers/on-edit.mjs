@@ -32,6 +32,9 @@ export function onEdit(input, state, deps, ctx) {
         const loop = files.find((f) => f.readings.includes(null));
         if (loop !== undefined)
             return denyEdit(`${rules.run.protectedWhy} \`${loop.name}\` goes through too many symbolic links to be checked; leave it alone.`);
+        // the adapter could not list every file the call writes (a broad walk, a language server's own edit)
+        if (isRecord(input.tool_input) && input.tool_input.pathsIncomplete === true)
+            return denyEdit(`${rules.run.protectedWhy} This call can write files that cannot all be named before it runs; narrow it to named files, or leave it to the owner.`);
         const protect = {
             globs: [...rules.run.protectedPaths, ...(facts.protect?.extra ?? [])],
             registered: facts.protect?.registered ?? [],
@@ -54,22 +57,36 @@ export function onEdit(input, state, deps, ctx) {
     const t = isRecord(input.tool_input) ? input.tool_input : {};
     const reminded = new Set(state.reminded);
     const filePath = t.file_path ?? t.path ?? t.filePath ?? t.Path;
-    const d = evaluateEdit({
-        path: typeof filePath === "string" ? filePath : undefined,
-        loadedSkills: new Set(state.loaded),
-        state: { reminded },
-        rules,
-        toggles,
-    });
+    // a multi-file edit (OMP's hashline headers) names every target in `paths`: each is checked for a hint
+    const listed = Array.isArray(t.paths)
+        ? t.paths.filter((p) => typeof p === "string")
+        : [];
+    const candidates = [
+        ...new Set([
+            ...(typeof filePath === "string" ? [filePath] : []),
+            ...listed,
+        ]),
+    ];
+    const contexts = [];
+    for (const path of candidates.length > 0 ? candidates : [undefined]) {
+        const d = evaluateEdit({
+            path,
+            loadedSkills: new Set(state.loaded),
+            state: { reminded },
+            rules,
+            toggles,
+        });
+        if (!d.remind)
+            continue;
+        contexts.push(d.context ?? "");
+        fire(deps, "guard.reminder", {
+            rule: d.rule,
+            cmd_class: "hint",
+            tool: input.tool_name ?? "",
+            session_id: input.session_id,
+            tool_use_id: input.tool_use_id,
+        }, input.cwd);
+    }
     state.reminded = [...reminded];
-    if (!d.remind)
-        return {};
-    fire(deps, "guard.reminder", {
-        rule: d.rule,
-        cmd_class: "hint",
-        tool: input.tool_name ?? "",
-        session_id: input.session_id,
-        tool_use_id: input.tool_use_id,
-    }, input.cwd);
-    return note(d.context ?? "");
+    return contexts.length > 0 ? note(contexts.join("\n\n")) : {};
 }

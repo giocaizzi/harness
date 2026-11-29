@@ -1,0 +1,10 @@
+{
+  "name": "@giocaizzi-harness/hud",
+  "version": "0.14.0",
+  "private": true,
+  "omp": {
+    "extensions": [
+      "./hooks/omp-entry.mjs"
+    ]
+  }
+}

@@ -6,6 +6,8 @@
 // command is not run, and that a skill invoked with an argument gets it. A harness whose CLI is missing
 // is skipped (failed with E2E_REQUIRE=1). Several harnesses run at once, one child `run.mjs <name>` each (own temp
 // home, mock port and log), and print one block each, in order. Usage: node tests/e2e/run.mjs [harness...]
+// oh-my-pi (omp, driven by omp.mts) is installed through its marketplace and also gets the proofs only a native host can
+// give (guard, hud and sounds on omp's own events and renderer), on a throwaway home and a PTY of its own.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
   chmodSync,
@@ -21,12 +23,14 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inventory } from "../../scripts/parity.mjs";
+import { createOmp } from "./omp.mjs";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MOCK = join(REPO, "tests", "e2e", "mock-llm.mjs");
 
 // npm installs each CLI as a .cmd shim on Windows, which only runs through cmd.exe and its quoting. Run the
 // package's own entry point instead: a .js bin under node, a native one directly. Elsewhere, the name on PATH.
+// omp is not listed: its standalone release is a compiled executable (the npm package needs a bun runtime), run by name.
 const PACKAGES: Record<string, string> = {
   copilot: "@github/copilot",
   codex: "@openai/codex",
@@ -105,7 +109,9 @@ if (process.platform !== "win32") {
 }
 
 const has = (cmd: string): boolean =>
-  sh(cmd, ["--version"], { allowFail: true }).status === 0;
+  cmd === "omp"
+    ? omp.available()
+    : sh(cmd, ["--version"], { allowFail: true }).status === 0;
 
 // Every running mock, stopped when this process exits however a check ended (a throw between mock() and stop()
 // included). A mock also ends by itself when this process dies: MOCK_STDIN_LIFELINE makes it exit once its stdin
@@ -121,6 +127,7 @@ interface MockEntry {
   url?: string;
   call?: string | null;
   result?: string | null;
+  results?: string[];
   prompt: string;
 }
 
@@ -223,7 +230,9 @@ interface HarnessOps {
     cwd: string,
     port: number,
     prompt?: string[],
-  ) => { status: number | null; stdout: string; stderr: string };
+  ) =>
+    | { status: number | null; stdout: string; stderr: string }
+    | Promise<{ status: number | null; stdout: string; stderr: string }>;
   rpc?: (
     env: Record<string, string>,
     cwd: string,
@@ -231,6 +240,9 @@ interface HarnessOps {
     prompt?: string,
   ) => Promise<{ stdout: string; stderr: string }>;
 }
+
+// oh-my-pi's drivers and native proofs are in omp.mts; this file lends what it owns.
+const omp = createOmp({ repo: REPO, env: BASE_ENV, sh, mock });
 
 // Per harness: install into `home`, then run one prompt against the mock in `cwd`.
 const HARNESSES: Record<string, HarnessOps> = {
@@ -417,6 +429,7 @@ const HARNESSES: Record<string, HarnessOps> = {
       });
     },
   },
+  omp: omp.ops,
 };
 
 interface ExpectShape {
@@ -428,6 +441,10 @@ interface ExpectShape {
   skillsByName?: RegExp;
   agent: (a: { name: string; plugin: string }) => string;
   asked: RegExp;
+  // The compound command that must still be judged risky; the default needs a real home to be risky (omp's is a throwaway).
+  compound?: string;
+  // The skill is invoked through the harness's RPC: its print mode does not expand slash commands.
+  invokeViaRpc?: boolean;
 }
 
 const EXPECT: Record<string, ExpectShape> = {
@@ -461,6 +478,15 @@ const EXPECT: Record<string, ExpectShape> = {
     agent: (a): string => `- ${a.name}: `,
     asked: /Risky command/,
   },
+  omp: {
+    invoke: (skill, arg): string[] => [`/skill:${skill} ${arg}`],
+    invokeViaRpc: true,
+    substitutes: false,
+    skill: (s): string => `- ${s.name}: `,
+    agent: (a): string => `- \`${a.name}\`: `,
+    asked: /Risky command/,
+    compound: "cd . && git reset --hard",
+  },
 };
 
 const { skills: SKILLS, agents: AGENTS } = inventory();
@@ -493,7 +519,7 @@ async function codexOnly(
     mockEnv?: Record<string, string>,
   ): Promise<string | null> => {
     const m = await mock(command, root, mockEnv);
-    const out = h.run(runEnv, cwd, m.port);
+    const out = await h.run(runEnv, cwd, m.port);
     m.stop();
     const ok = m.entries().some((e) => e.prompt.includes(text));
     rmSync(join(root, "mock.jsonl"), { force: true });
@@ -549,7 +575,7 @@ async function codexOnly(
     "999.0.0",
   );
   const m = await mock("echo hi", root, { MOCK_PLUGIN_UPDATE: update });
-  const out = h.run(env, project(root), m.port);
+  const out = await h.run(env, project(root), m.port);
   m.stop();
   const told = m
     .entries()
@@ -565,6 +591,9 @@ async function codexOnly(
 
 const TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 
+// What a harness's proofs want said beside its result: boundaries, not failures.
+const notes: string[] = [];
+
 async function check(name: string): Promise<string[]> {
   const h = HARNESSES[name];
   const exp = EXPECT[name];
@@ -579,13 +608,13 @@ async function check(name: string): Promise<string[]> {
       ["pip install requests", /uses uv/],
       ["git reset --hard", exp.asked],
       [
-        "cd . && rm -rf ~/harness-e2e-does-not-exist",
+        exp.compound ?? "cd . && rm -rf ~/harness-e2e-does-not-exist",
         /cannot ask|Risky command/,
       ],
     ] as const) {
       const m = await mock(command, root);
       const events = join(root, "events.jsonl");
-      const out = h.run(
+      const out = await h.run(
         command.startsWith("pip")
           ? {
               ...env,
@@ -643,7 +672,11 @@ async function check(name: string): Promise<string[]> {
     }
     {
       const m = await mock("echo hello", root, exp.invokeMock);
-      const out = h.run(env, cwd, m.port, exp.invoke("wt", ARG));
+      const invoke = exp.invoke("wt", ARG);
+      const out =
+        exp.invokeViaRpc && h.rpc
+          ? await h.rpc(env, cwd, m.port, invoke.join(" "))
+          : await h.run(env, cwd, m.port, invoke);
       m.stop();
       const prompt = m
         .entries()
@@ -669,7 +702,7 @@ async function check(name: string): Promise<string[]> {
       mkdirSync(dir, { recursive: true });
       sh("git", ["init", "-q", dir]);
       const m = await mock("echo hi", root);
-      const out = h.run(
+      const out = await h.run(
         {
           ...env,
           AGENT_RUN_ID: `e2e-${name}`,
@@ -698,6 +731,11 @@ async function check(name: string): Promise<string[]> {
     )
       failures.push("sounds: the Stop hook left no state");
     if (name === "codex") failures.push(...(await codexOnly(h, env, root)));
+    if (name === "omp") {
+      const native = await omp.native(root, env, cwd);
+      failures.push(...native.failures);
+      notes.push(...native.notes);
+    }
     if (name === "opencode") {
       const configHome = env.XDG_CONFIG_HOME ?? "";
       const tui = JSON.parse(
@@ -711,7 +749,7 @@ async function check(name: string): Promise<string[]> {
           `hud: tui.json lists no TUI plugin: ${JSON.stringify(tui)}`,
         );
       const m = await mock("echo from-scout", root, { MOCK_SUBAGENT: "1" });
-      const out = h.run(env, cwd, m.port);
+      const out = await h.run(env, cwd, m.port);
       m.stop();
       const results = m.entries().map((e) => e.result ?? "");
       if (
@@ -824,6 +862,9 @@ async function single(name: string): Promise<boolean> {
   console.log(
     failures.length ? `✗ ${name}\n  ${failures.join("\n  ")}` : `✓ ${name}`,
   );
+  notes.forEach((note) => {
+    console.log(`  note: ${note}`);
+  });
   return failures.length > 0;
 }
 

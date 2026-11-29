@@ -206,6 +206,77 @@ void test("secrets: the prefix stays, the rest is masked, in code too; look-alik
   }
 });
 
+void test("secrets while streaming: no character past a recognized prefix shows at any cut; full tokens and nearby text are as when finished", async () => {
+  const keys = {
+    ghp_abcdefghijklmnopqrstuvwx1234: "ghp_",
+    github_pat_11ABCDEFG0abcdefghijklmnop_qrstuvwxyz: "github_pat_",
+    "sk-ant-api03-abcDEF123456789_xyz-0": "sk-ant-",
+    "sk-proj-abcdefghij1234567890KLMNOP": "sk-proj-",
+    "sk-abcdefghij1234567890KLMNOPqrst": "sk-",
+    AKIAIOSFODNN7EXAMPLE: "AKIA",
+    "xoxb-1234567890-abcdefghij": "xoxb-",
+    "Bearer eyJhbGciOiJIUzI1NiJ9.e30.abc123": "Bearer ",
+  };
+  const opts = { ...only("replySecrets"), ...plain };
+  const streamed = async (t: string): Promise<string> =>
+    (await go(t, { opts, ctx: { streaming: true } })).text;
+  for (const [key, prefix] of Object.entries(keys)) {
+    for (let n = prefix.length + 1; n <= key.length; n++) {
+      const out = await streamed(`token ${key.slice(0, n)}`);
+      assert.ok(out.endsWith("••••••••"), `${key} cut at ${String(n)}`);
+      assert.ok(
+        !out.includes(key.slice(0, prefix.length + 1)),
+        `${key} cut at ${String(n)}: ${out}`,
+      );
+    }
+    assert.equal(
+      await streamed(`token ${key} here`),
+      `token ${prefix}•••••••• here`,
+      key,
+    );
+  }
+  for (const fine of [
+    "plain words",
+    "the ghp_ prefix",
+    "Bearer token auth",
+    "AKIA is AWS",
+    "sk-ant-short1 is short",
+    "see ghp_ab and more",
+    "task-abcdefghijklmnopqrstu1234",
+  ])
+    assert.equal(await streamed(fine), fine, fine);
+  // The trade-off: a look-alike is masked only while it is the growing end, then drawn as written once finished.
+  assert.equal(await streamed("use sk-learn"), "use sk-••••••••");
+  assert.equal((await go("use sk-learn", { opts })).text, "use sk-learn");
+});
+
+void test("a private key block still streaming is masked from its header on", async () => {
+  const begin = ["-----BEGIN RSA PRIVATE", "KEY-----"].join(" "); // split: no scanner flags the fixture
+  const end = ["-----END RSA PRIVATE", "KEY-----"].join(" ");
+  const opts = only("replySecrets");
+  const streamed = async (t: string): Promise<string> =>
+    (await go(t, { opts, ctx: { streaming: true } })).text;
+  assert.equal(await streamed(`${begin}\nMIIEow\nab`), `${begin}\n••••••••`);
+  assert.equal(
+    await streamed(`${begin}\nMIIEow\n-----EN`),
+    `${begin}\n••••••••`,
+  );
+  const whole = `${begin}\nMIIEow\n${end}`;
+  assert.equal(
+    await streamed(`${whole}\nthen text`),
+    `${begin}\n••••••••\n${end}\nthen text`,
+  );
+  assert.equal(
+    await streamed(`${whole}\n${begin}\nxyz`),
+    `${begin}\n••••••••\n${end}\n${begin}\n••••••••`,
+  );
+  assert.equal(
+    (await go(`${begin}\nMIIEow`, { opts })).text,
+    `${begin}\nMIIEow`,
+    "a finished reply keeps the block rule",
+  );
+});
+
 void test("secrets off: left as written", async () => {
   const t = "ghp_abcdefghijklmnopqrstuvwx1234";
   assert.equal(

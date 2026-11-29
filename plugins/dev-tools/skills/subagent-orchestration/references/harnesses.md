@@ -21,6 +21,7 @@ A weak model's mistake in a summary shows up as a missing detail; in an edit it 
 | Codex | not stated in its docs: return the split | spawn values exist, but the agent file wins | no |
 | opencode | only with `subagent_depth` raised to 2 | not stated | no |
 | pi (this repo's `subagent` tool) | yes, three layers deep | no: the tool takes only the agent and the task | no |
+| OMP (native `task` tool) | yes, through `task`; nesting depth not checked: return the split when the spawn is refused | no from the brief: the Claude aliases are discarded; per-role overrides live in the user's OMP configuration | no: file-disjoint units, overlaps serialised |
 | Antigravity | yes (`invoke_subagent`) | `Model` on the spawn (`inherit`, `flash_lite`, `flash`, `pro`), no effort | yes: `Workspace: "branch"` or `"share"` on `invoke_subagent` |
 
 Where the driver cannot spawn, it returns the split (each unit's files, brief and checks) and the hub spawns the workers. Where a spawn cannot be raised, run a sensitive review in a session at the driver tier. Where workers share a checkout, the units must touch disjoint files.
@@ -50,6 +51,9 @@ opencode:
 
 pi:
 - This repo's `subagent` tool (`agent`, `task`) runs an agent from this plugin in its own `pi -p` session with the session's model and the agent's `effort` as its thinking level. The driver and escalate children get the tool again (they have no `tools` list), so a driver fans out; the tool refuses past three layers (`PI_SUBAGENT_DEPTH`). `/model` and `--thinking <level>` set model and effort for the session.
+
+OMP:
+- Skills and Claude-format agents come from the installed marketplace plugins (`omp plugin marketplace add`, then `omp plugin install <plugin>@giocaizzi-harness`); `/reload-plugins` refreshes them. A subagent is OMP's native `task` tool, not pi's `subagent` subprocess tool, which is never loaded there; questions go through the native `ask` tool and a skill is read as `skill://<name>`. The Claude `model` and `effort` values in an agent file are discarded, so agents run on the session's model unless the user's OMP configuration overrides a role's model. Each child session has its own agent identity, so guard's per-agent state is keyed on it. Do not infer a child's model from the agent file.
 
 Antigravity:
 - Custom agents are Markdown in `~/.gemini/config/agents/` (`make install HARNESS=antigravity`), invoked via `invoke_subagent` (`TypeName`, `Role`, `Prompt`, `Model`, `Workspace`). `Model` defaults to `inherit` (or `flash_lite`, `flash`, `pro`). `Workspace: "branch"` or `"share"` creates an isolated workspace for parallel workers. `manage_subagents` lists or kills active subagents; `send_message` (`Recipient`, `Message`) messages subagents and peer sessions by `conversationId` (discovered from `~/.gemini/antigravity*/brain/<conversation-id>/`).

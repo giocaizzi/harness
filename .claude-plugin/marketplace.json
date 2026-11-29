@@ -5,8 +5,8 @@
     "url": "https://github.com/giocaizzi"
   },
   "metadata": {
-    "description": "Personal agent harness: skills, agents and guards for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi and Antigravity",
-    "version": "6.0.0"
+    "description": "Personal agent harness: skills, agents and guards for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity",
+    "version": "6.1.0"
   },
   "plugins": [
     {
@@ -82,7 +82,7 @@
       "name": "dev-tools",
       "source": "./plugins/dev-tools",
       "description": "General development tooling — git, GitHub, conventional commits, semantic versioning",
-      "version": "2.6.1",
+      "version": "2.7.0",
       "keywords": [
         "git",
         "github",
@@ -96,8 +96,8 @@
     {
       "name": "guard",
       "source": "./plugins/guard",
-      "description": "Agent guardrails for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi and Antigravity: skill enforcer, title guard, pip deny, host guard, risky-command ask, make check on stop, post-edit lint, keep-awake; Claude-only usage throttle",
-      "version": "2.0.1",
+      "description": "Agent guardrails for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity: skill enforcer, title guard, pip deny, host guard, risky-command ask, make check on stop, post-edit lint, keep-awake; Claude-only usage throttle",
+      "version": "2.1.0",
       "keywords": [
         "hooks",
         "guardrails",
@@ -109,8 +109,8 @@
     {
       "name": "hud",
       "source": "./plugins/hud",
-      "description": "Heads-up display for Claude Code: token-weather band with PR, git and limit forecasts, turn footer, tool rows, spinner, /weather, /subagents and /ctx panes (Claude mod), a two-line status line, and reply rewrites (links, paths, commits, states, pass/fail, secrets, URLs, times) in Claude Code and pi",
-      "version": "0.13.1",
+      "description": "Heads-up display for Claude Code: token-weather band with PR, git and limit forecasts, turn footer, tool rows, spinner, /weather, /subagents and /ctx panes (Claude mod), a two-line status line, and reply rewrites (links, paths, commits, states, pass/fail, secrets, URLs, times) in Claude Code, pi and OMP",
+      "version": "0.14.0",
       "keywords": [
         "statusline",
         "ui",
@@ -121,8 +121,8 @@
     {
       "name": "sounds",
       "source": "./plugins/sounds",
-      "description": "Toasts, configurable sounds and system notifications for Claude Code: usage limits, context, prompt-cache expiry, every way a turn ends, questions and permission prompts waiting and PR checks finishing (Claude mod)",
-      "version": "0.6.4",
+      "description": "Toasts, configurable sounds and system notifications for Claude Code: usage limits, context, prompt-cache expiry, every way a turn ends, questions and permission prompts waiting and PR checks finishing (Claude mod); native completion and compaction cues for OMP",
+      "version": "0.7.0",
       "keywords": [
         "sounds",
         "notifications",

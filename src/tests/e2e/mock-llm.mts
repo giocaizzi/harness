@@ -1,7 +1,8 @@
 // A scripted model for end-to-end hook tests, so no harness needs a login. It speaks the OpenAI Responses API
 // (Codex) and Chat Completions (opencode, pi, Copilot CLI). The first turn of a conversation calls the harness's shell tool
 // with MOCK_COMMAND; once the request carries that call's result, it records the result in MOCK_LOG and answers
-// "done". Usage: MOCK_COMMAND='pip install x' MOCK_LOG=/tmp/log.jsonl node mock-llm.mjs <port>
+// "done". MOCK_SCRIPT (oh-my-pi's smoke) scripts whole conversations instead: see `script`.
+// Usage: MOCK_COMMAND='pip install x' MOCK_LOG=/tmp/log.jsonl node mock-llm.mjs <port>
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { createServer, type ServerResponse } from "node:http";
@@ -24,6 +25,19 @@ interface ShellCallResult {
   name: string;
   namespace?: string;
   args: Record<string, unknown>;
+  // Scripted calls carry their step, so two calls of one conversation never share an id.
+  step?: number;
+}
+
+// One reply of a scripted conversation: a tool call, a text, or a stream that starts and never ends (an abort test).
+interface ScriptStep {
+  tool?: string;
+  args?: Record<string, unknown>;
+  text?: string;
+  hang?: boolean;
+  // A reply streamed as these text deltas, `gapMs` apart: the first reaches the host long before the last.
+  chunks?: string[];
+  gapMs?: number;
 }
 
 // The shell tool each harness offers, and the arguments it takes.
@@ -106,6 +120,42 @@ function toolResult(body: RequestBody): string | null {
   return null;
 }
 
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+const isStep = (v: unknown): v is ScriptStep => isRecord(v);
+
+// MOCK_SCRIPT='{"<marker>":[step, ...]}': a conversation whose user messages contain <marker> follows that list, one
+// step per assistant message already in it (a tool step is followed by the tool's result, so the next request is the
+// next step; a wake-up turn after a text step is the one after). A request with no marker keeps the MOCK_COMMAND flow.
+function script(body: RequestBody): { step: ScriptStep; index: number } | null {
+  const raw = process.env.MOCK_SCRIPT;
+  if (!raw) return null;
+  const parsed: unknown = JSON.parse(raw);
+  if (!isRecord(parsed)) return null;
+  const messages = body.messages ?? [];
+  const user = messages
+    .filter((m) => m.role === "user")
+    .flatMap((m) => strings(m.content))
+    .join("\n");
+  const index = messages.filter((m) => m.role === "assistant").length;
+  for (const [marker, steps] of Object.entries(parsed)) {
+    if (!user.includes(marker) || !Array.isArray(steps)) continue;
+    const step = steps.filter(isStep)[index];
+    return { step: step ?? { text: "done" }, index };
+  }
+  return null;
+}
+
+// Every tool message's text, in order: the scripted tests read each result, not only the first.
+function toolResults(body: RequestBody): string[] {
+  return (body.messages ?? [])
+    .filter((m) => m.role === "tool")
+    .map((m) =>
+      typeof m.content === "string" ? m.content : JSON.stringify(m.content),
+    );
+}
+
 const strings = (v: unknown): string[] =>
   typeof v === "string"
     ? [v]
@@ -132,7 +182,7 @@ function responses(
     ? {
         type: "function_call",
         id: "fc1",
-        call_id: "call_1",
+        call_id: `call_${String(call.step ?? 1)}`,
         name: call.name,
         ...(call.namespace ? { namespace: call.namespace } : {}),
         arguments: JSON.stringify(call.args),
@@ -149,6 +199,55 @@ function responses(
       id: "r1",
       usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
     },
+  });
+}
+
+// A streamed text reply in several deltas with a pause between them, so the host draws each partial text.
+async function chunked(
+  res: ServerResponse,
+  chunks: string[],
+  gapMs: number,
+): Promise<void> {
+  const chunk = (
+    delta: Record<string, unknown>,
+    finish: string | null = null,
+  ): void => {
+    sse(res, {
+      id: "c1",
+      object: "chat.completion.chunk",
+      created: 0,
+      model: "mock",
+      choices: [{ index: 0, delta, finish_reason: finish }],
+    });
+  };
+  for (const [i, text] of chunks.entries()) {
+    if (i > 0)
+      await new Promise((resolve) => {
+        setTimeout(resolve, gapMs);
+      });
+    chunk(i === 0 ? { role: "assistant", content: text } : { content: text });
+  }
+  chunk({}, "stop");
+  sse(res, {
+    id: "c1",
+    object: "chat.completion.chunk",
+    created: 0,
+    model: "mock",
+    choices: [],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  });
+  sse(res, "[DONE]");
+  res.end();
+}
+
+// A chat stream that says "working" and then never finishes, until the client aborts it.
+function hang(res: ServerResponse): void {
+  sse(res, {
+    id: "c1",
+    object: "chat.completion.chunk",
+    created: 0,
+    model: "mock",
+    choices: [{ index: 0, delta: { role: "assistant", content: "working" } }],
   });
 }
 
@@ -175,7 +274,7 @@ function chat(
       tool_calls: [
         {
           index: 0,
-          id: "call_1",
+          id: `call_${String(call.step ?? 1)}`,
           type: "function",
           function: { name: call.name, arguments: JSON.stringify(call.args) },
         },
@@ -230,19 +329,40 @@ createServer((req, res) => {
       );
     }
     const result = toolResult(body);
-    const call = result === null ? shellCall(body.tools) : null;
+    const scripted = script(body);
+    const call: ShellCallResult | null = scripted
+      ? scripted.step.tool
+        ? {
+            name: scripted.step.tool,
+            args: scripted.step.args ?? {},
+            step: scripted.index,
+          }
+        : null
+      : result === null
+        ? shellCall(body.tools)
+        : null;
     // prompt: every string the harness sent, so run.mjs can look for each skill and agent it must offer.
     log({
       url: req.url,
       call: call?.name ?? null,
       result,
+      results: toolResults(body),
       prompt: strings(body).join("\n"),
     });
     res.writeHead(200, { "content-type": "text/event-stream" });
+    if (scripted?.step.chunks) {
+      void chunked(res, scripted.step.chunks, scripted.step.gapMs ?? 300);
+      return;
+    }
+    if (scripted?.step.hang) {
+      hang(res);
+      return;
+    }
+    const text = scripted?.step.text ?? "done";
     if (req.url?.includes("/responses")) {
-      responses(res, call, "done");
+      responses(res, call, text);
     } else {
-      chat(res, call, "done");
+      chat(res, call, text);
     }
     res.end();
   });

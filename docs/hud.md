@@ -34,8 +34,11 @@ Heads-up display: what the session costs and where the work stands, drawn by a C
 - **pi.** `adapters/pi.mjs` (loaded through `hooks/pi-entry.mjs`) draws the status line's parts in pi's footer (`ctx.ui.setStatus`): the context weather and percent, the model, the PR with its checks, unpushed and uncommitted work, with the same icons and forge readers (`weather.mjs`), and each running `subagent` call (`dev-tools/pi/subagent.mjs`) as `[ scout · <model> · <thinking>]`: the session's model, which the call hands its child, and the thinking level once the call reports it (`onUpdate` with `details: { model, thinking }` before it starts the child, seen as `tool_execution_update`); a call that reports none shows no effort. Refreshed at session start, after each run and as a subagent call starts and ends; no band, pane, spinner or limit forecast (pi exposes no plan windows).
 - **Codex.** No mods API and no status-line command, so `hud` does nothing there. Codex's `tui.status_line` takes built-in item ids only; its `SubagentStart` hook carries `agent_type` and a `model` slug (not documented as the subagent's or the parent's; no effort), but its only visible output is a `systemMessage` warning line in the transcript, so hud adds none ([#219](https://github.com/giocaizzi/harness/issues/219)).
 - **opencode.** No mods API and no status-line command; a TUI plugin (`hooks/opencode-tui.mjs`, opencode 1.19's `@opencode-ai/plugin/tui` API, undocumented but typed) draws each running subagent beside the prompt as `[ scout · <model> · <variant>]` ([#68](https://github.com/giocaizzi/harness/issues/68), [#219](https://github.com/giocaizzi/harness/issues/219)). A `task` call runs its subagent as a child session: `session.created` names its parent and agent, each assistant `message.updated` its `modelID` and `variant` (the effort: the variant of the prompt, which the child inherits; none when no variant is chosen), `session.status` whether it is busy. The plugin is listed in `tui.json`, not in `plugins/`, since opencode loads that folder as server plugins. No band, pane, PR strip or status line yet ([#68](https://github.com/giocaizzi/harness/issues/68)).
+- **OMP.** `adapters/omp.mjs`, loaded through the host wrapper `hooks/omp-entry.mjs` (which gives it OMP's agent directory from `getAgentDir`, as `pi-entry.mjs` does for pi), sets the footer status (key `hud`) on session start and when a turn completes, from the same readers as pi's. A running native `task` shows its agent name; its model and thinking level come only from the task tool's progress details (`resolvedModelIdentity`, `resolvedThinkingLevel`), never from requested model patterns or the spawn callback (in 19.2.1 it has no `parentToolCallId` or `taskItemIndex`). The reply rewrites are an assistant-text renderer (`registerAssistantTextRenderer`), synchronous and **display only**: stored messages and the provider context keep the original text, lookups happen outside the render, and nothing is rewritten in OMP's persisted or provider content. It runs in the interactive UI only and needs OMP's `extensionRenderers.assistantText` feature enabled; a status over RPC does not show the renderer works. No band, pane or spinner.
 
 ## Reply rewrites
+
+OMP masks recognized credential fragments and unfinished private-key blocks while a reply is streaming. A harmless prefix look-alike at the end of a block may stay masked until the block finishes; finished-text rules, stored messages and provider context are unchanged.
 
 The agent's reply is rewritten as it is drawn, with no instruction to the model. Before and after (Claude Code, defaults, in this repository's worktree):
 
@@ -105,6 +108,8 @@ Claude Code: `/config`, rows `hud.replyPaths`, `hud.editor` and the rest (a chan
 { "pluginConfigs": { "hud@giocaizzi-harness": { "options": { "editor": "cursor", "replyTimes": "off", "colour": false } } } }
 ```
 
+OMP: `hud.json` in the agent directory OMP reports (`getAgentDir`: profiles and OMP's environment handled by OMP; XDG data, state and cache do not move it), the same keys.
+
 pi: `~/.pi/agent/hud.json` (or `$PI_CODING_AGENT_DIR/hud.json`), the same keys; read at each reply, so no restart:
 
 ```json
@@ -130,6 +135,8 @@ Claude Code status line, in `~/.claude/settings.json` (the marketplace clone has
 Claude Code agent-panel rows, beside it: `"subagentStatusLine": { "type": "command", "command": "node ~/.claude/plugins/marketplaces/giocaizzi-harness/plugins/hud/hooks/statusline.mjs subagent" }`
 
 They need `node` 22+ on PATH and a Nerd Font in the terminal (icons show as boxes otherwise). Managed machines set them from the dotfiles.
+
+OMP: `omp plugin install hud@giocaizzi-harness`, then restart ([install.md](install.md#omp)); the reply rewrites also need `extensionRenderers.assistantText`.
 
 opencode: `make install HARNESS=opencode` ([install.md](install.md#opencode)) adds `plugins/hud/hooks/opencode-tui.mjs` of the checkout to the `plugin` list of `~/.config/opencode/tui.json`, keeping the rest of that file; a `tui.json` with comments is left alone, and the installer prints the entry to add by hand.
 

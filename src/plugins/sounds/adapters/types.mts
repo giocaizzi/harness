@@ -1,4 +1,4 @@
-// Shared types for Codex rollout lines/payloads, opencode plugin client/events, and pi extension API/context.
+// Shared types for Codex rollout lines/payloads, opencode plugin client/events, and pi and OMP extension API/context.
 
 export interface CodexHookPayload {
   hook_event_name?: string;
@@ -129,5 +129,41 @@ export interface PiExtensionApi {
 
 export interface PiDependencies {
   bell?: () => void;
+  play?: (clip: string) => void;
+}
+
+export interface OmpContext {
+  agent?: { id?: string; kind?: string };
+  getContextUsage?: () => { percent?: number | null } | null | undefined;
+  hasUI?: boolean;
+  ui?: {
+    notify: (text: string, level: "info") => void;
+  };
+}
+
+export interface OmpMessageEndEvent {
+  message?: {
+    role?: string;
+    stopReason?: string;
+  };
+}
+
+export interface OmpAgentEndEvent {
+  awaitingAsyncWork?: boolean;
+  willContinue?: boolean;
+}
+
+export interface OmpExtensionApi {
+  on(event: "agent_start" | "session_compact", handler: () => void): void;
+  on(event: "message_end", handler: (event: OmpMessageEndEvent) => void): void;
+  on(
+    event: "agent_end",
+    handler: (event: OmpAgentEndEvent, context: OmpContext) => void,
+  ): void;
+}
+
+export interface OmpDependencies {
+  bell?: () => void;
+  now?: () => number;
   play?: (clip: string) => void;
 }

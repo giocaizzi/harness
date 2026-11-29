@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { evalCaseErrors, skillDescriptionError } from "../scripts/validate.mjs";
+import {
+  evalCaseErrors,
+  ompPackageErrors,
+  skillDescriptionError,
+} from "../scripts/validate.mjs";
 
 const writeCase = (
   root: string,
@@ -59,4 +63,46 @@ void test("skillDescriptionError: missing frontmatter, no description or invalid
   assert.equal(skillDescriptionError("x", undefined), null);
   assert.equal(skillDescriptionError("x", "name: x\n"), null);
   assert.equal(skillDescriptionError("x", "description: [unclosed\n"), null);
+});
+
+const writeOmp = (
+  root: string,
+  plugin: string,
+  pkg: unknown,
+  file?: string,
+) => {
+  mkdirSync(join(root, plugin, "hooks"), { recursive: true });
+  writeFileSync(join(root, plugin, "package.json"), JSON.stringify(pkg));
+  if (file) writeFileSync(join(root, plugin, file), "");
+};
+
+void test("ompPackageErrors: a private package naming an existing in-plugin extension passes", () => {
+  const root = mkdtempSync(join(tmpdir(), "validate-omp-"));
+  writeOmp(
+    root,
+    "guard",
+    {
+      name: "@giocaizzi-harness/guard",
+      private: true,
+      omp: { extensions: ["./hooks/omp.mjs"] },
+    },
+    "hooks/omp.mjs",
+  );
+  assert.deepEqual(ompPackageErrors(root, ["guard"]), []);
+});
+
+void test("ompPackageErrors: missing manifest, wrong name, absent or escaping extension fail naming the plugin", () => {
+  const root = mkdtempSync(join(tmpdir(), "validate-omp-"));
+  writeOmp(root, "hud", {
+    name: "hud",
+    omp: { extensions: ["./hooks/missing.mjs", "../guard/hooks/omp.mjs"] },
+  });
+  const errors = ompPackageErrors(root, ["guard", "hud"]);
+  assert.match(errors[0] ?? "", /^plugins\/guard\/package\.json: missing/);
+  assert.ok(
+    errors.some((e) => e.includes("plugins/hud/package.json: name must be")),
+  );
+  assert.ok(errors.some((e) => e.includes('must be "private": true')));
+  assert.ok(errors.some((e) => e.includes("missing.mjs does not exist")));
+  assert.ok(errors.some((e) => e.includes("leaves the plugin directory")));
 });

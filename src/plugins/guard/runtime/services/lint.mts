@@ -16,6 +16,7 @@ export interface ToolInputObject {
   file_path?: unknown;
   input?: unknown;
   path?: unknown;
+  paths?: unknown;
   replacements?: readonly { filePath?: unknown }[];
 }
 
@@ -23,19 +24,21 @@ interface ReplacementItem {
   filePath?: unknown;
 }
 
-// Edited files: Claude `file_path`, Copilot `path`, VS Code `filePath` or `replacements[].filePath`, and the
+// Edited files: Claude `file_path`, Copilot `path`, VS Code `filePath` or `replacements[].filePath`, the
 // `*** Add/Update File:` lines of an apply_patch (Copilot sends the patch as the whole tool_input, VS Code as `input`,
-// Codex as `command`).
+// Codex as `command`), and the `paths` an adapter lists beside any of them (OMP's multi-file edits).
 // The paths as the tool call spells them, nothing resolved.
 export function editedPaths(input: HookInput): string[] {
   const t = input.tool_input;
   let patch: string | undefined;
   let paths: unknown[] = [];
+  let listed: unknown[] = [];
 
   if (typeof t === "string") {
     patch = t;
   } else if (t && typeof t === "object") {
     const obj = t as ToolInputObject;
+    listed = Array.isArray(obj.paths) ? (obj.paths as unknown[]) : [];
     if (
       typeof obj.command === "string" &&
       obj.command.trimStart().startsWith("*** Begin Patch")
@@ -59,7 +62,7 @@ export function editedPaths(input: HookInput): string[] {
     paths = matches.map((m) => m[1]?.trim());
   }
 
-  return paths.filter(
+  return [...paths, ...listed].filter(
     (p): p is string => typeof p === "string" && p.length > 0,
   );
 }

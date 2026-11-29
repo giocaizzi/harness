@@ -25,12 +25,14 @@
  *      VS Code maps, and hook commands use no `${CLAUDE_PLUGIN_DATA}` token (VS Code
  *      expands only `${CLAUDE_PLUGIN_ROOT}`).
  *   9. pi reads the repo-root package.json: its `pi` key loads every plugin's skills and the guard extension.
- *  10. Parity: every skill and agent reaches Claude Code, Copilot CLI, Codex, opencode, pi and Antigravity through
+ *  10. Parity: every skill and agent reaches Claude Code, Copilot CLI, Codex, opencode, pi, OMP and Antigravity through
  *      the repo's own packaging, each agent at one tier (delegates to scripts/parity.mjs).
  *  11. Skills are self-contained: no skill file (.md or script) points at this repo's docs/ (a `../docs`
  *      path, or a relative `docs/<path>` that is a file here), since an installed skill ships without them.
  *  12. TypeScript compilation succeeds and every emitted runtime file matches its tracked output.
  *  13. Every eval case (plugins/<plugin>/evals/<case>/case.yaml) parses as YAML.
+ *  14. OMP loads executable integrations from each plugin's own package.json `omp.extensions`: the guard, hud and
+ *      sounds manifests name existing files inside the plugin, and no root `plugin.json` exists.
  */
 
 import { spawnSync } from "node:child_process";
@@ -790,6 +792,76 @@ function checkPiPackage(r: Reporter): void {
   }
 }
 
+const OMP_PLUGINS = ["guard", "hud", "sounds"];
+
+// OMP discovers skills and agents from the Claude-format marketplace package and loads executable code only from the
+// plugin's own package.json `omp.extensions`. Returns one message per broken manifest or extension path.
+export function ompPackageErrors(
+  pluginsRoot: string,
+  plugins: string[] = OMP_PLUGINS,
+): string[] {
+  const errors: string[] = [];
+  for (const name of plugins) {
+    const dir = join(pluginsRoot, name);
+    const manifest = join(dir, "package.json");
+    const rel = `plugins/${name}/package.json`;
+    if (!existsSync(manifest)) {
+      errors.push(`${rel}: missing (OMP loads ${name}'s extension from it)`);
+      continue;
+    }
+    let pkg: Record<string, unknown>;
+    try {
+      pkg = loadJson(manifest);
+    } catch (e) {
+      errors.push(
+        `${rel}: invalid JSON: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      continue;
+    }
+    if (pkg.name !== `@giocaizzi-harness/${name}`) {
+      errors.push(`${rel}: name must be "@giocaizzi-harness/${name}"`);
+    }
+    if (pkg.private !== true) {
+      errors.push(`${rel}: must be "private": true`);
+    }
+    const extensions = isRecord(pkg.omp) ? pkg.omp.extensions : undefined;
+    if (
+      !Array.isArray(extensions) ||
+      extensions.length === 0 ||
+      !extensions.every((e) => typeof e === "string")
+    ) {
+      errors.push(`${rel}: omp.extensions must be a non-empty array of paths`);
+      continue;
+    }
+    for (const ext of extensions) {
+      const target = resolve(dir, ext);
+      const inside = relative(dir, target);
+      if (inside.startsWith("..") || resolve(inside) === inside) {
+        errors.push(`${rel}: omp extension ${ext} leaves the plugin directory`);
+      } else if (!existsSync(target) || !statSync(target).isFile()) {
+        errors.push(`${rel}: omp extension ${ext} does not exist`);
+      }
+    }
+  }
+  return errors;
+}
+
+function checkOmpPackages(r: Reporter): void {
+  r.section("OMP extensions (plugins/<plugin>/package.json omp.extensions)");
+  const errors = ompPackageErrors(PLUGINS_ROOT);
+  for (const e of errors) {
+    r.fail(e);
+  }
+  if (existsSync(join(REPO_ROOT, "plugin.json"))) {
+    r.fail(
+      "plugin.json: a root plugin.json must not exist (OMP, Copilot and VS Code would read it instead of the per-harness manifests)",
+    );
+  }
+  if (errors.length === 0) {
+    r.ok(`${OMP_PLUGINS.join(", ")} declare existing omp.extensions`);
+  }
+}
+
 const DOCS_POINTER = /(?<![\w/:.-])((?:\.\.\/)*)docs\/([\w./-]*)/g;
 const SKILL_TEXT = new Set([".md", ".mjs", ".sh", ".ps1", ".py"]);
 
@@ -924,6 +996,7 @@ export function run(): boolean {
   checkVscode(r);
   checkEvalCases(r);
   checkPiPackage(r);
+  checkOmpPackages(r);
   checkParity(r);
   checkSkillsSelfContained(r);
   checkReadme(r);
