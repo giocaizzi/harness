@@ -62,7 +62,7 @@ Update: `git pull` in the checkout (the guard updates with it), then the `make i
 pi install git:github.com/giocaizzi/harness
 ```
 
-pi reads the repo's `package.json`: every plugin's skills and four extensions: the guard, a `subagent` tool that runs `scout`, `driver`, `reviewer`, `escalate` and `api-reviewer` in their own pi sessions, hud's footer and sounds' alerts. Update: `pi update --extensions`. Check: `pi list` shows the package; `/skill:ship` loads a skill; asking for a scout runs the `subagent` tool.
+pi reads the repo's `package.json`: every plugin's skills and four extensions: the guard, a `subagent` tool that runs `scout`, `driver`, `reviewer`, `escalate` and `api-reviewer` in their own pi sessions, hud's reply rewrites and sounds' alerts. Update: `pi update --extensions`. Check: `pi list` shows the package; `/skill:ship` loads a skill; asking for a scout runs the `subagent` tool.
 
 ## OMP
 
@@ -153,7 +153,7 @@ npx -y -p @github/copilot -p @openai/codex -p opencode-ai -p @earendil-works/pi-
 
 OMP's smoke installs all marketplace plugins, then proves direct and eval-wrapped
 guard denials, multi-path protection, skill hints and real stop continuation.
-RPC checks the HUD footer and resolved task models; a POSIX pseudo-terminal
+RPC checks that hud draws no footer and the task tool's resolved models; a POSIX pseudo-terminal
 checks display-only reply rewrites against unchanged sessions and provider
 requests. macOS checks recorded sound dispatch, never audibility. Windows runs
 the UI-off checks only; its interactive UI proof remains a [tracked parity gap](https://github.com/giocaizzi/harness/issues/447).

@@ -4,7 +4,6 @@ import hudExtension, {
   PI_DEFAULTS,
   piFacts,
   piOptions,
-  piStatus,
   rewriteMessage,
 } from "./pi.mjs";
 import { readRepo } from "./repo-facts.mjs";
@@ -120,12 +119,6 @@ void test("message_end rewrites the reply once the repo is read; without a UI th
   const ctx = {
     hasUI: true,
     cwd: "/r",
-    getContextUsage: () => null,
-    ui: {
-      setStatus: () => {
-        /* noop */
-      },
-    },
   };
   handlers.session_start?.({}, ctx);
   await new Promise((r) => setTimeout(r, 0));
@@ -257,11 +250,7 @@ void test("/refresh-refs makes the next reply look its references up again", asy
   const ctx = {
     hasUI: true,
     cwd: "/r",
-    getContextUsage: () => null,
     ui: {
-      setStatus: () => {
-        /* noop */
-      },
       notify: () => {
         /* noop */
       },
@@ -278,44 +267,6 @@ void test("/refresh-refs makes the next reply look its references up again", asy
   await commands["refresh-refs"]?.handler("", ctx);
   await handlers.message_end?.(e, ctx);
   assert.equal(made, 2);
-});
-
-void test("piStatus: context, model, PR with checks, sync and changes; missing parts left out", () => {
-  const repo = {
-    pr: {
-      number: 7,
-      url: null,
-      state: "open",
-      ci: "pass" as const,
-      passed: 3,
-      total: 3,
-    },
-    ahead: 2,
-    behind: 0,
-    changes: { files: 1, added: 4, removed: 1, untracked: 1 },
-  };
-  const s = piStatus({ pct: 42.4, model: "gpt-x", repo });
-  for (const part of ["ctx:42%", "gpt-x", "#7 3/3", "↑2 ↓0", "2 +4 -1"])
-    assert.ok(s.includes(part), part);
-  assert.equal(piStatus({ pct: null, model: null, repo: null }), "");
-  assert.match(
-    piStatus({
-      repo: {
-        pr: {
-          number: 7,
-          url: null,
-          state: "merged",
-          ci: null,
-          passed: 0,
-          total: 0,
-        },
-        ahead: 0,
-        behind: 0,
-        changes: null,
-      },
-    }),
-    /#7 merged/,
-  );
 });
 
 void test("readRepo: the GitHub PR and git counts through the injected runner", async () => {
@@ -338,12 +289,12 @@ void test("readRepo: the GitHub PR and git counts through the injected runner", 
   assert.equal(r.ahead, 1);
 });
 
-void test("the footer is drawn at session start, and a dead context is ignored", async () => {
+void test("no footer: only the repo, prompt and reply handlers are registered, and a session start draws nothing", async () => {
   const handlers: Record<
     string,
     (e: Record<string, unknown>, ctx: Record<string, unknown>) => unknown
   > = {};
-  const set: string[][] = [];
+  let reads = 0;
   hudExtension(
     {
       on: (e, fn) => {
@@ -353,148 +304,26 @@ void test("the footer is drawn at session start, and a dead context is ignored",
     {
       readRepo: async () => {
         await Promise.resolve();
+        reads += 1;
         return null as never;
       },
     },
   );
+  assert.deepEqual(Object.keys(handlers).sort(), [
+    "agent_settled",
+    "before_agent_start",
+    "message_end",
+    "session_start",
+  ]);
   const ctx = {
     hasUI: true,
-    getContextUsage: () => ({ percent: 10 }),
-    model: { id: "m" },
-    ui: { setStatus: (k: string, v: string) => set.push([k, v]) },
+    ui: {
+      setStatus: () => {
+        assert.fail("hud must not set a status");
+      },
+    },
   };
   handlers.session_start?.({}, ctx);
   await new Promise((r) => setTimeout(r, 0));
-  assert.deepEqual(set.at(-1)?.[0], "hud");
-  assert.match(set.at(-1)?.[1] ?? "", /ctx:10%/);
-  const dead = {
-    get hasUI() {
-      throw new Error("stale");
-    },
-  };
-  assert.doesNotThrow(() => handlers.turn_end?.({}, dead));
-});
-
-void test("footer: each running subagent call with its agent and model, gone when it ends", () => {
-  const handlers: Record<
-    string,
-    (e: Record<string, unknown>, ctx: Record<string, unknown>) => unknown
-  > = {};
-  const drawn: string[] = [];
-  hudExtension(
-    {
-      on: (e, fn) => {
-        handlers[e] = fn;
-      },
-    },
-    {
-      readRepo: async () => {
-        await Promise.resolve();
-        return null as never;
-      },
-      options: {},
-    },
-  );
-  const ctx = {
-    hasUI: true,
-    cwd: "/r",
-    model: { provider: "p", id: "m-1" },
-    getContextUsage: () => null,
-    ui: { setStatus: (_k: string, t: string) => drawn.push(t) },
-  };
-  handlers.tool_execution_start?.(
-    {
-      toolCallId: "a",
-      toolName: "subagent",
-      args: { agent: "scout", task: "t" },
-    },
-    ctx,
-  );
-  handlers.tool_execution_start?.(
-    { toolCallId: "b", toolName: "bash", args: {} },
-    ctx,
-  );
-  handlers.tool_execution_start?.(
-    {
-      toolCallId: "c",
-      toolName: "subagent",
-      args: { agent: "escalate", task: "t" },
-    },
-    ctx,
-  );
-  assert.equal(drawn.at(-1), "[ m-1] [ scout · m-1] [ escalate · m-1]");
-  handlers.tool_execution_end?.(
-    { toolCallId: "a", toolName: "subagent", isError: false },
-    ctx,
-  );
-  handlers.tool_execution_end?.(
-    { toolCallId: "b", toolName: "bash", isError: false },
-    ctx,
-  );
-  assert.equal(drawn.at(-1), "[ m-1] [ escalate · m-1]");
-  assert.equal(drawn.length, 3);
-  assert.equal(piStatus({ agents: [{ agent: "scout" }] }), "[ scout]");
-});
-
-void test("footer: the effort a subagent call reports for its child, none before", () => {
-  const handlers: Record<
-    string,
-    (e: Record<string, unknown>, ctx: Record<string, unknown>) => unknown
-  > = {};
-  const drawn: string[] = [];
-  hudExtension(
-    {
-      on: (e, fn) => {
-        handlers[e] = fn;
-      },
-    },
-    {
-      readRepo: async () => {
-        await Promise.resolve();
-        return null as never;
-      },
-      options: {},
-    },
-  );
-  const ctx = {
-    hasUI: true,
-    cwd: "/r",
-    model: { provider: "p", id: "m-1" },
-    getContextUsage: () => null,
-    ui: { setStatus: (_k: string, t: string) => drawn.push(t) },
-  };
-  handlers.tool_execution_start?.(
-    {
-      toolCallId: "a",
-      toolName: "subagent",
-      args: { agent: "scout", task: "t" },
-    },
-    ctx,
-  );
-  handlers.tool_execution_update?.(
-    { toolCallId: "a", toolName: "subagent", partialResult: { content: [] } },
-    ctx,
-  );
-  assert.equal(drawn.at(-1), "[ m-1] [ scout · m-1]");
-  handlers.tool_execution_update?.(
-    {
-      toolCallId: "a",
-      toolName: "subagent",
-      partialResult: {
-        content: [],
-        details: { model: "p/m-2", thinking: "high" },
-      },
-    },
-    ctx,
-  );
-  assert.equal(drawn.at(-1), "[ m-1] [ scout · m-2 · high]");
-  handlers.tool_execution_update?.(
-    {
-      toolCallId: "b",
-      toolName: "bash",
-      partialResult: { details: { thinking: "x" } },
-    },
-    ctx,
-  );
-  assert.equal(drawn.length, 2);
+  assert.equal(reads, 1);
 });

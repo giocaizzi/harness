@@ -1,11 +1,11 @@
-// hud for oh-my-pi's native extension API. Reuses the pure pieces of the Pi adapter (piStatus, piFacts, PI_DEFAULTS),
+// hud for oh-my-pi's native extension API. Reuses the pure pieces of the Pi adapter (piFacts, PI_DEFAULTS),
 // the repo reader and the rewrite engine, but none of the Pi host wiring: the reply rewrite is a display-only assistant
 // text renderer, so the stored and provider-visible messages stay as the model wrote them.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { PI_DEFAULTS, piFacts, piStatus } from "./pi.mjs";
+import { PI_DEFAULTS, piFacts } from "./pi.mjs";
 import { readRepo } from "./repo-facts.mjs";
-import { FEATURES, settings } from "../core/rewrite/settings.mjs";
+import { settings } from "../core/rewrite/settings.mjs";
 import { refsRule } from "../core/rewrite/work-items.mjs";
 import { rewrite } from "../core/rewrite/rewrite.mjs";
 const rec = (v) => v && typeof v === "object" && !Array.isArray(v)
@@ -26,21 +26,6 @@ export function ompOptions(agentDir, read = (p) => readFileSync(p, "utf8")) {
         return { ...PI_DEFAULTS };
     }
 }
-/** OMP exposes no terminal capability query: `hyperlinks` in hud.json wins, then FORCE_HYPERLINK, then known terminals. */
-export function ompHyperlinks(options, env = process.env) {
-    if (typeof options.hyperlinks === "boolean")
-        return options.hyperlinks;
-    if (env.FORCE_HYPERLINK)
-        return env.FORCE_HYPERLINK !== "0";
-    if (env.TMUX || env.STY || env.TERM === "dumb")
-        return false;
-    if (env.KITTY_WINDOW_ID || env.WT_SESSION)
-        return true;
-    if (Number(env.VTE_VERSION ?? 0) >= 5000)
-        return true;
-    return ["iTerm.app", "WezTerm", "ghostty", "vscode", "Hyper"].includes(env.TERM_PROGRAM ?? "");
-}
-const text = (v) => typeof v === "string" && v ? v : undefined;
 export default function ompHudExtension(api, deps = {}) {
     const env = deps.env ?? process.env;
     let repo = null;
@@ -48,25 +33,8 @@ export default function ompHudExtension(api, deps = {}) {
     let cwd;
     let ui;
     let options;
-    // keyed `${task tool call id}#${child id}`
-    const spawns = new Map();
     const rerender = new Set();
     const opts = () => (options ??= deps.options ?? ompOptions(deps.agentDir));
-    const draw = (ctx) => {
-        try {
-            if (!ctx.hasUI || !ctx.ui?.setStatus)
-                return;
-            ctx.ui.setStatus("hud", piStatus({
-                pct: ctx.getContextUsage?.()?.percent ?? null,
-                model: ctx.model?.id,
-                repo,
-                agents: [...spawns.values()],
-            }));
-        }
-        catch {
-            // a status line must never break a turn
-        }
-    };
     const refresh = async (ctx) => {
         try {
             repo = await (deps.readRepo ?? readRepo)(ctx.cwd ?? "");
@@ -74,66 +42,19 @@ export default function ompHudExtension(api, deps = {}) {
         catch {
             repo = null;
         }
-        draw(ctx);
-    };
-    const drop = (callId) => {
-        let hit = false;
-        for (const k of [...spawns.keys()])
-            if (k.startsWith(`${callId}#`)) {
-                spawns.delete(k);
-                hit = true;
-            }
-        return hit;
     };
     api.on("session_start", (_e, ctx) => {
         facts = null;
         options = undefined;
-        spawns.clear();
         cwd = ctx.cwd;
         ui = ctx.hasUI ? ctx.ui : undefined;
         void refresh(ctx);
-        return undefined;
-    });
-    api.on("turn_end", (_e, ctx) => {
-        draw(ctx);
         return undefined;
     });
     api.on("agent_end", (e, ctx) => {
         if (e.willContinue || e.awaitingAsyncWork)
             return undefined;
         void refresh(ctx);
-        return undefined;
-    });
-    // The task tool reports every child as details.progress; that is the only source of a child's identity, model and
-    // effort. before_subagent_spawn carries no tool-call id, so it is not used to correlate children.
-    const track = (callId, details) => {
-        const progress = rec(details).progress;
-        if (!Array.isArray(progress))
-            return false;
-        const had = drop(callId);
-        progress.forEach((row, i) => {
-            const r = rec(row);
-            if (r.status !== "pending" && r.status !== "running")
-                return;
-            const id = text(r.id) ?? String(typeof r.index === "number" ? r.index : i);
-            spawns.set(`${callId}#${id}`, {
-                agent: text(r.agent) ?? "task",
-                model: text(r.resolvedModelIdentity),
-                thinking: text(r.resolvedThinkingLevel),
-            });
-        });
-        return had || spawns.size > 0;
-    };
-    api.on("tool_execution_update", (e, ctx) => {
-        if (e.toolName !== "task")
-            return undefined;
-        if (track(String(e.toolCallId), rec(e.partialResult).details))
-            draw(ctx);
-        return undefined;
-    });
-    api.on("tool_execution_end", (e, ctx) => {
-        if (drop(String(e.toolCallId)))
-            draw(ctx);
         return undefined;
     });
     api.registerCommand?.("refresh-refs", {
@@ -155,18 +76,7 @@ export default function ompHudExtension(api, deps = {}) {
         try {
             if (!cwd || (message?.role && message.role !== "assistant"))
                 return undefined;
-            const all = settings(opts(), env, false);
-            const secrets = all.f.replySecrets && { glyph: false, colour: false };
-            const links = (deps.hyperlinks ?? (() => ompHyperlinks(opts(), env)))();
-            const o = links
-                ? all
-                : {
-                    ...all,
-                    f: {
-                        ...Object.fromEntries(FEATURES.map((k) => [k, null])),
-                        replySecrets: secrets,
-                    },
-                };
+            const o = settings(opts(), env, false);
             const f = (facts ??= (deps.facts ?? piFacts)(cwd));
             const out = rewrite(shown, o, {
                 repo: repo?.links ?? null,
