@@ -64,6 +64,7 @@ export function enroll(r: Rig, over: Partial<Registration> & { id: string }) {
     pidStartedAt: null,
     cwd: "/work/app",
     repo: "/work/app",
+    worktree: "/work/app",
     branch: "main",
     ...over,
   });

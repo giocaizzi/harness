@@ -55,6 +55,10 @@ export function parseEntry(raw: unknown): Parsed<SessionEntry> {
   if (repo === undefined || branch === undefined) {
     return fail("entry repo or branch is not a string");
   }
+  // Entries written before worktrees were recorded have no field: read them as outside any worktree.
+  const worktree =
+    raw.worktree === undefined ? null : nullableString(raw.worktree);
+  if (worktree === undefined) return fail("entry worktree is not a string");
   if (!isFiniteNumber(raw.startedAt) || !isFiniteNumber(raw.updatedAt)) {
     return fail("entry times are not numbers");
   }
@@ -75,6 +79,7 @@ export function parseEntry(raw: unknown): Parsed<SessionEntry> {
       pidStartedAt: startedMs,
       cwd,
       repo,
+      worktree,
       branch,
       startedAt: raw.startedAt,
       updatedAt: raw.updatedAt,
