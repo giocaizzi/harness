@@ -62,7 +62,7 @@ void test("send: delivers, reads from stdin for `-`, and explains each refusal",
     assert.match(runCli(["send", "ghost", "x"], as(100)).err, /no live session matches/);
     assert.match(runCli(["send", "claude-a", "x"], as(100)).err, /that is this session/);
     assert.equal(runCli(["send", "omp-b"], as(100)).code, 2);
-    const json = runCli(["send", "ghost", "x", "--json"], as(100));
+    const json = runCli(["send", "--json", "ghost", "x"], as(100));
     assert.deepEqual(JSON.parse(json.out), { ok: false, reason: "no-target" });
     r.mesh.setInbound("omp-b", "refuse");
     assert.match(runCli(["send", "omp-b", "x"], as(100)).err, /refuses peer mail/);
@@ -79,9 +79,9 @@ void test("broadcast: repo by default, --all and --topic as asked, with the reci
     });
     const repo = runCli(["broadcast", "ping"], as(100));
     assert.match(repo.out, /broadcast repo:\/work\/app: sent to 1 session\n {2}omp-b/);
-    const all = JSON.parse(runCli(["broadcast", "ping", "--all", "--json"], as(100)).out);
+    const all = JSON.parse(runCli(["broadcast", "--all", "--json", "ping"], as(100)).out);
     assert.deepEqual([all.filter, all.sent.map((s) => s.id)], ["*", ["omp-b", "pi-c"]]);
-    const topic = JSON.parse(runCli(["broadcast", "ping", "--topic", "harness:pi", "--json"], as(100))
+    const topic = JSON.parse(runCli(["broadcast", "--topic", "harness:pi", "--json", "ping"], as(100))
         .out);
     assert.deepEqual(topic.sent.map((s) => s.id), ["pi-c"]);
     assert.equal(runCli(["broadcast"], as(100)).code, 2);

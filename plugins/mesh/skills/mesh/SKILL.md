@@ -20,7 +20,7 @@ $MESH rename <name>                     # a name peers can use
 $MESH inbound accept|hold|refuse        # deliver, hold (count only) or drop peer mail
 ```
 
-Add `--json` for scripts. Text `-` reads standard input. `--as <id>` names your session when the CLI cannot find it by process.
+Add `--json` for scripts. Flags go before the message text (the text is kept as written, words like `--force` included). Text `-` reads standard input. `--as <id>` names your session when the CLI cannot find it by process.
 
 ## Rules
 

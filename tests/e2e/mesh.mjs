@@ -150,7 +150,8 @@ export async function runMeshE2e() {
             null) === null, "and it is delivered once");
         // 4. broadcast: same repo by default, the whole machine with --all, a harness topic on request.
         const sentTo = async (...args) => {
-            const reply = JSON.parse((await claude.cli(...args, "--json")).out ?? "{}");
+            const reply = JSON.parse((await claude.cli(args[0] ?? "", "--json", ...args.slice(1))).out ??
+                "{}");
             return (reply.sent ?? []).map((s) => s.id).sort();
         };
         const sameRepo = [ids.codex, ompId, ocId, ids.agy].sort();
@@ -178,12 +179,12 @@ export async function runMeshE2e() {
             ? String(ocEvent.prompt.text)
             : "";
         check(ocText.includes("PEER INPUT (mesh)") && ocText.includes("repo-wide note"), "opencode's prompt hook puts the mail ahead of the prompt", ocEvent);
-        const agyAnswer = JSON.parse((await agy.hook("antigravity", "PreToolUse", {
-            conversationId: "agy-conv",
-            cwd: repoA,
-        })).out ?? "{}");
-        check(agyAnswer.decision === "allow" &&
-            (agyAnswer.reason ?? "").includes("repo-wide note"), "antigravity's PreToolUse allow carries its mail");
+        const agyPayload = { conversationId: "agy-conv", cwd: repoA };
+        const agyTool = await agy.hook("antigravity", "PreToolUse", agyPayload);
+        check((agyTool.out ?? "") === "", "antigravity's PreToolUse says nothing, so it cannot pre-approve a tool call", agyTool.out);
+        const agyAnswer = JSON.parse((await agy.hook("antigravity", "Stop", agyPayload)).out ?? "{}");
+        check(agyAnswer.decision === "continue" &&
+            (agyAnswer.reason ?? "").includes("repo-wide note"), "antigravity's Stop hook delivers its mail as a continue");
         // 5. inbound modes: hold shows a count and keeps the mail, refuse is told to the sender.
         await omp.cli("inbound", "hold");
         await claude.cli("send", ompId, "held one");

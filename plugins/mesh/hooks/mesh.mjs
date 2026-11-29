@@ -22,6 +22,10 @@ function readPayload() {
         const chunks = [];
         const finish = () => {
             clearTimeout(timer);
+            // Past the deadline the listener and the handle must not keep the hook alive.
+            process.stdin.removeAllListeners();
+            process.stdin.pause();
+            process.stdin.unref();
             resolve(Buffer.concat(chunks).toString("utf8"));
         };
         const timer = setTimeout(finish, STDIN_DEADLINE_MS);

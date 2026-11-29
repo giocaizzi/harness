@@ -64,7 +64,7 @@ The file name sorts in send order: a zero-padded `sentAt`, a random hex `seq`, t
 
 **Register and remove.** Command-hook harnesses register on `SessionStart` and remove the entry and inbox on `SessionEnd`; a session that missed its start (a resumed one) is enrolled by its next prompt or tool event. OMP and pi register on `session_start` and remove on `session_shutdown`; opencode registers when its plugin loads. Every in-process adapter also removes the entry at process exit, which covers a terminal closed without a quit event (opencode has no session-quit event at all). Antigravity has no start or end hook: its `PreToolUse` hook enrols the session at its first tool call, and a closed session is removed by the sweep. A subagent never registers: OMP's child (`ctx.agent.kind` is `sub`), pi's `subagent` child (it carries `GUARD_PARENT_SESSION`) and opencode's child sessions share their parent's entry.
 
-**Crash safety.** Any reader sweeps first: an entry is live when its pid answers and, where both start times are known, they agree (a recycled pid has another start time, so its stale entry reads as dead). A dead entry is removed with its inbox; an inbox without an entry, a malformed file and a stray temp file older than a minute go too. The start time comes from `ps -o etime=`, read at registration and again at each sweep; it is accurate to the second, so a tolerance of 5 s applies.
+**Crash safety.** Any reader sweeps first: an entry is live when its pid answers and, where both start times are known, they agree (a recycled pid has another start time, so its stale entry reads as dead). A dead entry is removed with its inbox; an inbox without an entry, a malformed file, a stray temp file older than a minute (in `sessions/` or an inbox) and an inbox without an entry older than a minute go too. The start time comes from `ps -o etime=`, read at registration and again at each sweep; it is accurate to the second, so a tolerance of 5 s applies.
 
 **Which process is "the session" for a command hook.** The hook is a short-lived child. The session's pid is its parent, or that parent's parent when the harness started the hook through a shell (`sh`, `bash`, `zsh`, ...). The CLI finds its own session the same way in reverse: it walks its ancestors and matches a registry pid, nearest first. Two sessions sharing one process (a VS Code extension host) are ambiguous; the CLI then asks for `--as <id>` (or `HARNESS_MESH_SESSION`).
 
@@ -80,7 +80,7 @@ The file name sorts in send order: a zero-padded `sentAt`, a random hex `seq`, t
 | OMP | `before_agent_start` returns a custom message (`display: true`, `attribution: agent`) | `tool_result` `additionalContext` |
 | pi | `input` transforms the prompt (mail, blank line, prompt) | `tool_result` appends a text block |
 | opencode 2 | `ctx.session.hook("prompt")` puts the mail ahead of the prompt text | `ctx.session.hook("context")` adds it to the next model request |
-| Antigravity | — | `PreToolUse` `allow` with the mail in `reason` (not verified against a live Antigravity) |
+| Antigravity | — | `Stop` answers `continue` with the mail as the reason, so a turn about to end takes one more turn to read it. `PreToolUse` only enrols the session and never answers: an `allow` would pre-approve a tool call the guard asks about. Checked live (Antigravity with a Claude model): the session enrolled and the mail was read after the turn |
 
 A `Stop` hook cannot inject context in Claude-format harnesses, and answering one with a block would wake an idle session, which v1 does not do: mail waits for the next prompt or tool call.
 
@@ -96,6 +96,7 @@ The mesh is a trust boundary between **processes of one user**, not between user
 
 - **Per-user directory.** Created 0700; opened with `lstat`: a link, a non-directory, a directory owned by another user or one that is group- or other-accessible is refused or tightened (never used as is), so a hostile directory under a shared path cannot feed a session text. Message and entry files are 0600, never followed through a link, and read only up to 64 KiB.
 - **Peer text is data.** A delivered message is delimited, labelled `PEER INPUT (mesh)`, stripped of control characters, and cannot forge its own delimiter. The label says the text is not from the user, gives no approval and is never a command; the skill repeats it ([collaboration rules](https://github.com/giocaizzi/harness/blob/main/plugins/dev-tools/skills/subagent-orchestration/references/collaboration.md)). This holds as far as the model follows it: an injected sentence can still persuade a model. The guard is the backstop for risky commands.
+- **pi and opencode inject into the prompt.** pi's `input` transform and opencode's `prompt` hook put mail in front of the user's text, so it is stored with the user's message and the model can read it as the user's. The mitigation is the same label and delimiters, a per-line sanitised sender description (names, repositories, branches and topics cannot hold a newline or a delimiter), and the entry schema rejecting names with whitespace; the other harnesses carry mail as separate context.
 - **Sender identity is not authenticated.** `from` is a file-name convention, and any process of the same user can write any file in the directory. Treat it as a hint about who wrote, not proof.
 - **Fail open.** A mesh that cannot start (unsafe directory, unreadable file, unparsable payload) does nothing: a hook exits 0 with no output and never blocks a turn. `HARNESS_MESH=off` disables every adapter.
 - **No secrets.** Messages are plaintext files in the user's state directory until read. Do not send credentials through them.
@@ -105,10 +106,11 @@ The mesh is a trust boundary between **processes of one user**, not between user
 - An idle session is not woken: its mail waits for the next prompt or tool call.
 - Single machine, single user. No remote peers, no cross-user mesh.
 - A crashed session lingers until the next reader's sweep; `mesh sweep` forces it.
+- Verification: a real CLI with a real model for Claude Code, OMP, Copilot CLI, opencode 2 and Antigravity; pi and Codex through the scripted model in `tests/e2e/run.mts` (the mesh scenario; Codex's account was out of quota). VS Code has no headless path and was not run.
 - Windows: no `ps`, so no start-time check (a recycled pid is trusted) and the parent process is taken as the harness. Ownership and mode checks do not apply. Not exercised on Windows in CI.
 - opencode: version 2 only (a default-exported plugin definition with `setup`); the plugin does not load on opencode 1. The `guard`, `sounds` and `hud` opencode plugins are still opencode 1 form and do not load on opencode 2: a separate change.
-- opencode mid-turn mail rides the `system` part of the next model request (checked: the hook fires and the text is in the event); a probe with a free model did not repeat it back, so its visibility to the model is not confirmed. Mail that is waiting when a prompt is sent goes in the prompt itself and was quoted back.
-- Antigravity: enrolled at its first tool call and removed only by the sweep; its mail delivery rides an `allow` reason and is unverified.
+- opencode mid-turn mail is appended to the next model request as a user message (a system part was tried first and a model did not read it).
+- Antigravity: enrolled at its first tool call and removed only by the sweep; its mail arrives only when a turn ends (a `Stop` `continue`), never mid-turn, (checked live once). If the guard's own `Stop` hook also answers `continue`, the two reasons are not merged by the mesh.
 
 ## Decision log
 

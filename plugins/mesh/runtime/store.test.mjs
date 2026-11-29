@@ -173,6 +173,7 @@ void test("sweep removes dead sessions with their inboxes, orphan inboxes and ol
     writeFileSync(stray, "x");
     const old = new Date(now - 120_000);
     utimesSync(stray, old, old);
+    utimesSync(join(store.inboxDir, "orphan-3"), old, old);
     now += 1000;
     assert.deepEqual(store.sweep((e) => e.id === "live-1"), ["dead-2"]);
     assert.deepEqual(readdirSync(store.sessionsDir), ["live-1.json"]);

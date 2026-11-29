@@ -11,13 +11,18 @@ export function sanitize(text) {
         .replaceAll(OPEN, "<<<peer-message-text")
         .replaceAll(CLOSE, "<<<end-peer-message-text>>>");
 }
+/** A value shown on one line (a name, a repository, a topic): every control character, newlines included, becomes a space. */
+export const oneLine = (text) => sanitize(text.replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ")).trim();
 const clock = (ms) => new Date(ms).toISOString().slice(11, 19) + "Z";
 /** How a message's sender is shown: the id first, then what it is. */
 export function describeSender(id, sender) {
+    const safeId = oneLine(id);
     if (sender === undefined)
-        return `${id} (gone)`;
-    const where = [sender.repo, sender.branch].filter((x) => x !== null);
-    return `${id} "${sender.name}" (${sender.harness}${where.length > 0 ? `, ${where.join(" @ ")}` : ""})`;
+        return `${safeId} (gone)`;
+    const where = [sender.repo, sender.branch]
+        .filter((x) => x !== null)
+        .map(oneLine);
+    return `${safeId} "${oneLine(sender.name)}" (${oneLine(sender.harness)}${where.length > 0 ? `, ${where.join(" @ ")}` : ""})`;
 }
 /** The context block that carries delivered messages into a session. */
 export function formatDelivery(messages, context) {
@@ -30,7 +35,7 @@ export function formatDelivery(messages, context) {
         "",
     ];
     messages.forEach((message, index) => {
-        const via = message.to === "*" ? `broadcast ${message.topic}` : "direct";
+        const via = message.to === "*" ? `broadcast ${oneLine(message.topic)}` : "direct";
         lines.push(`[${String(index + 1)}] from ${describeSender(message.from, context.sender(message.from))} at ${clock(message.sentAt)}, ${via}:`, OPEN, sanitize(textOf(message)), CLOSE);
     });
     if (context.remaining > 0) {
@@ -50,12 +55,13 @@ export function formatPeers(peers, selfId) {
         .map((peer) => {
         const where = [peer.repo ?? peer.cwd, peer.branch]
             .filter((x) => x !== null)
+            .map(oneLine)
             .join(" @ ");
         const flags = [
             peer.id === selfId ? "you" : null,
             peer.inbound === "accept" ? null : `inbound:${peer.inbound}`,
         ].filter((x) => x !== null);
-        return `${peer.id}  ${peer.name}  ${peer.harness}  ${where}${flags.length > 0 ? `  [${flags.join(", ")}]` : ""}`;
+        return `${peer.id}  ${peer.name}  ${oneLine(peer.harness)}  ${where}${flags.length > 0 ? `  [${flags.join(", ")}]` : ""}`;
     })
         .join("\n");
 }

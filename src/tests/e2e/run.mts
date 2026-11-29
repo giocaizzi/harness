@@ -594,6 +594,56 @@ const TRACEPARENT = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
 // What a harness's proofs want said beside its result: boundaries, not failures.
 const notes: string[] = [];
 
+// The mesh, on a real CLI against the scripted model: the model's one tool call runs mesh-drop.mjs (a peer session
+// that sends this session a message), and the model's next request must carry the labelled peer message, which the
+// harness's own hook delivered. The session's entry must be gone once the harness exits.
+async function meshScenario(
+  h: HarnessOps,
+  env: Record<string, string>,
+  cwd: string,
+  root: string,
+): Promise<string[]> {
+  const meshDir = join(root, "mesh");
+  mkdirSync(meshDir, { recursive: true, mode: 0o700 });
+  const drop = join(REPO, "tests", "e2e", "mesh-drop.mjs");
+  const m = await mock(
+    `${JSON.stringify(process.execPath)} ${JSON.stringify(drop)} PINEAPPLE-42`,
+    root,
+  );
+  const out = await h.run(
+    {
+      ...env,
+      HARNESS_MESH_DIR: meshDir,
+      GUARD_RULES: "-stop-check,-lifecycle",
+    },
+    cwd,
+    m.port,
+  );
+  m.stop();
+  const failures: string[] = [];
+  const carried = m
+    .entries()
+    .some(
+      (e) =>
+        e.prompt.includes("PEER INPUT (mesh)") &&
+        e.prompt.includes("PINEAPPLE-42"),
+    );
+  if (!carried) {
+    failures.push(
+      `mesh: the peer message never reached the model\n${out.stdout.slice(-600)}\n${out.stderr.slice(-600)}`,
+    );
+  }
+  const left = existsSync(join(meshDir, "sessions"))
+    ? readdirSync(join(meshDir, "sessions")).filter((f) => f.endsWith(".json"))
+    : [];
+  if (left.length > 0)
+    failures.push(
+      `mesh: entries left after the harness exited: ${left.join(", ")}`,
+    );
+  rmSync(join(root, "mock.jsonl"), { force: true });
+  return failures;
+}
+
 async function check(name: string): Promise<string[]> {
   const h = HARNESSES[name];
   const exp = EXPECT[name];
@@ -736,6 +786,8 @@ async function check(name: string): Promise<string[]> {
       failures.push(...native.failures);
       notes.push(...native.notes);
     }
+    if (name === "copilot" || name === "codex" || name === "pi")
+      failures.push(...(await meshScenario(h, env, cwd, root)));
     if (name === "opencode") {
       const configHome = env.XDG_CONFIG_HOME ?? "";
       const tui = JSON.parse(

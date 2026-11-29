@@ -25,7 +25,7 @@ void test("event names normalise across harnesses; unknown events are ignored", 
     assert.equal(eventOf("sessionStart"), "SessionStart");
     assert.equal(eventOf("userPromptSubmitted"), "UserPromptSubmit");
     assert.equal(eventOf("PostToolUse"), "PostToolUse");
-    assert.equal(eventOf("Stop"), null);
+    assert.equal(eventOf("Stop"), "Stop");
     assert.equal(eventOf(undefined), null);
     const r = rig();
     assert.equal(handleCommand(host(r), "claude", "Stop", payload()), "");
@@ -50,7 +50,7 @@ void test("UserPromptSubmit and PostToolUse hand mail over as Claude and Copilot
     const out = JSON.parse(handleCommand(h, "claude", "UserPromptSubmit", payload()));
     assert.equal(out.hookSpecificOutput.hookEventName, "UserPromptSubmit");
     assert.match(out.hookSpecificOutput.additionalContext, /PEER INPUT \(mesh\).*ping from omp/s);
-    assert.equal(out.additionalContext, out.hookSpecificOutput.additionalContext);
+    assert.equal("additionalContext" in out, false, "no top-level field: Codex rejects it");
     r.clock.now += 1;
     r.mesh.send("omp-b", id, "second");
     const tool = JSON.parse(handleCommand(h, "claude", "posttooluse", payload()));
@@ -78,20 +78,35 @@ void test("held mail shows a count on a prompt and nothing at a tool boundary", 
     assert.match(handleCommand(h, "claude", "UserPromptSubmit", payload()), /1 message is held/);
     r.cleanup();
 });
-void test("Antigravity enrols at its first tool call and answers with an allow decision carrying the mail", () => {
+void test("Antigravity: PreToolUse enrols and never answers (no allow that could pre-approve); Stop delivers mail as a continue", () => {
     const r = rig();
     const h = host(r);
     const first = { conversationId: "conv-9", cwd: "/work/app" };
-    assert.deepEqual(JSON.parse(handleCommand(h, "antigravity", "PreToolUse", first)), { decision: "allow" });
+    assert.equal(handleCommand(h, "antigravity", "PreToolUse", first), "");
     const id = deriveSessionId("antigravity", "conv-9");
+    assert.equal(r.mesh.hasSession(id), true);
+    assert.equal(handleCommand(h, "antigravity", "Stop", first), "");
     enroll(r, { id: "omp-b" });
     r.mesh.send("omp-b", id, "hello agy");
-    const second = JSON.parse(handleCommand(h, "antigravity", undefined, first));
-    assert.equal(second.decision, "allow");
-    assert.match(second.reason, /hello agy/);
+    assert.equal(handleCommand(h, "antigravity", "PreToolUse", first), "");
+    const stop = JSON.parse(handleCommand(h, "antigravity", "Stop", first));
+    assert.equal(stop.decision, "continue");
+    assert.match(stop.reason, /hello agy/);
     r.cleanup();
 });
 void test("the Antigravity hook group names the installed script", () => {
     const hooks = antigravityHooks("/p/mesh");
     assert.equal(hooks.PreToolUse[0]?.hooks[0]?.command, 'node "/p/mesh/hooks/mesh.mjs" PreToolUse --harness=antigravity');
+    assert.equal(hooks.Stop[0]?.command, 'node "/p/mesh/hooks/mesh.mjs" Stop --harness=antigravity');
+});
+void test("Copilot CLI reads the top-level additionalContext", () => {
+    const r = rig();
+    const h = host(r);
+    const first = { session_id: "cp-1", cwd: "/work/app" };
+    handleCommand(h, "copilot", "SessionStart", first);
+    enroll(r, { id: "omp-b" });
+    r.mesh.send("omp-b", deriveSessionId("copilot", "cp-1"), "hi copilot");
+    const out = JSON.parse(handleCommand(h, "copilot", "UserPromptSubmit", first));
+    assert.deepEqual(Object.keys(out), ["additionalContext"]);
+    r.cleanup();
 });

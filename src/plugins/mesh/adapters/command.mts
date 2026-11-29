@@ -24,6 +24,7 @@ export type Event =
   | "UserPromptSubmit"
   | "PostToolUse"
   | "PreToolUse"
+  | "Stop"
   | "SessionEnd";
 
 const EVENTS: Record<string, Event> = {
@@ -32,6 +33,7 @@ const EVENTS: Record<string, Event> = {
   userpromptsubmitted: "UserPromptSubmit",
   posttooluse: "PostToolUse",
   pretooluse: "PreToolUse",
+  stop: "Stop",
   sessionend: "SessionEnd",
 };
 
@@ -42,28 +44,41 @@ const text = (value: unknown): string | undefined =>
 export const eventOf = (name: string | undefined): Event | null =>
   name === undefined ? null : (EVENTS[name.toLowerCase()] ?? null);
 
-/** Claude and VS Code read `hookSpecificOutput`; Copilot CLI reads the top level. */
-const contextAnswer = (event: Event, context: string): string =>
-  JSON.stringify({
-    hookSpecificOutput: { hookEventName: event, additionalContext: context },
-    additionalContext: context,
-  });
+/**
+ * Claude Code, VS Code and Codex read `hookSpecificOutput` (Codex fails the hook on a field it does not know, so it
+ * gets nothing else); Copilot CLI reads the top level.
+ */
+const contextAnswer = (
+  harness: string,
+  event: Event,
+  context: string,
+): string =>
+  JSON.stringify(
+    harness === "copilot"
+      ? { additionalContext: context }
+      : {
+          hookSpecificOutput: {
+            hookEventName: event,
+            additionalContext: context,
+          },
+        },
+  );
 
 /**
- * Antigravity answers a PreToolUse with a decision; the mail rides in `reason` of an `allow`, the only free text
- * its hook protocol has. It always answers.
+ * Antigravity's hook protocol answers a PreToolUse with a decision, and an `allow` would pre-approve a tool call the
+ * guard asks about, so the mesh never answers one: its PreToolUse hook only enrols the session and stays silent.
+ * Mail is delivered where a decision carries no approval: the `Stop` hook answers `continue` with the mail as the
+ * reason, so a turn that is about to end with mail waiting takes one more turn to read it.
  */
-const antigravityAnswer = (context: string): string =>
-  JSON.stringify(
-    context === ""
-      ? { decision: "allow" }
-      : { decision: "allow", reason: context },
-  );
+const antigravityAnswer = (event: Event, context: string): string =>
+  event === "Stop" && context !== ""
+    ? JSON.stringify({ decision: "continue", reason: context })
+    : "";
 
 /** The stdout text for `mail` ("" for nothing to say). */
 function render(harness: string, event: Event, mail: string): string {
-  if (harness === "antigravity") return antigravityAnswer(mail);
-  return mail === "" ? "" : contextAnswer(event, mail);
+  if (harness === "antigravity") return antigravityAnswer(event, mail);
+  return mail === "" ? "" : contextAnswer(harness, event, mail);
 }
 
 /**
@@ -94,9 +109,15 @@ function route(
     case "SessionStart":
       enrol();
       return "";
+    case "PreToolUse":
+      // Enrol (Antigravity has no start event), and for it say nothing: see `antigravityAnswer`.
+      if (!host.mesh.hasSession(id)) enrol();
+      return harness === "antigravity"
+        ? ""
+        : host.mesh.receive(id, "tool").text;
     case "UserPromptSubmit":
     case "PostToolUse":
-    case "PreToolUse":
+    case "Stop":
       if (!host.mesh.hasSession(id)) enrol();
       return host.mesh.receive(
         id,
@@ -116,10 +137,9 @@ export function handleCommand(
   raw: unknown,
 ): string {
   const payload = isRecord(raw) ? raw : {};
-  const event =
-    harness === "antigravity"
-      ? "PreToolUse"
-      : eventOf(eventName ?? text(payload.hook_event_name));
-  if (event === null) return "";
+  const event = eventOf(eventName ?? text(payload.hook_event_name));
+  // Only Antigravity delivers on a Stop: elsewhere a Stop hook cannot add context without blocking the end of a turn.
+  if (event === null || (event === "Stop" && harness !== "antigravity"))
+    return "";
   return render(harness, event, route(host, harness, event, payload));
 }

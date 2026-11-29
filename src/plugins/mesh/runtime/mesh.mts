@@ -7,7 +7,7 @@ import { formatDelivery, formatHeld, type Sender } from "../core/format.mjs";
 import { defaultName } from "../core/ids.mjs";
 import { isLive } from "../core/liveness.mjs";
 import { resolveTarget } from "../core/resolve.mjs";
-import { isSafeId } from "../core/schema.mjs";
+import { isSafeId, isValidName } from "../core/schema.mjs";
 import {
   matchesTopic,
   topicFilter,
@@ -88,8 +88,6 @@ export interface BroadcastOutcome {
 
 /** How a drain was triggered: a new prompt, a tool boundary, or the agent asking (`mesh read`). */
 export type DrainTrigger = "prompt" | "tool" | "read";
-
-const NAME = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 
 export class Mesh {
   private readonly store: MeshStore;
@@ -188,7 +186,7 @@ export class Mesh {
     const entry = this.store.readEntry(id);
     if (entry === null)
       return { ok: false, reason: "this session is not registered" };
-    if (!NAME.test(name)) {
+    if (!isValidName(name)) {
       return {
         ok: false,
         reason:

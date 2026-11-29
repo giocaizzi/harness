@@ -222,10 +222,13 @@ void test("opencode: registers at load; mail goes ahead of the prompt and into t
   assert.match(prompt.prompt.text, /^PEER INPUT.*oc mail.*\n\nhello$/s);
   r.clock.now += 1;
   r.mesh.send("omp-b", self, "later");
-  const context: ContextEvent = { system: [] };
+  const context: ContextEvent = { messages: [] };
   onContext(context);
-  assert.equal(context.system.length, 1);
-  assert.match(context.system[0]?.text ?? "", /PEER INPUT.*later/s);
+  assert.equal(context.messages.length, 1);
+  assert.match(
+    context.messages[0]?.content[0]?.text ?? "",
+    /PEER INPUT.*later/s,
+  );
   d.exits[0]?.();
   assert.equal(r.mesh.hasSession(self), false);
   r.cleanup();

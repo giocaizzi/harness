@@ -83,7 +83,8 @@ export class MeshStore {
     readEntry(id) {
         return this.readJson(this.entryFile(id), (raw) => {
             const parsed = parseEntry(raw);
-            return parsed.ok ? parsed.value : null;
+            // An entry belongs to the file that holds it: another id inside is a forgery or a copy, never a session.
+            return parsed.ok && parsed.value.id === id ? parsed.value : null;
         });
     }
     /** Every readable entry; a malformed file is skipped (a sweep removes it once it is old). */
@@ -126,8 +127,18 @@ export class MeshStore {
                 rmSync(file, { force: true });
         }
         for (const name of this.list(this.inboxDir)) {
-            if (!kept.has(name))
-                rmSync(join(this.inboxDir, name), { recursive: true, force: true });
+            const dir = this.inboxOf(name);
+            if (kept.has(name)) {
+                for (const file of this.list(dir)) {
+                    if (file.startsWith(".tmp-") &&
+                        this.olderThan(join(dir, file), STRAY_TEMP_MS))
+                        rmSync(join(dir, file), { force: true });
+                }
+                // A session that registered after this sweep listed the entries has a fresh inbox: leave it a grace period.
+            }
+            else if (this.olderThan(dir, STRAY_TEMP_MS)) {
+                rmSync(dir, { recursive: true, force: true });
+            }
         }
         return removed;
     }

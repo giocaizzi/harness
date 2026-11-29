@@ -32,12 +32,29 @@ const FAILURES = {
 };
 const NOT_IN_SESSION = "this process is not inside a registered session (is the mesh hook installed and the session started after it?); pass --as <id> to act as one";
 const VALUE_FLAGS = new Set(["--as", "--topic"]);
+/** Positional words before a command's body: `send` has its target, `broadcast` none. */
+const BEFORE_BODY = { send: 1, broadcast: 0 };
+/**
+ * Flags come before the body; the body (a message's text) starts at its first word that is not a flag and is kept
+ * verbatim, words that look like flags included. `--` ends the flags.
+ */
 function parse(args) {
     const words = [];
     const flags = new Map();
     for (let i = 0; i < args.length; i++) {
         const arg = args[i] ?? "";
-        if (!arg.startsWith("--") || arg.length <= 2) {
+        const before = BEFORE_BODY[words[0] ?? ""];
+        const inBody = before !== undefined && words.length > before;
+        if (before !== undefined && arg === "--" && words.length >= 1) {
+            words.push(...args.slice(i + 1));
+            break;
+        }
+        const isFlag = arg.startsWith("--") && arg.length > 2;
+        if (inBody && !isFlag) {
+            words.push(...args.slice(i));
+            break;
+        }
+        if (!isFlag) {
             words.push(arg);
         }
         else if (VALUE_FLAGS.has(arg)) {

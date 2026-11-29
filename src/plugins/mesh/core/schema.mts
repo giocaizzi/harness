@@ -30,15 +30,17 @@ const fail = <T,>(error: string): Parsed<T> => ({ ok: false, error });
 const nullableString = (value: unknown): string | null | undefined =>
   value === null || typeof value === "string" ? value : undefined;
 
+/** A display name: lower case, digits, dot, dash, underscore; 1-48 characters. No whitespace, so it is safe to print. */
+export const isValidName = (value: unknown): value is string =>
+  typeof value === "string" && /^[a-z0-9][a-z0-9._-]{0,47}$/.test(value);
+
 /** Parse `JSON.parse` output into a registry entry. */
 export function parseEntry(raw: unknown): Parsed<SessionEntry> {
   if (!isRecord(raw)) return fail("entry is not an object");
   if (raw.version !== SCHEMA_VERSION) return fail("unsupported entry version");
   const { id, name, harness, cwd, description } = raw;
   if (!isSafeId(id)) return fail("entry id is not a safe id");
-  if (typeof name !== "string" || name.length === 0) {
-    return fail("entry name is missing");
-  }
+  if (!isValidName(name)) return fail("entry name is not a valid name");
   if (typeof harness !== "string") return fail("entry harness is missing");
   if (typeof cwd !== "string") return fail("entry cwd is missing");
   if (!isFiniteNumber(raw.pid) || !Number.isInteger(raw.pid) || raw.pid < 1) {

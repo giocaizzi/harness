@@ -5,10 +5,9 @@ import { formatDelivery, formatHeld } from "../core/format.mjs";
 import { defaultName } from "../core/ids.mjs";
 import { isLive } from "../core/liveness.mjs";
 import { resolveTarget } from "../core/resolve.mjs";
-import { isSafeId } from "../core/schema.mjs";
+import { isSafeId, isValidName } from "../core/schema.mjs";
 import { matchesTopic, topicFilter, } from "../core/topic.mjs";
 import { SCHEMA_VERSION, } from "../core/types.mjs";
-const NAME = /^[a-z0-9][a-z0-9._-]{0,47}$/;
 export class Mesh {
     store;
     probe;
@@ -87,7 +86,7 @@ export class Mesh {
         const entry = this.store.readEntry(id);
         if (entry === null)
             return { ok: false, reason: "this session is not registered" };
-        if (!NAME.test(name)) {
+        if (!isValidName(name)) {
             return {
                 ok: false,
                 reason: "a name is 1-48 characters of a-z, 0-9, dot, dash and underscore",

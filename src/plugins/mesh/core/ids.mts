@@ -38,7 +38,7 @@ export function defaultName(
 ): string {
   const base = (repo ?? cwd).split(/[\\/]/).filter(Boolean).pop() ?? "";
   const clean = base.toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
-  return clean.length > 0 ? `${harness}-${clean}` : harness;
+  return (clean.length > 0 ? `${harness}-${clean}` : harness).slice(0, 48);
 }
 
 /** The sender and send time a message file's name carries, so a rate check reads no file; null for a stray name. */
