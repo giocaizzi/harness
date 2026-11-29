@@ -84,9 +84,9 @@ void test(
   },
   () => {
     const r = rig("mesh");
-    enroll(r, { id: "claude-a", pid: 100 });
+    const victim = enroll(r, { id: "claude-a", pid: 100 });
     const forged: SessionEntry = {
-      ...r.store.readEntry("claude-a")!,
+      ...victim,
       pid: 4242, // not alive in the fake probe
     };
     writeFileSync(

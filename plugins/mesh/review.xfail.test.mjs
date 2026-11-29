@@ -54,9 +54,9 @@ void test("an entry file whose id differs from its file name cannot get another 
     todo: "xfail: entries() trusts the id inside the file, so a dead forged entry removes a live session",
 }, () => {
     const r = rig("mesh");
-    enroll(r, { id: "claude-a", pid: 100 });
+    const victim = enroll(r, { id: "claude-a", pid: 100 });
     const forged = {
-        ...r.store.readEntry("claude-a"),
+        ...victim,
         pid: 4242, // not alive in the fake probe
     };
     writeFileSync(join(r.store.sessionsDir, "evil.json"), JSON.stringify(forged));
