@@ -1,6 +1,6 @@
 # `hud` plugin
 
-Heads-up display for Claude Code (a mod), a status line for Claude Code, a footer and reply rewrites for pi (`hooks/pi.mjs`, loaded through `hooks/pi-entry.mjs`), and running subagents in opencode's TUI (`hooks/opencode-tui.mjs`). No skills or agents. Architecture and the install/verify runbook: [docs/hud.md](../../docs/hud.md).
+Heads-up display for Claude Code (a mod), a status line for Claude Code, a footer and reply rewrites for pi (`adapters/pi.mjs`, loaded through `hooks/pi-entry.mjs`), and running subagents in opencode's TUI (`hooks/opencode-tui.mjs`). No skills or agents. Architecture and the install/verify runbook: [docs/hud.md](../../docs/hud.md).
 
 ## Parts
 
@@ -17,7 +17,7 @@ Heads-up display for Claude Code (a mod), a status line for Claude Code, a foote
 | `/ctx` pane | mod `Pane` | Claude | The context breakdown as a coloured grid with one row per category. |
 | Reply rewrites | mod `AssistantMessage`; pi `message_end` | Claude, pi | Each a setting, with its glyph and colour (no colour on pi): `#123` / `!45` / `owner/repo#12` / `AB#77` as links with their open, merged, closed or draft state; absolute paths as `<repo> › path` and `file:line` opening the editor (`editor`: vscode, cursor, zed, idea, sublime, file, custom); commit SHAs as links; long URLs as `owner/repo#12`; ISO times as `13 Oct 20:56 (5h ago)`; ✓ ✗ ⊘ statuses with counts; tokens and keys masked to their prefix. Settings and defaults: [docs/hud.md](../../docs/hud.md#reply-rewrites). |
 | `/refresh-refs` | mod `command.run`; pi command | Claude, pi | Forgets the looked-up states, files and commits so replies ask again (states also refresh by themselves after 5 minutes). |
-| pi footer | pi extension (`hooks/pi.mjs`) | pi | Context weather, model, PR with checks, unpushed and uncommitted work, after each run; each running `subagent` call with its model and reported thinking level: `[ scout · <model> · <thinking>]`. |
+| pi footer | pi extension (`adapters/pi.mjs`) | pi | Context weather, model, PR with checks, unpushed and uncommitted work, after each run; each running `subagent` call with its model and reported thinking level: `[ scout · <model> · <thinking>]`. |
 | Status line | `statusLine.command` | Claude | `┌[ session] [ model · effort] [ 55%] [ 5h 62% 2h15m] [ 7d 5% 3d4h] [ 1.84]` and `└[ path] [ branch *]`. |
 | opencode subagents | TUI plugin (`hooks/opencode-tui.mjs`, slot `session_prompt_right`) | opencode | Each running subagent beside the prompt: `[ scout · <model> · <variant>]`. |
 | Agent-panel rows | `subagentStatusLine.command` | Claude | The default subagent row with the subagent's model and effort before the time: `ticket-103  Ticket-run #103  Sonnet 5.5 · high · 3m 49s · ↓ 286.1k tokens`. |
