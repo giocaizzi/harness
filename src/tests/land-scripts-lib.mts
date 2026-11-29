@@ -38,7 +38,8 @@ export const CONCURRENCY = 4;
 // 'enqueued' (which counts as an enqueue), 'merged', 'failed' or 'failed-in-progress' (a failure naming a required
 // check still in progress). stack: { <n>: { number, position, size } } puts those PRs in a native stack: their REST
 // object (GET pulls/<n>) and the open-PR list carry it, the others have a null stack. mergeQueue: false drops the
-// default branch's merge queue rule. Calls go to <scenario>.log.
+// default branch's merge queue rule. protection: 'free-plan' | 'error' makes both branch-protection endpoints fail with
+// the Free-plan 403 or a server error. Calls go to <scenario>.log.
 const shim = `
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
@@ -77,6 +78,10 @@ if (argv[0] === 'pr' && argv[1] === 'merge') {
   if (sc.noAutoMerge && argv.includes('--auto')) { process.stderr.write('GraphQL: Auto merge is not allowed for this repository (enablePullRequestAutoMerge)\\n'); process.exit(1) }
   if (refuse(argv[2])) process.exit(1)
   log('merge ' + argv.slice(2).join(' ')); process.exit(0)
+}
+if (sc.protection && argv[0] === 'api' && (argv[1] === 'repos/acme/app/branches/main' || argv[1] === 'repos/acme/app/rules/branches/main')) {
+  process.stderr.write(sc.protection === 'free-plan' ? 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\\n' : 'gh: Server Error (HTTP 500)\\n')
+  process.exit(1)
 }
 if (argv[0] === 'api' && argv[1] === 'repos/acme/app/branches/main') out({ name: 'main', protection: { required_status_checks: { contexts: sc.classic ?? [] } } })
 if (argv[0] === 'api' && argv[1].startsWith('repos/acme/app/rules/branches/')) {
@@ -220,6 +225,7 @@ export interface Scenario {
   classic?: string[];
   prs?: Record<string, (ScenarioStep | "error")[]>;
   noAutoMerge?: boolean;
+  protection?: "free-plan" | "error";
   expected?: Record<string, number>;
   stacked?: number[];
   async?: Record<string, string[]>;
@@ -400,6 +406,49 @@ export function landManyTests(kind: string): void {
       r.log.filter((l) => l.startsWith("merge")),
       ["merge 11 --squash --match-head-commit head11"],
     );
+  });
+
+  void test(`${kind} land-many: the Free-plan 403 on branch protection means no required checks, so it merges directly once every check passed`, async () => {
+    const r = await landMany(kind, {
+      noAutoMerge: true,
+      protection: "free-plan",
+      prs: {
+        11: [
+          { checks: { check: "pass", e2e: "pending" }, queue: false },
+          { checks: { check: "pass", e2e: "pass" }, queue: false },
+          merged,
+        ],
+      },
+    });
+    assert.equal(r.code, 0, r.err);
+    assert.deepEqual(
+      r.log.filter((l) => l.startsWith("merge")),
+      ["merge 11 --squash --match-head-commit head11"],
+    );
+    assert.doesNotMatch(r.out, /ERROR/);
+  });
+
+  void test(`${kind} land-many: the Free-plan 403 still lets a failing check block the PR`, async () => {
+    const r = await landMany(kind, {
+      noAutoMerge: true,
+      protection: "free-plan",
+      prs: { 11: [{ checks: { check: "pass", e2e: "fail" }, queue: false }] },
+    });
+    assert.equal(r.code, 1);
+    assert.match(r.out, /PR 11: FAILED check e2e /);
+    assert.deepEqual(
+      r.log.filter((l) => l.startsWith("merge")),
+      [],
+    );
+  });
+
+  void test(`${kind} land-many: any other branch-protection API error is still a gh failure`, async () => {
+    const r = await landMany(kind, {
+      protection: "error",
+      prs: { 11: [{ checks: { check: "pass" }, queue: false }] },
+    });
+    assert.equal(r.code, 1);
+    assert.match(r.out, /PR 11: ERROR gh: Server Error \(HTTP 500\)/);
   });
 
   void test(`${kind} land-many: a workflow run still running on the head holds the enqueue, even with the required checks green`, async () => {

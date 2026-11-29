@@ -5,7 +5,8 @@
 # passed on its current head, with no check failing and no GitHub Actions run on that head still running (WAITING
 # counts; app check suites without a workflow run do not), is enqueued with the enqueuePullRequest mutation when its
 # base has a merge queue, or gets `gh pr merge --auto --squash` once when it has none; where auto-merge is not
-# allowed, it is merged directly once every check passed. A PR that falls out of the queue is enqueued again, up to
+# allowed, it is merged directly once every check passed. A repo whose plan has no rulesets or branch protection (HTTP 403
+# `Upgrade to GitHub Pro`) has no required checks: the PR then waits on every check passing. A PR that falls out of the queue is enqueued again, up to
 # LAND_MANY_REQUEUES (2) times. gh refusing with `Required status check ... is expected` is waited on like a pending
 # check, never counted as a gh failure. A PR in a stack, which gh refuses with `part of a stack`, goes through the
 # asynchronous merge REST API instead (PUT pulls/<n>/merge-async with the head sha: merge_queue with a queue, else
@@ -75,16 +76,23 @@ $query = 'query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,na
 $apiVersion = '2026-03-10' # the REST version whose docs define merge-async
 $mutation = 'mutation($id:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}){mergeQueueEntry{position}}}'
 $requiredByBase = @{}
-# The required check names on a branch, from its rulesets and classic protection; $null when gh failed.
+# The required check names on a branch, from its rulesets and classic protection; $null when gh failed. A 403
+# "Upgrade to GitHub Pro" (a private repo on a plan without rulesets or branch protection) means none are configured.
+function Test-NoProtectionPlan { [bool](Select-String -Quiet -SimpleMatch 'Upgrade to GitHub Pro' -Path $errFile) }
 function Get-Required([string]$Base) {
     if (-not $requiredByBase.ContainsKey($Base)) {
         $r = Invoke-Gh @('api', "repos/$repo/rules/branches/$Base")
-        if ($null -eq $r) { return $null }
+        if ($null -eq $r -and -not (Test-NoProtectionPlan)) { return $null }
         $b = Invoke-Gh @('api', "repos/$repo/branches/$Base")
-        if ($null -eq $b) { return $null }
-        $names = @(ConvertFrom-Json -InputObject $r | Where-Object { $_.type -eq 'required_status_checks' } |
-            ForEach-Object { $_.parameters.required_status_checks } | ForEach-Object { $_.context })
-        $names += @((ConvertFrom-Json -InputObject $b).protection.required_status_checks.contexts | Where-Object { $_ })
+        if ($null -eq $b -and -not (Test-NoProtectionPlan)) { return $null }
+        $names = @()
+        if ($null -ne $r) {
+            $names += @(ConvertFrom-Json -InputObject $r | Where-Object { $_.type -eq 'required_status_checks' } |
+                ForEach-Object { $_.parameters.required_status_checks } | ForEach-Object { $_.context })
+        }
+        if ($null -ne $b) {
+            $names += @((ConvertFrom-Json -InputObject $b).protection.required_status_checks.contexts | Where-Object { $_ })
+        }
         $requiredByBase[$Base] = @($names | Sort-Object -Unique -CaseSensitive)
     }
     , $requiredByBase[$Base]
