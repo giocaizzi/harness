@@ -70,6 +70,11 @@ else
 	@if command -v pwsh >/dev/null; then pwsh -NoProfile -File tests/host-hygiene.test.ps1; else echo "pwsh not found, host-hygiene .ps1 tests skipped"; fi
 endif
 
+e2e: export GUARD_OTEL := off
+e2e: export GUARD_LIFECYCLE := off
+e2e: export GUARD_PUSH_SCAN := off
+e2e: export GUARD_STOP_CHECK := off
+e2e: export AGENT_RUN_EVENTS_FILE :=
 e2e: ## Drive installed harness CLIs (Copilot CLI, Codex, opencode, pi, OMP) against a scripted model; E2E_HARNESSES filters names.
 	@node tests/e2e/run.mjs $(E2E_HARNESSES)
 
