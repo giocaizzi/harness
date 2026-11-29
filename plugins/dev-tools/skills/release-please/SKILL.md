@@ -25,6 +25,7 @@ To force a specific version (a prerelease such as `1.0.0-rc.1`, or skipping ahea
 - A squash-merged PR that batches several changes gives one changelog entry, typed by its title: put every change, one Conventional Commit header each, between `BEGIN_COMMIT_OVERRIDE` and `END_COMMIT_OVERRIDE` lines in the PR body (editable after the merge, before the Release PR is merged).
 - Cross-cutting `chore` commits touch no package and produce no bump in monorepos.
 - **`uv.lock` goes stale after every release** in a uv project unless listed in `extra-files`: it records the project's own version. Add one `toml` entry per `[[package]]` that carries a version you bump, filtering on `@.name.value` (the TOML parser wraps strings, so `@.name=='x'` matches nothing). Recipe in `references/config-recipes.md`.
+- Under GitHub immutable releases, a workflow that runs `gh release upload` after release-please publishes fails: set `"draft": true` with `"force-tag-creation": true` (GitHub otherwise creates a draft's tag only on publish, and release-please then cannot find the previous release), upload, then publish (`gh release edit <tag> --draft=false`). A release with no assets needs neither.
 - Hidden types (`docs`, `chore`, ...) trigger no release and no changelog entry by default; surface one via `changelog-sections` with `"hidden": false`.
 
 Config snippets (extra-files types, monorepo layout, changelog sections) are in [references/config-recipes.md](references/config-recipes.md); read when editing `release-please-config.json`.

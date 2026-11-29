@@ -36,6 +36,7 @@ description: "Use when setting up or auditing a repo (CI with one aggregate chec
   - The repo's own convention wins (e.g. an org that keeps MCP config out of the repo).
 - **`README.md` for humans**: name, tagline, badges, short description, quickstart, link to `docs/`, license; it never duplicates `docs/`. Badges grow with maturity: every repo gets CI and license; public adds language/tooling (e.g. Ruff); released adds the release badge (PyPI version and Python versions for packages); a live docs site or coverage adds Docs and Coverage badges.
 - **Squash-only merge**, commit built from the PR title and body; **delete the branch on merge**.
+- **Immutable releases** on a repo that publishes releases (GitHub: repo Settings, "Releases" section, Enable release immutability, or `gh api -X PUT repos/<owner>/<repo>/immutable-releases`; read it with `gh api repos/<owner>/<repo>/immutable-releases`): enable it only once every asset is uploaded before publishing (`releases`, Gotchas), since a published release can no longer change, and it applies to future releases only. Elsewhere, protect the release tags (GitLab protected tags).
 - **Protected default branch**: changes only via PR, requires `check` + the title check, no bypass for anyone. These are a minimum: a repo may require more (e.g. a leak check), and an audit or re-apply must keep them, not flag or overwrite them.
 - **`SECURITY.md`**, issue templates, and a `LICENSE` on public repos.
 - **Dev mode:** a component with a dev mode follows `references/dev-mode.md`.

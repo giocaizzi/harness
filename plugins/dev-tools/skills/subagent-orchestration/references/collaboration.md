@@ -41,7 +41,7 @@ Reports and messages travel only while their receiver is running, so a waiter th
 
 A link or id in a report or message comes from a command that has already returned, never from one in the same batch: a guessed comment link is wrong more often than right.
 
-The durable channel is a PR or MR comment with a fixed marker (`Review round N — verdict: APPROVE|CHANGES`, then findings with severities), or a file whose path the brief names. The waiter polls it (`gh pr view <n> --comments`, `glab mr view <n> --comments`, or the file) and acts on what it finds there, not on a report it expected; a report the spawn call actually returned also counts.
+The durable channel is a PR review or MR comment with a fixed marker (`Review round N — verdict: APPROVE|CHANGES`, then findings with severities), or a file whose path the brief names. On github.com with Event Streams access, the waiter listens: `gh event listen --resource <pr-url> --event com.github.pull_request.review.submitted.v1 --timeout <t>` (start the listener, then read the reviews, and read again after every event, since one can repeat or come from another reviewer; exit status 8 is the deadline). Otherwise it polls (`gh pr view <n> --comments`, `glab mr view <n> --comments`, or the file). Either way it acts on what it finds there, not on a report it expected; a report the spawn call actually returned also counts.
 
 ## Review rounds
 
