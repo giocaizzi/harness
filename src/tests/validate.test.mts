@@ -7,6 +7,7 @@ import {
   evalCaseErrors,
   ompPackageErrors,
   skillDescriptionError,
+  skillLicenseError,
 } from "../scripts/validate.mjs";
 
 const writeCase = (
@@ -63,6 +64,15 @@ void test("skillDescriptionError: missing frontmatter, no description or invalid
   assert.equal(skillDescriptionError("x", undefined), null);
   assert.equal(skillDescriptionError("x", "name: x\n"), null);
   assert.equal(skillDescriptionError("x", "description: [unclosed\n"), null);
+});
+
+void test("skillLicenseError: a license line passes, its absence names the skill", () => {
+  assert.equal(skillLicenseError("x", "name: x\nlicense: MIT\n"), null);
+  assert.equal(skillLicenseError("x", undefined), null);
+  assert.match(
+    skillLicenseError("x", "name: x\ndescription: d\n") ?? "",
+    /^skills\/x: frontmatter needs a license field/,
+  );
 });
 
 const writeOmp = (

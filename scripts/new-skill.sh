@@ -31,6 +31,7 @@ cat > "$skill_dir/SKILL.md" <<EOF
 ---
 name: $name
 description: TODO. Use when ...
+license: MIT
 ---
 
 Skill content here.

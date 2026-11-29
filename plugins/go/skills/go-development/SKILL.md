@@ -1,6 +1,7 @@
 ---
 name: go-development
 description: "Use when you write or change Go (.go), go.mod, .golangci.yml or .goreleaser.yaml: a feature, fix, refactor or review, even a small one and even when conventions are not mentioned. House rules: errors, context, slog, os/exec, process groups."
+license: MIT
 ---
 
 # Go Development (1.26+)

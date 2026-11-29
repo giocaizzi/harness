@@ -1,6 +1,7 @@
 ---
 name: architecture-fitness
 description: "Use when a layering or import rule keeps being broken, two implementations of a port must behave the same, or lint warnings or coverage must stop getting worse. Checks that fail in make check instead of documents."
+license: MIT
 ---
 
 # Architecture Fitness

@@ -1,6 +1,7 @@
 ---
 name: standup
 description: "Use when the user asks for a recap, status, summary, progress, where things stand, what is left, what they need to decide or approve, or asks for something from the current work in simpler words, or types /standup (detail, explain). A plain-language status: a three-line story (goal, progress as a count, next step), a numbered list of decisions to approve, then done, in flight and leftovers."
+license: MIT
 ---
 
 # Standup

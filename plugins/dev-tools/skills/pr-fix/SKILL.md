@@ -1,6 +1,7 @@
 ---
 name: pr-fix
 description: "Use when a PR has unresolved review comments or requested changes to address, or a red or failing check (lint, tests, build) to fix; /pr-fix [PR]. Fixes, commits and pushes."
+license: MIT
 ---
 
 # PR fix

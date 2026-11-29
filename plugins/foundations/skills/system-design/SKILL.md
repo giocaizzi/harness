@@ -1,6 +1,7 @@
 ---
 name: system-design
 description: "Use when designing a feature that crosses a process or service boundary or calls a slow dependency, adding a queue, event, cache or datastore, sending something when an event happens, changing a schema that has production data, deciding between options, or writing or reviewing a design or ADR. Trade-offs, consistency, timeouts and retries, the outbox, expand/contract migrations."
+license: MIT
 ---
 
 # System design

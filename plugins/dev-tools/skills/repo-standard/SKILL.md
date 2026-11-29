@@ -1,6 +1,7 @@
 ---
 name: repo-standard
 description: "Use when setting up or auditing a repo (CI with one aggregate check, task runner, secret scan, PR title check, update bot, branch protection) or opening or merging a PR/MR on GitHub, GitLab or Azure DevOps."
+license: MIT
 ---
 
 # Repo standard

@@ -1,6 +1,7 @@
 ---
 name: github-pull-requests
 description: "Use when pushing a branch, opening, splitting, stacking or merging PRs, setting up branch protection, a ruleset or a merge queue, or removing merged branches and worktrees. Branch lifecycle, gh stack, auto-merge."
+license: MIT
 ---
 
 ## Principle
