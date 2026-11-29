@@ -821,7 +821,7 @@ function checkParity(r) {
 }
 function checkTypescriptSync(r) {
     r.section("TypeScript sources <-> emitted runtime files");
-    const compiler = join(REPO_ROOT, "node_modules", "typescript", "bin", "tsc");
+    const compiler = join(REPO_ROOT, "node_modules", "@typescript", "native", "bin", "tsc");
     if (!existsSync(compiler) || !statSync(compiler).isFile()) {
         r.fail("TypeScript compiler or Node.js missing - run `npm ci` before validation");
         return;
