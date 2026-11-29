@@ -82,7 +82,7 @@
       "name": "dev-tools",
       "source": "./plugins/dev-tools",
       "description": "General development tooling \u2014 git, GitHub, conventional commits, semantic versioning",
-      "version": "2.7.1",
+      "version": "2.8.0",
       "keywords": [
         "git",
         "github",
