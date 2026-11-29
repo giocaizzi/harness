@@ -6,7 +6,8 @@
 # passed on its current head, with no check failing and no GitHub Actions run on that head still running (WAITING
 # counts; app check suites without a workflow run do not), is enqueued with the enqueuePullRequest mutation when its
 # base has a merge queue, or gets `gh pr merge --auto --squash` once when it has none; where auto-merge is not
-# allowed, it is merged directly once every check passed. A PR that falls out of the queue is enqueued again, up to
+# allowed, it is merged directly once every check passed. A repo whose plan has no rulesets or branch protection (HTTP 403
+# `Upgrade to GitHub Pro`) has no required checks: the PR then waits on every check passing. A PR that falls out of the queue is enqueued again, up to
 # LAND_MANY_REQUEUES (2) times. gh refusing with `Required status check ... is expected` is waited on like a pending
 # check, never counted as a gh failure. A PR in a stack, which gh refuses with `part of a stack`, goes through the
 # asynchronous merge REST API instead (PUT pulls/<n>/merge-async with the head sha: merge_queue with a queue, else
@@ -80,12 +81,17 @@ flat='def w: [(.checkSuite.workflowRun.workflow.name // ""), (.checkSuite.workfl
     else [.context, (if .state == "SUCCESS" then "pass" elif (.state | IN("PENDING", "EXPECTED")) then "pending" else "fail" end), (.targetUrl // "")] end
     | join("\u001f")] | join("\u001e"))] | @tsv'
 # required <base>: the required check names on that branch (rulesets and classic protection), one per line, cached.
+# A 403 "Upgrade to GitHub Pro" (a private repo on a plan without rulesets or branch protection) means none are
+# configured: an empty list. Any other gh error fails.
 required() {
   local f; f="$tmp/req-$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' _)"
   if [ ! -f "$f" ]; then
+    : >"$f.new"
     gh api "repos/$repo/rules/branches/$1" \
-      --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' >"$f.new" 2>"$tmp/err" || return 1
-    gh api "repos/$repo/branches/$1" --jq '.protection.required_status_checks.contexts // [] | .[]' >>"$f.new" 2>"$tmp/err" || return 1
+      --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' >>"$f.new" 2>"$tmp/err" \
+      || grep -q 'Upgrade to GitHub Pro' "$tmp/err" || return 1
+    gh api "repos/$repo/branches/$1" --jq '.protection.required_status_checks.contexts // [] | .[]' >>"$f.new" 2>"$tmp/err" \
+      || grep -q 'Upgrade to GitHub Pro' "$tmp/err" || return 1
     sort -u "$f.new" >"$f"
   fi
   cat "$f"
