@@ -61,30 +61,32 @@ origin at once, and a local copy goes as soon as origin has it.
 
 ## Stacked PRs
 
-Native stacks are a GitHub feature (public preview 2026-07-30, rolling to GA) driven by the `gh stack` extension. Verify against the [docs](https://docs.github.com/en/pull-requests/reference/stacked-prs-cli-commands) — the feature is new.
+Native stacks are a GitHub feature, generally available on github.com since 2026-10-06, driven by the `gh stack` extension ([CLI reference](https://docs.github.com/en/pull-requests/reference/stacked-prs-cli-commands)).
 
 ```bash
 gh extension install github/gh-stack     # needs gh >= 2, git >= 2.36
 git fetch origin main:main               # init bases the bottom layer on the LOCAL main ref
 gh stack init -b main                    # start a stack (or: gh stack init <b1> <b2> ... adopts local branches)
 gh stack add -A -m "feat: schema"        # new branch on top (run from the top branch)
-gh stack submit --auto --open            # push + create/update PRs as a stack
+gh stack submit --auto                   # push + create/update PRs as a stack (--open marks every one ready)
 gh stack link <bottom> <mid> <top>       # register already-open chained PRs as a stack: no push, no rewrite
 gh stack sync                            # fetch, rebase, push; after a lower PR merges
 gh stack merge <top> --yes               # enqueue the whole stack, all-or-nothing
 ```
 
-Verified against a GitHub merge queue with gh 2.103.3 and gh stack 0.1.1.
+The merge behaviour below was verified against a GitHub merge queue with gh 2.103.3 and gh stack 0.1.1; the commands and flags above match gh stack 0.3.0 (gh 2.106.0).
 
 - The repository must have stacked PRs enabled; otherwise commands fail (exit 9). A linked PR's REST object then has a non-null `stack` field `{number, position, size}`.
 - **Enqueue the whole stack with one call on the top PR**, never layer by layer: `gh stack merge <top> --yes`. Merging a PR lands every unmerged layer beneath it; branch protection and rulesets still apply and cannot be bypassed. The merge-method flags are ignored with a queue.
-- **Auto-merge is not the path for a stack:** `gh pr merge <n> --auto --squash` fails (`Auto-merge is not supported for stacked pull requests`), and the legacy merge endpoints refuse a stacked PR (`part of a stack and must be enqueued using the asynchronous merge REST API`).
-- REST equivalent, which `land-many` uses: `gh api -X PUT repos/{owner}/{repo}/pulls/<top>/merge-async -H 'X-GitHub-Api-Version: 2026-03-10' -f merge_action=merge_queue -f sha=<head>` (no queue: `-f merge_action=default -f merge_method=squash`) answers `{"status":"pending","details":{"uuid":...}}`; poll `gh api repos/{owner}/{repo}/pulls/<top>/merge-async/<uuid>` until `status` is `enqueued` (queued, not merged), `merged` or `failed`.
+- **A stack lands through the asynchronous merge API** (GA since 2026-10-01, the only merge API that takes a stack): `gh pr merge <n> --auto --squash` failed (`Auto-merge is not supported for stacked pull requests`), and the legacy merge endpoints refuse a stacked PR (`part of a stack and must be enqueued using the asynchronous merge REST API`). Auto-merge for stacks (`enablePullRequestAutoMerge` with `includeStack`) was announced with the GA and is not probed here yet.
+- REST equivalent, which `land-many` uses: `gh api -X PUT repos/{owner}/{repo}/pulls/<top>/merge-async -H 'X-GitHub-Api-Version: 2026-03-10' -f merge_action=merge_queue -f sha=<head>` (no queue: `-f merge_action=default -f merge_method=squash`) answers `{"status":"pending","details":{"uuid":...}}`; poll `gh api repos/{owner}/{repo}/pulls/<top>/merge-async/<uuid>` until `status` is `enqueued` (queued, not merged), `merged` or `failed`. An HTTP 409 means a request is already pending for that PR: its body names that request's uuid, so poll it instead of requesting again. Never pass `bypass_rules`.
 - **Enqueue only when every layer's required checks are green and no layer is a draft.** With a required check in progress `gh stack merge` refuses (`Stack merges are atomic, so nothing was merged`, exit 4), with a draft layer it refuses (exit 5); the REST call accepts with `pending` and then ends `failed` (`Pull request is in draft`, or the check in progress, which is a wait: request again later).
 - Each layer becomes its own queue entry, in order, built on the one below, in the same merge group; each lands as its own squash commit. Only the bottom layer can be dequeued, which removes the whole stack; dequeuing an upper layer fails.
 - **Partial landing:** `gh stack merge <pr-k> --yes` lands layers 1..k; GitHub then retargets layer k+1 to the default branch and rebases it server-side within seconds (CI re-runs). Update a local copy with `git fetch && git checkout -B <branch> origin/<branch>`, no local rebase.
 - **Chain size:** a merge group holds up to the ruleset's `max_entries_to_merge`; GitHub's docs say a group may exceed it by 50% to keep a stack together (not verified). Enqueue at most `max_entries_to_merge` layers per call; land a longer chain in chunks (`gh stack merge <pr-k> --yes`, the server rebases the rest after each chunk), or combine it into fewer PRs.
 - **History:** a linear history is not enforced on enqueue to a merge queue: a layer holding a merge commit, a stale upper layer missing a later lower-layer commit, and a layer with the default branch merged into it all landed; only a real content conflict ejects an entry. So update a layer by merging the lower branch or the default branch into it (normal push); rewrite only with `gh stack rebase` + `gh stack push`, never by hand-rebasing individual branches.
+- **Worktrees share the stack:** all linked worktrees share one `gh-stack` state directory and recovery journal under the repo's common git dir (only `HEAD`, the index and an in-progress rebase stay per worktree), so a stack command in one worktree changes what the others track: one stack command at a time per repo.
+- **A retargeted base:** when the base branch of a stack is deleted, GitHub retargets the stack without rebasing it; `gh stack sync` or `rebase` then asks before dropping the old base's commits, and a non-interactive run needs `--accept-base-change`. Pass it only when that base was merged or abandoned on purpose, since its unmerged commits leave the stack.
 - **Force-push scope:** `--force-with-lease` only, and only on your own feature or stack branches; never the default branch, a shared branch or another agent's branch.
 
 ### Stacks without `gh stack`
