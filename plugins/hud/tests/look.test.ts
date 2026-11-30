@@ -195,6 +195,80 @@ test('toolCardBorder: double draws the card with double lines', { options: { too
   await ui.unmount()
 })
 
+// OMP parity: neutral fail frame, the command row, the timeout and short paths.
+const FAILED = {
+  ...BASH,
+  input: { command: 'make validate 2>&1 | grep -B2 "ERROR" | head -20', description: 'Validate', timeout: 60000 },
+  output: 'Exit code 2\nboom',
+  isErrored: true,
+}
+
+test('a failed Bash card keeps a neutral frame; the mark, the exit and the error are red', async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', FAILED)
+  expect((await text(ui, '╭─── '))?.props.color).toBe('subtle')
+  expect((await text(ui, '✗'))?.props.color).toBe('error')
+  expect(await text(ui, /make validate \+err → grep -B2 "ERROR" ↑ first 20/)).toBeDefined()
+  expect((await text(ui, 'exit 2 · 1.5s'))?.props.color).toBe('error')
+  expect(await text(ui, '⏱ 1.5s/1m')).toBeDefined()
+  await ui.unmount()
+})
+
+test("toolCardFailFrame: 'state' draws a failed card's frame in the error tone, without a mark", { options: { toolCardFailFrame: 'state' } }, async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', FAILED)
+  expect((await text(ui, '╭─── '))?.props.color).toBe('error')
+  expect(await text(ui, '✗')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('toolCommandMeta: false draws the command as written', { options: { toolCommandMeta: false } }, async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', FAILED)
+  expect(await text(ui, /make validate 2>&1 \| grep -B2 "ERROR" \| head -20/)).toBeDefined()
+  expect(await text(ui, /\+err|exit 2/)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('toolCardTimeout: false shows the elapsed time alone', { options: { toolCardTimeout: false } }, async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', FAILED)
+  expect(await text(ui, '⏱ 1.5s')).toBeDefined()
+  expect(await text(ui, /⏱ 1\.5s\//)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a path under the session is drawn as <repo> › path, and relative with toolPathStyle: relative', async ($, on) => {
+  await setup($, on)
+  const ui = await draw($, 'terminal', 'ToolUse', READ)
+  expect(await text(ui, 'repo › src/')).toBeDefined()
+  expect(await text(ui, 'app.ts')).toBeDefined()
+  await ui.unmount()
+})
+
+test('toolPathStyle: relative keeps the path relative to the session', { options: { toolPathStyle: 'relative' } }, async ($, on) => {
+  await setup($, on)
+  const ui = await draw($, 'terminal', 'ToolUse', READ)
+  expect(await text(ui, ' src/app.ts')).toBeDefined()
+  expect(await text(ui, /›/)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a long path in a narrow card keeps its file name', async ($, on) => {
+  await setup($, on)
+  const path = '/repo/plugins/hud/core/cards/some/deeper/folder/structure/file-with-a-name.ts'
+  const ui = await $.ui.mount({
+    plugin: 'hud', surface: 'terminal', component: 'ToolUse', requestId: 'tu1', viewport: { columns: 50, rows: 24 },
+    props: { tool_use_id: 'tu1', ...EDIT, input: { ...EDIT.input, file_path: path }, output: { ...EDIT.output, filePath: path } },
+  } as never)
+  expect(await text(ui, 'file-with-a-name.ts')).toBeDefined()
+  await ui.unmount()
+})
+
 // Tool detail.
 
 test("toolDetail: 'concise' draws one row per call on the terminal", { options: { toolDetail: 'concise' } }, async ($, on) => {
