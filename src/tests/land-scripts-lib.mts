@@ -1163,60 +1163,85 @@ export function landManyTests(kind: string): void {
     assert.equal(r.out, "PR 11: MERGED sha11\n");
   });
 
-  // sh only (the .ps1 disarms in its `finally`, which a signal cannot be sent to portably): TERM disarms the armed stack.
+  // sh only (the .ps1 disarms in its `finally`, which a signal cannot be sent to portably): run PR 13 armed as a stack
+  // top, send TERM once it is armed, and return the exit code, stderr and the shim's disarm calls.
+  const terminated = async (
+    scenario: Record<string, unknown>,
+  ): Promise<{ code: number | null; err: string; disarms: string[] }> => {
+    const dir = mkdtempSync(join(tmpdir(), "land-many-"));
+    const file = join(dir, "scenario.json");
+    writeFileSync(file, JSON.stringify({ required: ["check"], ...scenario }));
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      PATH: bin + delimiter + (process.env.PATH ?? ""),
+      SHIM_SCENARIO: file,
+      LAND_MANY_INTERVAL: "",
+      LAND_MANY_TIMEOUT: "",
+      LAND_MANY_REQUEUES: "",
+    };
+    const [exe, argv] = runner(kind, "land-many", [
+      "--interval",
+      "1",
+      "--timeout",
+      "60",
+      "13",
+    ]);
+    const child = spawn(exe, argv, { env });
+    let err = "";
+    child.stderr.on("data", (d: Buffer) => {
+      err += d.toString("utf8");
+    });
+    const closed = new Promise<number | null>((resolve) => {
+      child.on("close", (code) => {
+        resolve(code);
+      });
+    });
+    const logged = (): string =>
+      existsSync(file + ".log") ? readFileSync(file + ".log", "utf8") : "";
+    for (let i = 0; i < 100 && !logged().includes("arm-stack"); i++)
+      await new Promise((r) => setTimeout(r, 100));
+    assert.match(logged(), /arm-stack 13 /);
+    child.kill("SIGTERM");
+    const code = await closed;
+    const disarms = logged()
+      .trim()
+      .split("\n")
+      .filter((l) => l.startsWith("disarm"));
+    return { code, err, disarms };
+  };
+
   if (kind === "sh")
     void test(`${kind} land-many: TERM disarms an armed stack not done yet`, async () => {
-      const dir = mkdtempSync(join(tmpdir(), "land-many-"));
-      const file = join(dir, "scenario.json");
-      writeFileSync(
-        file,
-        JSON.stringify({
-          required: ["check"],
-          stackAutoMerge: "ok",
-          stack: { 13: layer(2) },
-          prs: { 13: [upper] },
-        }),
-      );
-      const env: NodeJS.ProcessEnv = {
-        ...process.env,
-        PATH: bin + delimiter + (process.env.PATH ?? ""),
-        SHIM_SCENARIO: file,
-        LAND_MANY_INTERVAL: "",
-        LAND_MANY_TIMEOUT: "",
-        LAND_MANY_REQUEUES: "",
-      };
-      const [exe, argv] = runner(kind, "land-many", [
-        "--interval",
-        "1",
-        "--timeout",
-        "60",
-        "13",
-      ]);
-      const child = spawn(exe, argv, { env });
-      let stderr = "";
-      child.stderr.on("data", (d: Buffer) => {
-        stderr += d.toString("utf8");
+      const r = await terminated({
+        stackAutoMerge: "ok",
+        stack: { 13: layer(2) },
+        prs: { 13: [upper] },
       });
-      const closed = new Promise<number | null>((resolve) => {
-        child.on("close", (code) => {
-          resolve(code);
-        });
+      assert.equal(r.code, 143, r.err);
+      assert.deepEqual(r.disarms, ["disarm 13"]);
+      assert.match(r.err, /land-many: disarmed 13 on exit/);
+    });
+
+  // xfail (strict): pins today's wrong outcome and fails once the fix lands, so the fix turns it into a plain test. A
+  // disarm on exit that gh refuses is still reported `disarmed 13 on exit`, though the stack stays armed and can land
+  // after the script ended: the line should carry the disarm suffix (`auto-merge still armed: <gh error>`), as `finish`
+  // does. The .ps1 `finally` prints the same fixed text after `$null = Invoke-Disarm`.
+  if (kind === "sh")
+    void test(`${kind} land-many: xfail: a refused disarm on TERM is never reported as disarmed`, async () => {
+      const r = await terminated({
+        stackAutoMerge: "ok",
+        disarm: "refused",
+        stack: { 13: layer(2) },
+        prs: { 13: [upper] },
       });
-      const logged = (): string =>
-        existsSync(file + ".log") ? readFileSync(file + ".log", "utf8") : "";
-      for (let i = 0; i < 100 && !logged().includes("arm-stack"); i++)
-        await new Promise((r) => setTimeout(r, 100));
-      assert.match(logged(), /arm-stack 13 /);
-      child.kill("SIGTERM");
-      assert.equal(await closed, 143, stderr);
-      assert.deepEqual(
-        logged()
-          .trim()
-          .split("\n")
-          .filter((l) => l.startsWith("disarm")),
-        ["disarm 13"],
+      assert.equal(r.code, 143, r.err);
+      assert.deepEqual(r.disarms, ["disarm 13"]);
+      assert.match(
+        r.err,
+        /land-many: disarmed 13 on exit/,
+        "fixed: drop the xfail and assert the still-armed wording",
       );
-      assert.match(stderr, /land-many: disarmed 13 on exit/);
+      assert.doesNotMatch(r.err, /still armed/);
     });
 
   void test(`${kind} land-many: a PR gh refuses as part of a stack arms itself with includeStack, no merge-async`, async () => {
