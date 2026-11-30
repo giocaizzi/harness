@@ -48,6 +48,8 @@ class GhProcesses {
     bin;
     platform;
     running = new Set();
+    /** Set by stopAll: no gh call starts after it, so none can outlive the exit it precedes. */
+    halted = false;
     constructor(bin, platform) {
         this.bin = bin;
         this.platform = platform;
@@ -71,6 +73,9 @@ class GhProcesses {
         ];
     }
     run(args, killAt) {
+        // After stopAll the process is exiting: a call the loop still makes never starts and never settles.
+        if (this.halted)
+            return new Promise(() => undefined);
         return new Promise((resolve) => {
             const [file, argv, options] = this.command(args);
             const child = spawn(file, argv, options);
@@ -146,6 +151,7 @@ class GhProcesses {
         }
     }
     async stopAll() {
+        this.halted = true;
         await Promise.all([...this.running].map((c) => this.stop(c)));
     }
 }
