@@ -1,0 +1,159 @@
+// The shapes ci-watch works on, and the readers that turn `gh` output (unknown until read here) into them.
+// Pure: no I/O. A reader returns undefined for a shape it does not recognise.
+const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (v) => (typeof v === "string" ? v : "");
+const optional = (v) => typeof v === "string" && v !== "" ? v : undefined;
+const list = (v) => (Array.isArray(v) ? v : []);
+/** Milliseconds since the epoch; Go's zero time (0001-01-01) and anything unparsable is undefined. */
+function time(v) {
+    if (typeof v !== "string" || v.startsWith("0001-"))
+        return undefined;
+    const t = Date.parse(v);
+    return Number.isNaN(t) ? undefined : t;
+}
+export function parseJson(raw) {
+    try {
+        return JSON.parse(raw);
+    }
+    catch {
+        return undefined;
+    }
+}
+function parseStep(v) {
+    if (!isRecord(v) || typeof v.number !== "number")
+        return undefined;
+    return {
+        number: v.number,
+        name: text(v.name),
+        status: text(v.status),
+        conclusion: optional(v.conclusion),
+    };
+}
+function parseJob(v) {
+    if (!isRecord(v) || typeof v.id !== "number")
+        return undefined;
+    const steps = [];
+    for (const s of list(v.steps)) {
+        const step = parseStep(s);
+        if (step)
+            steps.push(step);
+    }
+    return {
+        id: v.id,
+        name: text(v.name),
+        status: text(v.status),
+        conclusion: optional(v.conclusion),
+        startedAt: time(v.started_at),
+        completedAt: time(v.completed_at),
+        steps: steps.sort((a, b) => a.number - b.number),
+    };
+}
+export function parseRun(v) {
+    if (!isRecord(v) || typeof v.id !== "number")
+        return undefined;
+    return {
+        id: v.id,
+        name: text(v.name) || text(v.display_title) || "workflow",
+        status: text(v.status),
+        conclusion: optional(v.conclusion),
+        htmlUrl: text(v.html_url),
+    };
+}
+/** `GET actions/runs?head_sha=...`: the runs, oldest first. */
+export function parseRuns(body) {
+    if (!isRecord(body) || !Array.isArray(body.workflow_runs)) {
+        return undefined;
+    }
+    const runs = [];
+    for (const r of list(body.workflow_runs)) {
+        const run = parseRun(r);
+        if (run)
+            runs.push(run);
+    }
+    return runs.sort((a, b) => a.id - b.id);
+}
+/** `GET actions/runs/<id>/jobs`: one page of jobs and the total across pages. */
+export function parseJobs(body) {
+    if (!isRecord(body) || !Array.isArray(body.jobs))
+        return undefined;
+    const jobs = [];
+    for (const j of list(body.jobs)) {
+        const job = parseJob(j);
+        if (job)
+            jobs.push(job);
+    }
+    const total = body.total_count;
+    return { total: typeof total === "number" ? total : jobs.length, jobs };
+}
+/** `gh api -i` output: the rate-limit headroom the headers report, and the body after them. */
+export function splitResponse(raw) {
+    const gap = /\r?\n\r?\n/.exec(raw);
+    const head = gap ? raw.slice(0, gap.index) : "";
+    const body = gap ? raw.slice(gap.index + gap[0].length) : raw;
+    const header = /^x-ratelimit-remaining:\s*(\d+)\s*$/im.exec(head);
+    return { remaining: header?.[1] ? Number(header[1]) : undefined, body };
+}
+export function parsePrView(raw) {
+    const v = parseJson(raw);
+    if (!isRecord(v) ||
+        typeof v.state !== "string" ||
+        typeof v.mergeStateStatus !== "string") {
+        return undefined;
+    }
+    return {
+        state: v.state,
+        mergeStateStatus: v.mergeStateStatus,
+        url: text(v.url),
+        headRefOid: text(v.headRefOid),
+    };
+}
+/** `gh pr checks --json`: whatever the exit code, an unparsable or empty output is no checks. */
+export function parseChecks(raw) {
+    const checks = [];
+    for (const c of list(parseJson(raw))) {
+        if (isRecord(c)) {
+            checks.push({
+                name: text(c.name),
+                bucket: text(c.bucket),
+                link: text(c.link),
+            });
+        }
+    }
+    return checks;
+}
+/** `gh repo view --json nameWithOwner`. */
+export function parseRepoView(raw) {
+    const v = parseJson(raw);
+    return isRecord(v) ? optional(v.nameWithOwner) : undefined;
+}
+/** `GET commits/<ref>`: the full sha. */
+export function parseCommitSha(raw) {
+    const v = parseJson(raw);
+    return isRecord(v) ? optional(v.sha) : undefined;
+}
+/** The number of check suites a commit has from apps other than GitHub Actions. */
+export function otherSuites(raw) {
+    const v = parseJson(raw);
+    if (!isRecord(v))
+        return 0;
+    return list(v.check_suites).filter((s) => {
+        const app = isRecord(s) ? s.app : undefined;
+        return isRecord(app) && app.slug !== "github-actions";
+    }).length;
+}
+const hostRepo = (host, owner, name) => ({
+    host: host === "github.com" ? undefined : host,
+    slug: `${owner}/${name}`,
+});
+/** `https://<host>/<owner>/<repo>/pull/<n>`. */
+export function repoFromPrUrl(url) {
+    const m = /^https?:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/\d+/.exec(url);
+    return m?.[1] && m[2] && m[3] ? hostRepo(m[1], m[2], m[3]) : undefined;
+}
+/** A run URL, containing `/actions/runs/<id>`: its repo and run id. */
+export function parseRunUrl(url) {
+    const m = /^https?:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/actions\/runs\/([1-9][0-9]*)(?:[/?#]|$)/.exec(url);
+    return m?.[1] && m[2] && m[3] && m[4]
+        ? { repo: hostRepo(m[1], m[2], m[3]), id: m[4] }
+        : undefined;
+}
