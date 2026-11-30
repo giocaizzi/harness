@@ -58,7 +58,7 @@ export function evaluateCommand({
 
   // Hard denies come first and fire every time, like the title guard. A `when` rule denies only in a repo
   // that adopted that manager; elsewhere it lets the command through with a once-per-session note.
-  const denied = on("python") ? deniedBy(command, rules) : undefined;
+  const denied = deniedBy(command, rules, toggles);
   if (denied && (!denied.when || denied.when === python))
     return { action: "deny", rule: denied.id, reason: denied.why };
   const note = denied && !state.reminded.has(denied.id) ? denied.id : null;

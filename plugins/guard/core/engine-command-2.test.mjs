@@ -60,7 +60,6 @@ void test("CI commands and pipeline files hint at ci-cd or github-actions once, 
     for (const command of [
         "grep actionlint Makefile",
         "gh run list --workflow ci.yml",
-        "gh run watch 123",
         "az pipelines runs list --branch main",
     ])
         assert.equal(evaluateCommand({ command, state: fresh(), host: calm, rules }).rule, undefined, command);

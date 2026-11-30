@@ -14,7 +14,7 @@ const only = (...ids: RuleId[]): Record<string, boolean> =>
 const allBut = (...ids: RuleId[]): Record<string, boolean> =>
   Object.fromEntries(RULE_IDS.map((id) => [id, !ids.includes(id)]));
 
-void test("the rule ids are the documented seventeen", () => {
+void test("the rule ids are the documented eighteen", () => {
   assert.deepEqual(
     [...RULE_IDS],
     [
@@ -35,6 +35,7 @@ void test("the rule ids are the documented seventeen", () => {
       "run-labels",
       "protected-paths",
       "result-gate",
+      "forge-wait",
     ],
   );
 });

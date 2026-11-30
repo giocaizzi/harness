@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { evaluateCommand } from "./engine.mjs";
+import { rules } from "./rules.mjs";
+const fresh = () => ({ reminded: new Set() });
+const calm = { load1: 2, freeGb: 100 };
+const judge = (command, toggles = {}) => evaluateCommand({ command, state: fresh(), host: calm, rules, toggles });
+void test("forge-wait: each wait by hand is denied and names forge-watch", () => {
+    const cases = [
+        ["gh pr checks 5 --watch", /--pr <n> --timeout <s>/],
+        ["gh pr checks --watch --required 5", /--review <n>/],
+        ["gh run watch 123", /--run <id\|url> --timeout <s>/],
+        [
+            "while true; do gh pr view 5 --json state; sleep 30; done",
+            /--review <n>/,
+        ],
+        ["until gh pr checks 5; do sleep 20; done", /own `--timeout/],
+        [
+            "for i in 1 2 3; do gh api repos/o/r/actions/runs/1; sleep 5; done",
+            /--run <id\|url>/,
+        ],
+        ["sleep 30 && gh pr view 5", /--commit/],
+        ["gh run list --limit 1; sleep 1m; gh run view 1", /--commit/],
+        ["gh api repos/o/r/commits/abc/status\nsleep 0.5h", /--commit/],
+        ["gh event listen --resource https://x --event e.v1", /--timeout/],
+    ];
+    for (const [command, why] of cases) {
+        const d = judge(command);
+        assert.equal(d.action, "deny", command);
+        assert.match(d.rule ?? "", /^forge-wait-/, command);
+        assert.match(d.reason ?? "", why, command);
+        assert.match(d.reason ?? "", /forge-watch/, command);
+    }
+});
+void test("forge-wait: reads, short sleeps and forge-watch itself pass", () => {
+    for (const command of [
+        "gh pr checks 5",
+        "gh run view 1 --log-failed",
+        "gh run list --limit 5",
+        "sleep 2 && gh pr view 5",
+        "sleep 9.5; gh pr view 5",
+        "sleep 60",
+        "node /p/forge-watch.mjs --pr 5 --timeout 600",
+        "node /p/forge-watch.mjs --review 5",
+        "gh event listen --resource u --event com.github.pull_request.review.submitted.v1 --timeout 30m",
+        "while true; do sleep 30; date; done",
+        "gh event subscription list",
+    ]) {
+        const d = judge(command);
+        assert.notEqual(d.action, "deny", command);
+        assert.notEqual(d.action, "ask", command);
+    }
+});
+void test("forge-wait: GUARD_RULES=-forge-wait lets the waits through, and python stays independent", () => {
+    for (const command of [
+        "gh pr checks 5 --watch",
+        "gh run watch 1",
+        "while true; do gh pr view 5; sleep 30; done",
+        "sleep 30 && gh pr view 5",
+        "gh event listen --event e.v1",
+    ])
+        assert.notEqual(judge(command, { "forge-wait": false }).action, "deny", command);
+    assert.equal(judge("gh run watch 1", { python: false }).action, "deny", "python off does not switch forge-wait off");
+});
+void test("forge-listen: a PR-state listen reminds of forge-watch --pr, other events stay quiet", () => {
+    const PR = "com.github.pull_request.state.changed.v1";
+    const CS = "com.github.check_suite.status.changed.v1";
+    const MC = "com.github.pull_request.merge_conflict.v1";
+    const remind = (e) => judge(`gh event listen --resource u ${e} --timeout 45`);
+    for (const e of [
+        `--event ${PR}`,
+        `--event=${PR}`,
+        `--event ${PR},${CS},${MC}`,
+        `--event ${PR} --event ${CS}`,
+    ]) {
+        const d = remind(e);
+        assert.equal(d.action, "allow", e);
+        assert.equal(d.rule, "forge-listen", e);
+        assert.match(d.context ?? "", /forge-watch --pr/, e);
+    }
+    for (const e of [
+        "--event com.github.pull_request.review.submitted.v1",
+        `--event ${PR},com.github.issues.opened.v1`,
+        `--event ${PR} --event com.github.push.v1`,
+        "",
+    ])
+        assert.notEqual(remind(e).rule, "forge-listen", e);
+});
+void test("gh event subscription delete asks", () => {
+    const d = judge("gh event subscription delete 123");
+    assert.equal(d.action, "ask");
+    assert.equal(d.rule, "gh-event-sub-delete");
+    assert.match(d.reason ?? "", /other sessions may be listening/);
+});

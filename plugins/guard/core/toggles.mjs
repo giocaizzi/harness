@@ -18,6 +18,7 @@ export const RULE_IDS = [
     "run-labels",
     "protected-paths",
     "result-gate",
+    "forge-wait",
 ];
 const allOn = () => Object.fromEntries(RULE_IDS.map((id) => [id, true]));
 const isRuleId = (s) => RULE_IDS.includes(s);

@@ -21,6 +21,7 @@ export const RULE_IDS = [
   "run-labels",
   "protected-paths",
   "result-gate",
+  "forge-wait",
 ] as const;
 export type RuleId = (typeof RULE_IDS)[number];
 export type RuleSet = Record<RuleId, boolean>;
