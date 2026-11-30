@@ -19,7 +19,7 @@ export type Listened =
   | { kind: "unavailable"; code: number; why: string | undefined };
 
 /**
- * Starts `gh event listen` on every resource with the same events and `--timeout <seconds>`, returns when the first
+ * Starts `gh event listen` on every resource with the same events (a PR's by default) and `--timeout <seconds>`, returns when the first
  * one exits, and stops the others (none outlives the call). A listener still running at `killAt` counts as hung.
  */
 export async function listenFirst(
@@ -27,6 +27,7 @@ export async function listenFirst(
   resources: readonly string[],
   seconds: number,
   killAt: number,
+  events: string = PR_EVENTS,
 ): Promise<Listened> {
   const stop = new AbortController();
   const listeners = resources.map((resource) =>
@@ -37,7 +38,7 @@ export async function listenFirst(
         "--resource",
         resource,
         "--event",
-        PR_EVENTS,
+        events,
         "--timeout",
         String(seconds),
       ],

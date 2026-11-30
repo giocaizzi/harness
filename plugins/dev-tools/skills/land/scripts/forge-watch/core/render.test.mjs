@@ -156,7 +156,7 @@ void test("verdict lines", () => {
     assert.equal(verdictTimeout("run 7", 60, [], undefined), "CI for run 7: timed out after 60s, still running: none");
     assert.match(verdictNoRuns("commit abc1234"), /^CI for commit abc1234: no workflow run after 90s \(is the commit pushed\?/);
 });
-void test("the PR timeout line is wait-pr's", () => {
+void test("the PR timeout line names its state, merge state and pending checks", () => {
     assert.equal(prTimeout({
         pr: "12",
         seconds: 3,

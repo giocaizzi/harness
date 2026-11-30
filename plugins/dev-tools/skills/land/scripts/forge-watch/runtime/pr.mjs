@@ -23,7 +23,7 @@ export async function watchPr(ctx, config, pr) {
             step = s;
         return s;
     }
-    /** The head's runs as the failure left them: the log tails of what failed, before wait-pr's lines. */
+    /** The head's runs as the failure left them: the log tails of what failed, before the PR's own lines. */
     async function showFailure(s) {
         await clock.sleep(FAIL_FAST_WAIT_MS);
         await s.poll(ctx.extra);
