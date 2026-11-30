@@ -27,12 +27,8 @@ void test("rows strips escapes and control characters, expands tabs, drops trail
     assert.deepEqual(rows(text), ["red", "  ab"]);
     assert.deepEqual(rows(""), []);
 });
-// xfail (strict): the engine refuses a Text holding a C1 control character (U+0080 to U+009F), but CONTROL stops at
-// U+007F, so a tool output with one (U+0085 NEL, U+009B CSI) passes `rows` and `clean` and the card is refused.
-// Fails once fixed: then drop the assert.throws.
-void test("xfail: rows and clean drop C1 control characters", () => {
-    assert.throws(() => {
-        assert.deepEqual(rows("a\u0085b\u009bc"), ["abc"]);
-        assert.equal(clean("a\u0085b"), "ab");
-    }, "XPASS: C1 controls are dropped; make this a plain test");
+// The engine refuses a Text holding a C1 control character (U+0080 to U+009F): rows and clean drop them.
+void test("rows and clean drop C1 control characters", () => {
+    assert.deepEqual(rows("a\u0085b\u009bc"), ["abc"]);
+    assert.equal(clean("a\u0085b"), "ab");
 });

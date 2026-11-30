@@ -1,5 +1,5 @@
-// An info notice as one row: a leading Warning or Error label (only a leading one) makes it a warning or an error, with a bold label; anything else leads with a bold label, anything else with a dim `※`; the
-// slash command the notice carries follows in the suggestion tone.
+// An info notice as one row: only a leading Warning or Error label makes it a warning or an error, drawn with a bold
+// label; anything else leads with a dim `※`. The slash command the notice carries follows in the suggestion tone.
 import type { Line, Span } from "../look/types.mjs";
 
 const WARNING = /^\s*(warning|warn)\b[:\s]\s*/i;

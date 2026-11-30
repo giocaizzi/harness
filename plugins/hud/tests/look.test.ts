@@ -494,25 +494,17 @@ test('NO_COLOR keeps the reply plain with markdown on', async ($, on) => {
   }
 })
 
-// xfail (strict): a card is marked drawn once its tree is built, before the engine accepts it. A Bash output holding a
-// C1 control character (U+0085) passes rows() but the engine refuses the Text, so the engine row draws and the
-// ToolResult still draws nothing: the output is lost. Passes while the bug is there; XPASS once fixed.
-test('xfail: a card the engine refuses still leaves the call output on screen', async ($, on) => {
+// A Bash output holding a C1 control character (U+0085) is cleaned out of the card's rows, so the engine accepts the
+// card and its output shows; were the card refused, the ToolResult would draw the output instead.
+test('a card with a C1 control in its output still leaves the call output on screen', async ($, on) => {
   await setup($, on)
-  let fixed = false
-  try {
-    const call = await draw($, 'terminal', 'ToolUse', { ...BASH, output: { ...BASH_OUT, stdout: 'alpha\u0085x\nbeta' } })
-    const inCard = (await text(call, /alpha/)) !== undefined
-    await call.unmount()
-    const result = await draw($, 'terminal', 'ToolResult', { tool: 'Bash', output: BASH_OUT, isErrored: false })
-    const inResult = (await text(result, 'engine result Bash')) !== undefined
-    await result.unmount()
-    expect(inCard || inResult).toBe(true)
-    fixed = true
-  } catch {
-    console.log('xfail: a refused card leaves the ToolResult blank')
-  }
-  if (fixed) throw new Error('XPASS: a refused card no longer loses the output; make this a plain test')
+  const call = await draw($, 'terminal', 'ToolUse', { ...BASH, output: { ...BASH_OUT, stdout: 'alpha\u0085x\nbeta' } })
+  const inCard = (await text(call, /alpha/)) !== undefined
+  await call.unmount()
+  const result = await draw($, 'terminal', 'ToolResult', { tool: 'Bash', output: BASH_OUT, isErrored: false })
+  const inResult = (await text(result, 'engine result Bash')) !== undefined
+  await result.unmount()
+  expect(inCard || inResult).toBe(true)
 })
 
 // Every look feature off: each component the look takes over reaches the engine as before (the tool row keeps hud's

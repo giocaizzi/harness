@@ -29,8 +29,8 @@ export function cut(line, max) {
     }
     return out;
 }
-// ANSI escapes, OSC sequences and other control characters a Text refuses.
-const CONTROL = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f]/g;
+// ANSI escapes, OSC sequences and other control characters a Text refuses (C0, DEL and C1).
+const CONTROL = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 // One line of text a Text accepts: escapes and control characters dropped, tabs and newlines as spaces.
 export const clean = (text) => text.replace(/[\t\n]/g, " ").replace(CONTROL, "");
 // Printable rows of a tool's text output: escapes and control characters dropped, tabs as two spaces, trailing
