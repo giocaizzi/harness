@@ -457,15 +457,13 @@ test('xfail: when the engine refuses a card, the call output still shows', async
   })
 })
 
-test("xfail: toolDetail 'hidden' keeps a tool group that holds a failed call", { options: { toolDetail: 'hidden' } }, async ($, on) => {
+test("toolDetail 'hidden' keeps a tool group that holds a failed call", { options: { toolDetail: 'hidden' } }, async ($, on) => {
   await setup($, on)
-  await xfail('a calls-only group is drawn as nothing, failed calls included', async () => {
-    const failed = { ...GROUP, calls: [{ ...GROUP.calls[0], isErrored: true }] }
-    const ui = await draw($, 'terminal', 'ToolGroup', failed)
-    const drawn = (await text(ui, 'engine group')) !== undefined
-    await ui.unmount()
-    expect(drawn).toBe(true)
-  })
+  const failed = { ...GROUP, calls: [{ ...GROUP.calls[0], isErrored: true }] }
+  const ui = await draw($, 'terminal', 'ToolGroup', failed)
+  const drawn = (await text(ui, 'engine group')) !== undefined
+  await ui.unmount()
+  expect(drawn).toBe(true)
 })
 
 // The documented monochrome switches (docs/hud.md, Reply rewrites): colour false or NO_COLOR hand the engine plain

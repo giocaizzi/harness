@@ -1,7 +1,6 @@
 // Tool detail: show tool calls detailed (the engine's rows or the cards), concise (one row per call) or hidden, from the
 // `toolDetail` setting or, for this session, `/tools`. Terminal only; any failure draws the engine's own row.
 import { atom, read, update } from 'claude-code'
-import { cardSettings } from '../core/cards/settings.mjs'
 import { generic } from '../core/cards/generic.mjs'
 import { conciseLine } from '../core/detail/concise.mjs'
 import { detailSettings, parseLevel } from '../core/detail/settings.mjs'
@@ -9,6 +8,7 @@ import { duration } from '../core/format/display.mjs'
 import { describe } from '../core/headers/describe.mjs'
 import { headerSettings } from '../core/headers/settings.mjs'
 import { glyphSet, glyphs } from '../core/look/glyphs.mjs'
+import { callStatus, spanText } from './look-ui.mjs'
 
 // The `/tools` override of this session (null: the setting); how long each call took and when it started, by
 // tool_use_id (tools.mjs writes the last two).
@@ -17,21 +17,6 @@ const calls = atom({ plugin: 'hud', key: 'calls' }, {})
 const starts = atom({ plugin: 'hud', key: 'starts' }, {})
 
 const USAGE = 'Usage: /tools detailed|concise|hidden|reset'
-
-const callStatus = (p) => (p.isErrored ? 'error' : p.isInterrupted ? 'interrupted' : p.isRunning ? 'running' : 'ok')
-
-// A Line's spans as Texts in the theme's tones.
-function spanText(Text, s) {
-  return Text({
-    color: s.tone,
-    backgroundColor: s.bg,
-    bold: s.bold,
-    dimColor: s.dim,
-    italic: s.italic,
-    underline: s.underline,
-    children: [s.text],
-  })
-}
 
 const clockOf = (ms) => (ms == null ? '' : new Date(ms).toLocaleTimeString('en-GB', { hour12: false }))
 
@@ -63,7 +48,7 @@ async function conciseRow($, e, options) {
     intent: described.intent,
     elapsed: ms == null ? '' : duration(ms),
   })
-  return Text({ children: line.map((s) => spanText(Text, s)) })
+  return Text({ children: line.map((s) => spanText({ Text }, s)) })
 }
 
 export function registerToolDetail(on, options = {}) {
@@ -87,8 +72,11 @@ export function registerToolDetail(on, options = {}) {
     const level = await levelOf($, options)
     const unfold = (e) => next({ ...e, props: { ...e.props, isExpanded: true } })
     if (level === 'concise') return unfold(e)
-    if (level === 'hidden') return e.props.isCallsOnly === false ? unfold(e) : $.ui.resolve(e).Box({})
-    return cardSettings(options).enabled ? unfold(e) : next(e)
+    if (level === 'hidden') {
+      const failed = Array.isArray(e.props.calls) && e.props.calls.some((c) => c?.isErrored)
+      return failed || e.props.isCallsOnly === false ? unfold(e) : $.ui.resolve(e).Box({})
+    }
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: 'tools' }, async ($, e) => {
