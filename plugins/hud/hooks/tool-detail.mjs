@@ -9,6 +9,7 @@ import { describe } from '../core/headers/describe.mjs'
 import { headerSettings } from '../core/headers/settings.mjs'
 import { glyphSet, glyphs } from '../core/look/glyphs.mjs'
 import { callStatus, spanText } from './look-ui.mjs'
+import { focusView } from './view-mode.mjs'
 
 // The `/tools` override of this session (null: the setting); how long each call took and when it started, by
 // tool_use_id (tools.mjs writes the last two).
@@ -67,8 +68,9 @@ export function registerToolDetail(on, options = {}) {
     return $.ui.resolve(e).Box({})
   }).catch(($, e, next) => next(e))
 
+  // In the focus view the engine's one summary line per turn stays as it is.
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
-    if (e.surface !== 'terminal') return next(e)
+    if (e.surface !== 'terminal' || (await focusView($))) return next(e)
     const level = await levelOf($, options)
     const unfold = (e) => next({ ...e, props: { ...e.props, isExpanded: true } })
     if (level === 'concise') return unfold(e)

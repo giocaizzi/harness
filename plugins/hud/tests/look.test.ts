@@ -23,13 +23,13 @@ const READ = {
 }
 
 // A session in /repo, and an engine that draws a recognisable row for every component the look features take over.
-async function setup($, on, seen: { expanded?: boolean; during?: () => Promise<void>; env?: Record<string, string> } = {}) {
+async function setup($, on, seen: { expanded?: boolean; during?: () => Promise<void>; env?: Record<string, string>; settings?: Record<string, unknown> } = {}) {
   const clock = mock.clock(on)
   mock.env(on, seen.env ?? {})
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.start', () => ({ cwd: '/repo' }))
   on('command.register', () => ({ value: undefined }))
-  on('settings.read', () => ({ value: {} }))
+  on('settings.read', () => ({ value: seen.settings ?? {} }))
   on('process.run', () => ({ value: { exitCode: 1, stderr: '', stdout: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   // The engine's own tool call: it takes 1.5 s, so the card and the row have a time to show.
   on('tool.call', async () => {
@@ -401,6 +401,59 @@ test('/tools grouped turns the cards off for the session and /tools reset brings
   expect(await card()).toBe(true)
   expect((await $.command.run({ command: 'tools', args: 'nonsense' })).text).toBe('Usage: /tools grouped|detailed|concise|hidden|reset')
 })
+
+// The focus view: the engine draws a whole turn as one ToolGroup summary line, which hud leaves alone.
+const FOCUS_GROUP = {
+  calls: [
+    { tool: 'Read', input: READ.input, isRunning: false, isErrored: false, isInterrupted: false },
+    { tool: 'Edit', input: EDIT.input, isRunning: false, isErrored: false, isInterrupted: false },
+    { tool: 'Bash', input: BASH.input, isRunning: false, isErrored: true, isInterrupted: false },
+    { tool: 'Grep', input: { pattern: 'x' }, isRunning: false, isErrored: false, isInterrupted: false },
+    { tool: 'Edit', input: EDIT.input, isRunning: false, isErrored: false, isInterrupted: false },
+  ],
+  isActive: false,
+  isExpanded: false,
+  isCallsOnly: false,
+}
+
+for (const options of [{}, { toolDetail: 'concise' }, { toolDetail: 'hidden' }]) {
+  test(`viewMode focus leaves the turn's group to the engine (${JSON.stringify(options)})`, { options }, async ($, on) => {
+    const seen: { expanded?: boolean; settings?: Record<string, unknown> } = { settings: { viewMode: 'focus' } }
+    await setup($, on, seen)
+    const ui = await draw($, 'terminal', 'ToolGroup', FOCUS_GROUP)
+    expect(seen.expanded).toBe(false)
+    expect(await text(ui, 'engine group')).toBeDefined()
+    await ui.unmount()
+  })
+}
+
+// The setting is read once: a /focus toggle in the session is not seen. viewMode focus with the view toggled off: groups
+// stay the engine's, and a call drawn on its own (an Edit) is still a card.
+test('viewMode focus still draws a standalone Edit as a card', async ($, on) => {
+  await setup($, on, { settings: { viewMode: 'focus' } })
+  const ui = await draw($, 'terminal', 'ToolUse', EDIT)
+  expect(await text(ui, /^╭───/)).toBeDefined()
+  await ui.unmount()
+})
+
+// viewMode unset with the view toggled to focus: hud cannot tell, so the turn's group unfolds.
+test('viewMode unset unfolds even a focus-shaped group', async ($, on) => {
+  const seen: { expanded?: boolean } = {}
+  await setup($, on, seen)
+  const ui = await draw($, 'terminal', 'ToolGroup', FOCUS_GROUP)
+  expect(seen.expanded).toBe(true)
+  await ui.unmount()
+})
+
+for (const viewMode of [undefined, 'default', 'verbose']) {
+  test(`viewMode ${String(viewMode)} still unfolds a read group into cards`, async ($, on) => {
+    const seen: { expanded?: boolean; settings?: Record<string, unknown> } = { settings: viewMode ? { viewMode } : {} }
+    await setup($, on, seen)
+    const ui = await draw($, 'terminal', 'ToolGroup', GROUP)
+    expect(seen.expanded).toBe(true)
+    await ui.unmount()
+  })
+}
 
 // Markdown, the code frame and notices.
 

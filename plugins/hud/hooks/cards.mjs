@@ -14,6 +14,7 @@ import { glyphSet, glyphs } from "../core/look/glyphs.mjs";
 import { fit } from "../core/look/text.mjs";
 import { cardsDrawn } from "../core/detail/settings.mjs";
 import { levelOf } from "./tool-detail.mjs";
+import { focusView } from "./view-mode.mjs";
 
 // Elapsed ms of finished calls, when each call started (epoch ms) and the tool running now; tools.mjs writes them.
 const calls = atom({ plugin: "hud", key: "calls" }, {});
@@ -138,9 +139,10 @@ export function registerCards(on, options) {
     return $.ui.resolve(e).Box({});
   }).catch(($, e, next) => next(e));
 
-  // The cards hold each call, so a group unfolds on the terminal.
+  // The cards hold each call, so a group unfolds on the terminal; in the focus view the engine's summary line stays.
   on("ui.render", { component: "ToolGroup" }, async ($, e, next) => {
     if (await cardsOff($, e, options, cfg.enabled)) return next(e);
+    if (await focusView($)) return next(e);
     return next({ ...e, props: { ...e.props, isExpanded: true } });
   }).catch(($, e, next) => next(e));
 }
