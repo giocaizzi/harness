@@ -27,16 +27,21 @@ void test("stopAll also stops a gh started while it waits, so a signal leaves no
         ? readFileSync(pids, "utf8").split("\n").filter(Boolean).map(Number)
         : [];
     const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+    /** Waits until `n` gh have written their pid, or `ms` passed. */
+    const until = async (n, ms) => {
+        const end = Date.now() + ms;
+        while (started().length < n && Date.now() < end)
+            await pause(50);
+        return started();
+    };
+    // macOS can take seconds to exec a freshly written script when the host is busy (make test runs in parallel).
     void gh.run(["api", "first"], Date.now() + 60_000);
-    for (let i = 0; i < 100 && started().length < 1; i++)
-        await pause(50);
-    assert.equal(started().length, 1, "the first gh never started");
+    assert.equal((await until(1, 30_000)).length, 1, "the first gh never started");
     const stopping = gh.stopAll();
-    // A fix may also refuse to start it: then no second pid is written.
+    // stopAll refuses to start it, so no second pid is written; a started one gets 2 s to show up.
     void gh.run(["api", "second"], Date.now() + 60_000);
     await stopping;
-    await pause(300);
-    const [, second] = started();
+    const [, second] = await until(2, 2_000);
     const survived = second !== undefined && alive(second);
     if (survived)
         process.kill(-second, "SIGKILL");
