@@ -14,9 +14,9 @@ export function rewrite(text, o, ctx, facts) {
     if (f.replySecrets)
         t = rewriteSecrets(t, f.replySecrets, ctx.streaming === true);
     if (f.replyUrls)
-        t = rewriteUrls(t, f.replyUrls, ctx.repo);
+        t = rewriteUrls(t, f.replyUrls, ctx.repo, o.refColour);
     if (f.replyRefs)
-        t = rewriteWorkItems(t, f.replyRefs, ctx.repo, facts, f.replyState);
+        t = rewriteWorkItems(t, f.replyRefs, ctx.repo, facts, f.replyState, o.refColour);
     if (f.replyPaths || f.replyFileLinks)
         t = rewritePaths(t, o, facts, ctx);
     if (f.replyCommits)

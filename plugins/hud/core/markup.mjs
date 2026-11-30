@@ -16,6 +16,7 @@ export const STYLE = {
     not_planned: { color: "inactive" },
     closed: { color: "error" },
     draft: { color: "inactive" },
+    ref: { color: "suggestion" },
     issue: { color: "#a6e3a1" },
     pr: { color: "#cba6f7" },
     workitem: { color: "#89b4fa" },
