@@ -1,16 +1,13 @@
 // The per-tool headers: what each built-in tool's call shows, as a Described (title, stats, body sections). A tool
 // without a header here (MCP tools, the rest) gets the cards' generic one.
-import type { Described, Glyphs, ToolCall } from "../look/types.mjs";
+import type { DescribeContext } from "../cards/generic.mjs";
+import type { Described, ToolCall } from "../look/types.mjs";
 import { edit, notebook, write } from "./edits.mjs";
 import { agent, webFetch, webSearch } from "./remote.mjs";
 import { glob, grep } from "./search.mjs";
 import { bash, read } from "./shell.mjs";
 
-// Declared here until the cards' generic.mts (unit S1) lands; the same shape as its export.
-export interface DescribeContext {
-  readonly cwd: string | null;
-  readonly glyphs: Glyphs;
-}
+export type { DescribeContext };
 
 type Strategy = (
   call: ToolCall,

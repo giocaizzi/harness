@@ -11,7 +11,10 @@ import { hairline } from '../core/code/hairline.mjs'
 import { codeFrameSettings } from '../core/code/settings.mjs'
 import { markdownRows } from '../core/markdown/rows.mjs'
 import { markdownSettings } from '../core/markdown/settings.mjs'
-import { drawLine, frameWidth } from './code-frame.mjs'
+import { drawLine, frameWidth, registerCodeFrame } from './code-frame.mjs'
+import { registerCards, startCards } from './cards.mjs'
+import { registerNotices } from './notices.mjs'
+import { registerToolDetail, startToolDetail } from './tool-detail.mjs'
 import { createFacts } from '../core/rewrite/facts.mjs'
 import { fetchState } from '../adapters/forge-state.mjs'
 import { refsRule } from '../core/rewrite/work-items.mjs'
@@ -137,7 +140,13 @@ export function register(on, options = {}) {
   let facts = null
   let settling = false
   registerFooter(on)
-  registerTools(on)
+  // The look features, each its own setting. Tool rows: the detail level first (outermost), then the cards, then
+  // hud's tool row decoration, which draws when both pass the row on.
+  registerToolDetail(on, options)
+  registerCards(on, options)
+  registerTools(on, options)
+  registerCodeFrame(on, options)
+  registerNotices(on, options)
   registerAgents(on)
   registerContext(on)
   let ttlMs = TTL_MS['5m']
@@ -158,6 +167,8 @@ export function register(on, options = {}) {
     await $.command.register({ name: 'subagents', description: 'Show the subagents of this session in a pane' })
     await $.command.register({ name: 'ctx', description: 'Show what fills the context window in a pane' })
     await $.command.register({ name: 'refresh-refs', description: 'Look up the issue and PR states, files and commits in replies again' })
+    await startToolDetail($)
+    startCards($)
     tick?.cancel()
     repoTick?.cancel()
     repoTick = $.clock.every(REPO_REFRESH_MS, () => refreshRepo($))

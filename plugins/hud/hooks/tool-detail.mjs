@@ -35,6 +35,11 @@ function spanText(Text, s) {
 
 const clockOf = (ms) => (ms == null ? '' : new Date(ms).toLocaleTimeString('en-GB', { hour12: false }))
 
+// The level now: this session's /tools override, else the setting.
+async function levelOf($, options) {
+  return parseLevel(await read($, toolDetail)) ?? detailSettings(options).level
+}
+
 async function conciseRow($, e, options) {
   const { Text } = $.ui.resolve(e)
   const p = e.props
@@ -62,11 +67,10 @@ async function conciseRow($, e, options) {
 }
 
 export function registerToolDetail(on, options = {}) {
-  const levelOf = async ($) => parseLevel(await read($, toolDetail)) ?? detailSettings(options).level
 
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
-    const level = await levelOf($)
+    const level = await levelOf($, options)
     if (level === 'detailed') return next(e)
     if (level === 'hidden' && !e.props.isErrored) return $.ui.resolve(e).Box({})
     return conciseRow($, e, options)
@@ -74,13 +78,13 @@ export function registerToolDetail(on, options = {}) {
 
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
-    if ((await levelOf($)) === 'detailed') return next(e)
+    if ((await levelOf($, options)) === 'detailed') return next(e)
     return $.ui.resolve(e).Box({})
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
-    const level = await levelOf($)
+    const level = await levelOf($, options)
     const unfold = (e) => next({ ...e, props: { ...e.props, isExpanded: true } })
     if (level === 'concise') return unfold(e)
     if (level === 'hidden') return e.props.isCallsOnly === false ? unfold(e) : $.ui.resolve(e).Box({})

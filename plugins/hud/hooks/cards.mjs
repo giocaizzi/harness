@@ -3,6 +3,7 @@
 // own rows draw (and tools.mjs's row hook after them).
 import { atom, read } from "claude-code";
 import { card, compact, frame } from "../core/cards/card.mjs";
+import { cut } from "../core/look/text.mjs";
 import { cardSettings } from "../core/cards/settings.mjs";
 import { generic } from "../core/cards/generic.mjs";
 import { describe } from "../core/headers/describe.mjs";
@@ -77,9 +78,11 @@ const lineText = (ui, line, extra = {}) =>
   });
 
 // An edge or divider: `left ─── label ───…─ right`. The hairline Box takes what the label leaves.
-function edge(ui, f, left, right, label, tone) {
+// The label is cut to the room first, so the edge stays one row; the hairline grows from nothing into what is left.
+function edge(ui, f, left, right, label, tone, room) {
   const { Box, Text } = ui;
   const hair = Box({
+    width: 0,
     flexGrow: 1,
     height: 1,
     overflow: "hidden",
@@ -97,8 +100,9 @@ function edge(ui, f, left, right, label, tone) {
   return Box({
     flexDirection: "row",
     children: [
-      Text({ color: tone, children: [`${left}${f.h.repeat(3)} `] }),
-      Box({ flexShrink: 1, children: [lineText(ui, label, { color: tone })] }),
+      Text({ color: tone, children: [`${left}${f.h.repeat(3)}`] }),
+      Text({ children: [" "] }),
+      Box({ flexShrink: 0, children: [lineText(ui, cut(label, room))] }),
       Text({ color: tone, children: [" "] }),
       hair,
       Text({ color: tone, children: [right] }),
@@ -118,18 +122,19 @@ function contentRow(ui, f, line, tone) {
   });
 }
 
-function drawCard(ui, c, f) {
-  const children = [edge(ui, f, f.tl, f.tr, c.top, c.tone)];
+function drawCard(ui, c, f, room) {
+  const children = [edge(ui, f, f.tl, f.tr, c.top, c.tone, room)];
   c.sections.forEach((s, i) => {
     if (s.label !== undefined || i > 0)
       children.push(
-        edge(ui, f, f.lt, f.rt, s.label ? [{ text: s.label }] : [], c.tone),
+        edge(ui, f, f.lt, f.rt, s.label ? [{ text: s.label }] : [], c.tone, room),
       );
     for (const row of s.rows) children.push(contentRow(ui, f, row, c.tone));
   });
-  children.push(edge(ui, f, f.bl, f.br, c.bottom, c.tone));
+  children.push(edge(ui, f, f.bl, f.br, c.bottom, c.tone, room));
   return ui.Box({
     flexDirection: "column",
+    marginTop: 1,
     ...(c.fill ? { backgroundColor: c.fill } : {}),
     children,
   });
@@ -138,6 +143,7 @@ function drawCard(ui, c, f) {
 const drawBlock = (ui, lines) =>
   ui.Box({
     flexDirection: "column",
+    marginTop: 1,
     children: lines.map((l) => lineText(ui, l)),
   });
 
@@ -171,7 +177,8 @@ export function registerCards(on, options) {
     const full = hunks
       ? { ...c, sections: [...c.sections, { rows: diffRows(hunks, diffs) }] }
       : c;
-    return drawCard(ui, full, frame(cfg.border));
+    // The label leaves room for the corners, the `─── ` lead and a few cells of hairline.
+    return drawCard(ui, full, frame(cfg.border), Math.max(10, (e.viewport?.columns ?? 80) - 12));
   }).catch(($, e, next) => next(e));
 
   on("ui.render", { component: "ToolResult" }, async ($, e, next) => {
