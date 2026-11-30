@@ -7,6 +7,11 @@ import { registerContext } from './context.mjs'
 import { registerFooter } from './footer.mjs'
 import { linkRepo } from '../core/forge/links.mjs'
 import { toTree } from '../core/markup.mjs'
+import { hairline } from '../core/code/hairline.mjs'
+import { codeFrameSettings } from '../core/code/settings.mjs'
+import { markdownRows } from '../core/markdown/rows.mjs'
+import { markdownSettings } from '../core/markdown/settings.mjs'
+import { drawLine, frameWidth } from './code-frame.mjs'
 import { createFacts } from '../core/rewrite/facts.mjs'
 import { fetchState } from '../adapters/forge-state.mjs'
 import { refsRule } from '../core/rewrite/work-items.mjs'
@@ -289,6 +294,20 @@ export function register(on, options = {}) {
         settling = false
         $.ui.invalidate('ui.render')
       })
+    }
+    // Markdown styling draws every line itself, so it also runs when the rewrites changed nothing; the expanded
+    // summary view (ctrl+o) keeps the engine's own.
+    if (markdownSettings(options).enabled && !e.props.isSummary) {
+      const el = $.ui.resolve(e)
+      const columns = e.viewport?.columns
+      const frame = codeFrameSettings(options)
+      const look = { row: markdownRows(el, columns ?? 0) }
+      if (frame.enabled)
+        look.fence = (lang, src) => {
+          const h = hairline(lang, frameWidth(frame.width, columns))
+          return [drawLine(el.Text, h.top), el.Code({ source: src, language: lang || undefined }), drawLine(el.Text, h.bottom)]
+        }
+      return toTree(text, el, { first: e.props.isFirstOfReply, columns, look })
     }
     if (text === e.props.text) return next(e)
     return toTree(text, $.ui.resolve(e), { first: e.props.isFirstOfReply, columns: e.viewport?.columns }) ?? next({ ...e, props: { ...e.props, text } })
