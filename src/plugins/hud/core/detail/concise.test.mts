@@ -39,6 +39,27 @@ void test("the none glyph set skips the glyph and its separator", () => {
   );
 });
 
+void test("without a glyph an error or interrupted call still says so", () => {
+  const none = { ...base, glyph: "" };
+  const failed = conciseLine({ ...none, status: "error" });
+  assert.equal(plain(failed), "13:47:02 · Bash · ls -la src · 27ms · failed");
+  assert.deepEqual(failed.at(-1), { text: "failed", tone: "error" });
+  const stopped = conciseLine({ ...none, status: "interrupted" });
+  assert.equal(
+    plain(stopped),
+    "13:47:02 · Bash · ls -la src · 27ms · interrupted",
+  );
+  assert.deepEqual(stopped.at(-1), { text: "interrupted", tone: "warning" });
+  assert.equal(
+    plain(conciseLine({ ...none, status: "ok" })),
+    "13:47:02 · Bash · ls -la src · 27ms",
+  );
+  assert.equal(
+    plain(conciseLine({ ...base, status: "error" })).includes("failed"),
+    false,
+  );
+});
+
 void test("a running call has no elapsed time yet", () => {
   assert.equal(
     plain(conciseLine({ ...base, status: "running", elapsed: "" })),

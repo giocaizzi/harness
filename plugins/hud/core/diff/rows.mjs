@@ -108,7 +108,7 @@ function render(row, g) {
         ...body(row, bg, mark),
     ];
 }
-// At most `hunks` hunks and `rows` rows are drawn, then one dim row counts every row left out.
+// At most `hunks` hunks and `rows` rows are drawn, then one dim row counts the content rows left out.
 export function diffRows(hunks, cfg) {
     const all = [];
     hunks.forEach((hunk, index) => {
@@ -123,8 +123,14 @@ export function diffRows(hunks, cfg) {
     const highest = Math.max(0, ...shown.map((row) => row.num ?? 0));
     const g = Math.max(3, String(highest).length) + 1;
     const lines = shown.map((row) => render(row, g));
-    const left = all.length - shown.length;
+    const content = (rows) => rows.filter((row) => row.kind !== "gap").length;
+    const left = content(all) - content(shown);
     if (left > 0)
-        lines.push([{ text: `… ${String(left)} more lines`, dim: true }]);
+        lines.push([
+            {
+                text: `… ${String(left)} more line${left === 1 ? "" : "s"}`,
+                dim: true,
+            },
+        ]);
     return lines;
 }

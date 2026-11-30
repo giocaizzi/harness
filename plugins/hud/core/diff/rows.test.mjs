@@ -120,7 +120,7 @@ void test("the hunk limit leaves later hunks out and counts them", () => {
     assert.deepEqual(text(hunks, { hunks: 1, rows: 40 }), [
         "   1│a",
         "   2│b",
-        "… 6 more lines",
+        "… 4 more lines",
     ]);
 });
 void test("the row limit cuts and counts every row left out", () => {
@@ -202,9 +202,7 @@ void test("blank context closing a hunk is not drawn", () => {
     };
     assert.deepEqual(text([edge]), [" 999│a"]);
 });
-// xfail (strict): the dim count adds the gap row between hunks to the lines left out, so one hidden one-row hunk is
-// reported as "… 2 more lines". Fails once fixed: then drop the assert.throws.
-void test("xfail: a hidden hunk's gap row is not counted as a line left out", () => {
+void test("a hidden hunk's gap row is not counted as a line left out", () => {
     const one = (start) => ({
         oldStart: start,
         oldLines: 1,
@@ -212,8 +210,6 @@ void test("xfail: a hidden hunk's gap row is not counted as a line left out", ()
         newLines: 1,
         lines: [" a"],
     });
-    assert.throws(() => {
-        const rows = text([one(1), one(10)], { hunks: 1, rows: 40 });
-        assert.equal(rows.at(-1), "… 1 more line");
-    }, "XPASS: the gap row is no longer counted; make this a plain test");
+    const rows = text([one(1), one(10)], { hunks: 1, rows: 40 });
+    assert.equal(rows.at(-1), "… 1 more line");
 });
