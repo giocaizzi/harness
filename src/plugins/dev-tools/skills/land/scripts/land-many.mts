@@ -41,7 +41,7 @@
 // check (name, workflow, event) is ignored, and a cancelled newest run waits while its workflow still runs on the head, then fails. Exits 0 when every PR merged, 1 otherwise, 2 on usage. Needs gh (no jq).
 // While a PR's required checks are pending, the runs of its head are polled meanwhile (ci-watch's step view: every 3 s for
 // the first minute, then every 30 s here, where ci-watch --pr keeps 15 s, to bound the cost of many PRs; each step-view call has its own
-// 15 s limit, and a hung one skips that poll without holding a round) and each job transition goes to stdout as `  PR <n> · <job line>` (two leading
+// 15 s limit, and a hung one skips that poll, holding a round at most 15 s) and each job transition goes to stdout as `  PR <n> · <job line>` (two leading
 // spaces, so it never reads as a result line); those polls' gh errors are silent and never count against the PR.
 // --interval (1-3600) and --timeout (1-86400) default to LAND_MANY_INTERVAL (30) and LAND_MANY_TIMEOUT (7200) seconds.
 // A round runs on the first PR event (state, head, merge conflict, a check suite completing) on any PR still open,

@@ -6,7 +6,7 @@ import { during, sleepThrough, stepViewOf, } from "../../ci-watch/runtime/stepvi
 import { unavailableLine } from "../core/lines.mjs";
 /** land-many's step-view gap after the first minute: every pending PR polls on its own, so slower than ci-watch --pr's 15 s. */
 const STEP_SLOW_S = 30;
-/** A step-view poll never holds a round: its calls have their own 15 s limit, and a hung one skips that poll. */
+/** A step-view poll holds a round at most 15 s: its calls have their own 15 s limit, and a hung one skips that poll. */
 const stepOptions = (land) => ({
     slowS: STEP_SLOW_S,
     call: makeLimited(land.ctx, STEP_LIMIT_MS),
