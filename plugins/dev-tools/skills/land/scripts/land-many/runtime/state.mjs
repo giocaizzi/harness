@@ -1,4 +1,4 @@
-import { firstLine, lastLine } from "../../ci-watch/core/model.mjs";
+import { firstLine, lastLine } from "../../forge-watch/core/model.mjs";
 import { disarmSuffix, disarms, resultLine } from "../core/lines.mjs";
 export const newEntry = (pr) => ({
     pr,

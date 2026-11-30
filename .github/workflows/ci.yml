@@ -154,11 +154,11 @@ jobs:
         run: |
           node --test --test-reporter=tap tests/wait-pr-ps1.test.mjs | tee tap.txt
           if ! grep -qx '# tests 17' tap.txt || ! grep -qx '# pass 17' tap.txt; then echo "::error::expected 17 wait-pr.ps1 tests to pass"; exit 1; fi
-      # ci-watch (wait-pr.ps1's engine) end to end against a scripted gh.cmd; the 3 POSIX-only tests are not registered here.
+      # forge-watch (wait-pr.ps1's engine) end to end against a scripted gh.cmd; the 3 POSIX-only tests are not registered here.
       - shell: bash
         run: |
-          node --test --test-reporter=tap tests/ci-watch.test.mjs | tee tap.txt
-          if ! grep -qx '# tests 16' tap.txt || ! grep -qx '# pass 16' tap.txt; then echo "::error::expected 16 ci-watch tests to pass"; exit 1; fi
+          node --test --test-reporter=tap tests/forge-watch.test.mjs | tee tap.txt
+          if ! grep -qx '# tests 16' tap.txt || ! grep -qx '# pass 16' tap.txt; then echo "::error::expected 16 forge-watch tests to pass"; exit 1; fi
       - shell: bash
         run: |
           node --test --test-reporter=tap tests/land-scripts-ps1.test.mjs | tee tap.txt

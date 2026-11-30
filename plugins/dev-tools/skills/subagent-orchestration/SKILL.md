@@ -45,9 +45,9 @@ A workflow skill that defines its own gate, question channel, round cap or model
 
 ## Waiting on other agents
 
-A wait ends on every terminal outcome, never on success alone: a loop until a PR merges never returns once a required check fails. Wait on a PR with `land`'s `wait-pr` script, and on a run or commit's CI with its `ci-watch.mjs`; both keep their deadline inside the command. Inside a teammate, wait in the foreground ([collaboration.md](references/collaboration.md#durable-verdicts)).
+A wait ends on every terminal outcome, never on success alone: a loop until a PR merges never returns once a required check fails. Wait on a PR with `land`'s `wait-pr` script, and on a run or commit's CI with its `forge-watch.mjs`; both keep their deadline inside the command. Inside a teammate, wait in the foreground ([collaboration.md](references/collaboration.md#durable-verdicts)).
 
-- **The deadline lives inside the command** (`wait-pr --timeout`, `ci-watch --timeout`, or a loop that counts its polls): the command exiting is what wakes the session. In an interactive Claude Code session the Bash tool's timeout is ignored for a background command; a Monitor wakes the session when its `timeout_ms` expires (at most 30 min).
+- **The deadline lives inside the command** (`wait-pr --timeout`, `forge-watch --timeout`, or a loop that counts its polls): the command exiting is what wakes the session. In an interactive Claude Code session the Bash tool's timeout is ignored for a background command; a Monitor wakes the session when its `timeout_ms` expires (at most 30 min).
 - Where a background exit is not known to wake the session (not checked in Copilot CLI, Codex, opencode or pi), also set that harness's own timer when it has one. After one bounded silent wait, inspect the spoke status and the named process or worktree before waiting again; report a missing or terminal spoke instead of passively waiting.
 - After a network or host drop, check each PR and session before resuming: [references/network-drop.md](references/network-drop.md).
 

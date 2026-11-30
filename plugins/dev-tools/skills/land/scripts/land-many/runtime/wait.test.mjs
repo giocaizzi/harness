@@ -1,7 +1,7 @@
 // land-many's step view between rounds: its own call limit, its slower gap, and nothing new after a signal.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FakeActions, drive, harness, } from "../../ci-watch/runtime/fakes.mjs";
+import { FakeActions, drive, harness, } from "../../forge-watch/runtime/fakes.mjs";
 import { LandMany } from "./run.mjs";
 const HEAD = "e".repeat(40);
 const T0 = Date.parse("2026-01-01T00:00:00Z");
@@ -115,7 +115,7 @@ void test("a hung step-view poll is cut at 15 s and never holds the next round t
     const runs = secondsOf(h, "actions/runs?head_sha=");
     assert.deepEqual(runs.slice(0, 2), [0, 18], runs.join(","));
 });
-void test("after the first minute land-many's step view polls every 30 s, not ci-watch's 15 s", async () => {
+void test("after the first minute land-many's step view polls every 30 s, not forge-watch's 15 s", async () => {
     const { h } = setup(240_000);
     const code = await drive(h.clock, new LandMany(h.deps, config({ interval: 120 })).run());
     assert.equal(code, 0);

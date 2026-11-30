@@ -478,7 +478,7 @@ const PINNED_ENTRIES = [
     "plugins/sounds/hooks/pi.mjs",
     "plugins/dev-tools/pi/subagent.mjs",
     "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mjs",
-    "plugins/dev-tools/skills/land/scripts/ci-watch.mjs",
+    "plugins/dev-tools/skills/land/scripts/forge-watch.mjs",
     "plugins/dev-tools/skills/land/scripts/land-many.mjs",
 ];
 function checkPinnedEntries(r) {

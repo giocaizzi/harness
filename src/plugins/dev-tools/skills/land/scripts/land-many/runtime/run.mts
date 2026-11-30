@@ -1,8 +1,8 @@
 // One land-many run from its first read to its exit code, over injected gh, clock and output.
-import { isRecord, parseJson, text } from "../../ci-watch/core/model.mjs";
-import { Hung, makeCall } from "../../ci-watch/runtime/call.mjs";
-import type { Call, Ctx, Deps, Gh } from "../../ci-watch/runtime/ports.mjs";
-import { requiredChecks } from "../../ci-watch/runtime/prchecks.mjs";
+import { isRecord, parseJson, text } from "../../forge-watch/core/model.mjs";
+import { Hung, makeCall } from "../../forge-watch/runtime/call.mjs";
+import type { Call, Ctx, Deps, Gh } from "../../forge-watch/runtime/ports.mjs";
+import { requiredChecks } from "../../forge-watch/runtime/prchecks.mjs";
 import type { Config } from "../core/args.mjs";
 import { exitLine, timeoutWhat } from "../core/lines.mjs";
 import { round } from "./round.mjs";

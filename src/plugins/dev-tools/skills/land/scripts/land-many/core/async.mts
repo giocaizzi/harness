@@ -1,5 +1,5 @@
 // The reply of the merge-async REST API (the request, or a poll of it) and what each reply means for a PR.
-import { isRecord, parseJson } from "../../ci-watch/core/model.mjs";
+import { isRecord, parseJson } from "../../forge-watch/core/model.mjs";
 
 /** The reply's fields, "-" where it has none. */
 export interface AsyncReply {

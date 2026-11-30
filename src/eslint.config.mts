@@ -6,7 +6,7 @@ import tseslint from "typescript-eslint";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const plugins = ["guard", "hud", "mesh", "sounds", "dev-tools"] as const;
 const at = (path: string): string => `src/plugins/${path}`;
-const ciWatch = "dev-tools/skills/land/scripts/ci-watch";
+const forgeWatch = "dev-tools/skills/land/scripts/forge-watch";
 const landMany = "dev-tools/skills/land/scripts/land-many";
 
 // Architecture rules (docs/wip/separation-of-concerns.md). Direction only goes down:
@@ -87,39 +87,43 @@ const layerZones = [
     ),
   ]),
   zone(
-    at(`${ciWatch}/core`),
-    [at(`${ciWatch}/runtime`), at(`${ciWatch}/adapters`), at(`${ciWatch}.mts`)],
+    at(`${forgeWatch}/core`),
+    [
+      at(`${forgeWatch}/runtime`),
+      at(`${forgeWatch}/adapters`),
+      at(`${forgeWatch}.mts`),
+    ],
     "core is pure and imports nothing above it. Pass what you need in as an argument.",
   ),
   zone(
-    at(`${ciWatch}/runtime`),
-    [at(`${ciWatch}/adapters`), at(`${ciWatch}.mts`)],
+    at(`${forgeWatch}/runtime`),
+    [at(`${forgeWatch}/adapters`), at(`${forgeWatch}.mts`)],
     "runtime is host-neutral: gh, the clock and the log files come in through its ports, and nothing imports the entry file.",
   ),
   zone(
-    at(`${ciWatch}/adapters`),
-    at(`${ciWatch}.mts`),
+    at(`${forgeWatch}/adapters`),
+    at(`${forgeWatch}.mts`),
     "adapters never import the entry file. Put the shared code in runtime/ or adapters/.",
   ),
   zone(
     at(`${landMany}/core`),
     [
       at(`${landMany}/runtime`),
-      at(`${ciWatch}/runtime`),
-      at(`${ciWatch}/adapters`),
+      at(`${forgeWatch}/runtime`),
+      at(`${forgeWatch}/adapters`),
       at(`${landMany}.mts`),
     ],
-    "core is pure and imports nothing above it (it may use ci-watch's core). Pass what you need in as an argument.",
+    "core is pure and imports nothing above it (it may use forge-watch's core). Pass what you need in as an argument.",
   ),
   zone(
     at(`${landMany}/runtime`),
-    [at(`${ciWatch}/adapters`), at(`${landMany}.mts`)],
-    "runtime is host-neutral: gh and the clock come in through ci-watch's ports, and nothing imports the entry file.",
+    [at(`${forgeWatch}/adapters`), at(`${landMany}.mts`)],
+    "runtime is host-neutral: gh and the clock come in through forge-watch's ports, and nothing imports the entry file.",
   ),
   zone(
-    at(ciWatch),
+    at(forgeWatch),
     [at(landMany), at(`${landMany}.mts`)],
-    "ci-watch is the engine land-many builds on: it never imports land-many.",
+    "forge-watch is the engine land-many builds on: it never imports land-many.",
   ),
   zone(
     ["src/scripts", "src/tests"],
@@ -235,7 +239,7 @@ export default defineConfig(
       "plugins/mesh/skills/*/scripts/mesh.mts",
       "plugins/dev-tools/pi/subagent.mts",
       "plugins/guard/runtime/services/checker-run.mts",
-      "plugins/dev-tools/skills/land/scripts/ci-watch.mts",
+      "plugins/dev-tools/skills/land/scripts/forge-watch.mts",
       "plugins/dev-tools/skills/land/scripts/land-many.mts",
       "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mts",
       "plugins/dev-tools/skills/host-hygiene/scripts/memory-lint.mts",

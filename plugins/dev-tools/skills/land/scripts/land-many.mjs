@@ -39,8 +39,8 @@
 // failing 3 polls in a row; TIMEOUT names what it waited on (pending required checks, running workflows, gh's
 // refusal, a merge-async request still pending). A cancelled run superseded by a newer, non-skipped run of the same
 // check (name, workflow, event) is ignored, and a cancelled newest run waits while its workflow still runs on the head, then fails. Exits 0 when every PR merged, 1 otherwise, 2 on usage. Needs gh (no jq).
-// While a PR's required checks are pending, the runs of its head are polled meanwhile (ci-watch's step view: every 3 s for
-// the first minute, then every 30 s here, where ci-watch --pr keeps 15 s, to bound the cost of many PRs; each step-view call has its own
+// While a PR's required checks are pending, the runs of its head are polled meanwhile (forge-watch's step view: every 3 s for
+// the first minute, then every 30 s here, where forge-watch --pr keeps 15 s, to bound the cost of many PRs; each step-view call has its own
 // 15 s limit, and a hung one skips that poll, holding a round at most 15 s) and each job transition goes to stdout as `  PR <n> · <job line>` (two leading
 // spaces, so it never reads as a result line); those polls' gh errors are silent and never count against the PR.
 // --interval (1-3600) and --timeout (1-86400) default to LAND_MANY_INTERVAL (30) and LAND_MANY_TIMEOUT (7200) seconds.
@@ -50,11 +50,11 @@
 // only, accounts with event subscriptions) it says so once on stderr (quoting gh's last stderr line: the first is its
 // status line) and polls each interval. A listener still running 5 s after its --timeout is stopped and counts as
 // unavailable. The listen resource is the PR's own `url`.
-import { systemClock } from "./ci-watch/adapters/clock.mjs";
-import { localGit } from "./ci-watch/adapters/git.mjs";
-import { createGh } from "./ci-watch/adapters/gh.mjs";
-import { flushOutput } from "./ci-watch/adapters/flush.mjs";
-import { createLogs } from "./ci-watch/adapters/logs.mjs";
+import { systemClock } from "./forge-watch/adapters/clock.mjs";
+import { localGit } from "./forge-watch/adapters/git.mjs";
+import { createGh } from "./forge-watch/adapters/gh.mjs";
+import { flushOutput } from "./forge-watch/adapters/flush.mjs";
+import { createLogs } from "./forge-watch/adapters/logs.mjs";
 import { parseArgs, USAGE } from "./land-many/core/args.mjs";
 import { LandMany } from "./land-many/runtime/run.mjs";
 const label = "land-many";

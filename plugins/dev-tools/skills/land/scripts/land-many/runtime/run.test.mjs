@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { FakeActions, drive, harness, } from "../../ci-watch/runtime/fakes.mjs";
+import { FakeActions, drive, harness, } from "../../forge-watch/runtime/fakes.mjs";
 import { LandMany } from "./run.mjs";
 const HEAD = "f".repeat(40);
 const config = (over = {}) => ({
@@ -141,5 +141,5 @@ void test("a gh that is not a repo view ends the run with exit 1", async () => {
     const h = harness(() => ({ code: 1, stderr: "not a repo" }));
     const code = await drive(h.clock, new LandMany(h.deps, config()).run());
     assert.equal(code, 1);
-    assert.deepEqual(h.err, ["ci-watch: gh repo view failed"]);
+    assert.deepEqual(h.err, ["forge-watch: gh repo view failed"]);
 });
