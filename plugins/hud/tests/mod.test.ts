@@ -169,7 +169,7 @@ test('the turn footer adds tokens, cache hit rate and cost after the engine line
   await ui.unmount()
 })
 
-test('a tool row gets a status icon, the edit size and the call time', async ($, on) => {
+test('a tool row gets a status icon, the edit size and the call time', { options: { toolCards: false } }, async ($, on) => {
   const clock = mock.clock(on)
   on('tool.call', async () => {
     await clock.advance(1500)
@@ -265,7 +265,7 @@ const remote = (on) => {
 
 // Under NO_COLOR the rewrite is plain markdown handed to the engine; in colour the reply is a tree of our own, its
 // line with the reference a Text row holding a Link.
-test("a reply's #N links to the issue as plain markdown under NO_COLOR", async ($, on) => {
+test("a reply's #N links to the issue as plain markdown under NO_COLOR", { options: { markdown: false } }, async ($, on) => {
   mock.clock(on)
   mock.env(on, { NO_COLOR: '1' })
   remote(on)
@@ -295,7 +295,7 @@ test("a reply's #N is a coloured link with its kind's colour, and a secret is ma
 
 // A table holding a rewrite is drawn as a table of our own, its cells in colour and linked, every border a Text row
 // or a fixed-width Box so the columns stay straight; a table already drawn in characters is left as written.
-test('a markdown table in a coloured reply keeps its colour and links; a drawn table is left as written', async ($, on) => {
+test('a markdown table in a coloured reply keeps its colour and links; a drawn table is left as written', { options: { markdown: false } }, async ($, on) => {
   mock.clock(on)
   mock.env(on, {})
   remote(on)
@@ -353,7 +353,7 @@ test('/refresh-refs forgets the lookups: a reference whose state failed is looke
 })
 
 const OFF = Object.fromEntries(['replyRefs', 'replyState', 'replySecrets', 'replyUrls', 'replyPaths', 'replyFileLinks', 'replyCommits', 'replyTimes', 'replyStatus'].map((k) => [k, 'off']))
-test('with every reply feature off the reply is left to the engine', { options: OFF }, async ($, on) => {
+test('with every reply feature off the reply is left to the engine', { options: { ...OFF, markdown: false } }, async ($, on) => {
   mock.clock(on)
   mock.env(on, {})
   remote(on)
