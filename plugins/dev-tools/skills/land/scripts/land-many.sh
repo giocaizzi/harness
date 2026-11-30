@@ -29,7 +29,7 @@
 # default branch's required checks; a top layer still open with no autoMergeRequest (GitHub dropped the arming) goes
 # back to the merge-async request on that round. The other batch layers that top covers end when it does. An armed
 # stack whose entry ends FAILED, DIRTY, ERROR or TIMEOUT is disarmed first (disablePullRequestAutoMerge on the top layer, once; the
-# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal), and one still armed when the script exits on INT or TERM is disarmed too. An armed top layer outside the batch that
+# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal), and one still armed when the script exits on HUP, INT or TERM is disarmed too (stderr: `land-many: stack top <n> on exit` and that suffix). An armed top layer outside the batch that
 # was CLOSED ends its layer `FAILED its stack's top layer <n> ended first (CLOSED)`, as in the batch. Any refusal is
 # remembered, never retried for that PR, and the merge-async request goes out as above.
 # One line per PR, as soon as it ends:
@@ -85,11 +85,11 @@ on_signal() {
   local i
   for ((i = 0; i < n; i++)); do
     [ "${done_[i]:-1}" = 0 ] && [ "${sarm[i]:-0}" = 2 ] || continue
-    disarm "$i" >/dev/null; echo "land-many: disarmed ${tgt[i]} on exit" >&2
+    echo "land-many: stack top ${tgt[i]} on exit$(disarm "$i")" >&2
   done
   exit "$1"
 }
-trap cleanup EXIT; trap 'on_signal 130' INT; trap 'on_signal 143' TERM
+trap cleanup EXIT; trap 'on_signal 129' HUP; trap 'on_signal 130' INT; trap 'on_signal 143' TERM
 api_version=2026-03-10 # the REST version whose docs define merge-async
 
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones

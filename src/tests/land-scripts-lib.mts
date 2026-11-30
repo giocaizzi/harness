@@ -1219,15 +1219,15 @@ export function landManyTests(kind: string): void {
       });
       assert.equal(r.code, 143, r.err);
       assert.deepEqual(r.disarms, ["disarm 13"]);
-      assert.match(r.err, /land-many: disarmed 13 on exit/);
+      assert.match(
+        r.err,
+        /land-many: stack top 13 on exit \(auto-merge disarmed\)/,
+      );
     });
 
-  // xfail (strict): pins today's wrong outcome and fails once the fix lands, so the fix turns it into a plain test. A
-  // disarm on exit that gh refuses is still reported `disarmed 13 on exit`, though the stack stays armed and can land
-  // after the script ended: the line should carry the disarm suffix (`auto-merge still armed: <gh error>`), as `finish`
-  // does. The .ps1 `finally` prints the same fixed text after `$null = Invoke-Disarm`.
+  // A disarm on exit that gh refuses says so (the `finish` suffix), never that the stack was disarmed.
   if (kind === "sh")
-    void test(`${kind} land-many: xfail: a refused disarm on TERM is never reported as disarmed`, async () => {
+    void test(`${kind} land-many: a refused disarm on TERM is reported still armed`, async () => {
       const r = await terminated({
         stackAutoMerge: "ok",
         disarm: "refused",
@@ -1238,10 +1238,9 @@ export function landManyTests(kind: string): void {
       assert.deepEqual(r.disarms, ["disarm 13"]);
       assert.match(
         r.err,
-        /land-many: disarmed 13 on exit/,
-        "fixed: drop the xfail and assert the still-armed wording",
+        /land-many: stack top 13 on exit \(auto-merge still armed: .+\)/,
       );
-      assert.doesNotMatch(r.err, /still armed/);
+      assert.doesNotMatch(r.err, /auto-merge disarmed/);
     });
 
   void test(`${kind} land-many: a PR gh refuses as part of a stack arms itself with includeStack, no merge-async`, async () => {

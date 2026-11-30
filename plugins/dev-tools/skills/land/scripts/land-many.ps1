@@ -28,7 +28,7 @@
 # default branch's required checks; a top layer still open with no autoMergeRequest (GitHub dropped the arming) goes
 # back to the merge-async request on that round. The other batch layers that top covers end when it does. An armed
 # stack whose entry ends FAILED, DIRTY, ERROR or TIMEOUT is disarmed first (disablePullRequestAutoMerge on the top layer, once; the
-# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal), and one still armed when the script exits on INT or TERM is disarmed too. An armed top layer outside the batch that
+# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal), and one still armed when the script exits early (Ctrl+C, a terminating error) is disarmed too. An armed top layer outside the batch that
 # was CLOSED ends its layer `FAILED its stack's top layer <n> ended first (CLOSED)`, as in the batch. Any refusal is
 # remembered, never retried for that PR, and the merge-async request goes out as above.
 # One line per PR, as soon as it ends:
@@ -421,7 +421,7 @@ try {
 } finally {
     # An exit on Ctrl+C leaves entries not done: disarm every stack still armed for them, so it cannot land after the script ended.
     for ($i = 0; $i -lt $n; $i++) {
-        if (-not $done[$i] -and $sarm[$i] -eq 2) { $null = Invoke-Disarm $i; [Console]::Error.WriteLine("land-many: disarmed $($tgt[$i]) on exit") }
+        if (-not $done[$i] -and $sarm[$i] -eq 2) { [Console]::Error.WriteLine("land-many: stack top $($tgt[$i]) on exit$(Invoke-Disarm $i)") }
     }
     Close-Listener
     Remove-Item -Force -ErrorAction SilentlyContinue $errFile
