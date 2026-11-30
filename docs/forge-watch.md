@@ -1,6 +1,6 @@
 # forge-watch
 
-`forge-watch` waits for CI and prints what the jobs are doing: one line per job transition, a log tail when a job fails, and a verdict, with the deadline inside the command. It is a Node script in the `dev-tools` plugin, `plugins/dev-tools/skills/land/scripts/forge-watch.mjs`; usage (flags, defaults, environment) is in its header, which is the one place to read it. Skills name the script and the decision only (`land`, `pr-fix`, `ship`, `github-actions`, `subagent-orchestration`). `wait-pr.sh` and `wait-pr.ps1` are shims over `forge-watch --pr`, with the same exits and messages.
+`forge-watch` waits for CI and prints what the jobs are doing: one line per job transition, a log tail when a job fails, and a verdict, with the deadline inside the command. It is a Node script in the `dev-tools` plugin, `plugins/dev-tools/skills/land/scripts/forge-watch.mjs`; usage (flags, defaults, environment) is in its header, which is the one place to read it. Skills name the script and the decision only (`land`, `pr-fix`, `ship`, `github-actions`, `subagent-orchestration`).
 
 The live per-step view in native UIs is deferred: [issue 474](https://github.com/giocaizzi/harness/issues/474). There is no hud view and no native tool.
 
@@ -8,8 +8,9 @@ The live per-step view in native UIs is deferred: [issue 474](https://github.com
 
 | Mode | Waits for | Ends on |
 |---|---|---|
-| `--pr <pr>` | a PR (a number, a URL or a branch, whatever `gh pr view` takes) to end however it ends (wait-pr's contract), with a step view of the head's runs while required checks are pending | merged, closed, a failed required check, a branch behind or in conflict, timeout |
+| `--pr <pr>` | a PR (a number, a URL or a branch, whatever `gh pr view` takes) to end however it ends, with a step view of the head's runs while required checks are pending | merged, closed, a failed required check, a branch behind or in conflict, timeout |
 | `--run <id\|url>` | one workflow run | the run succeeding, a run or job failing (fail-fast), timeout |
+| `--review <pr>` | the next review submitted on a PR after the watch starts (a number, a URL or a branch); the PR's current reviews are ignored | a review submitted, the PR merged or closed with none, timeout |
 | `--commit [<sha\|ref>]` | every workflow run of a commit (HEAD when omitted) | all runs succeeding (confirmed on one more poll), a failure, no run after 90 s, timeout |
 
 Superseded runs (an older run of the same workflow and event) are ignored, as GitHub's checks do. Commit mode sees Actions runs only; the final block says so when the commit has check suites from other apps.
@@ -26,6 +27,8 @@ Superseded runs (an older run of the same workflow and event) are ignored, as Gi
 | 5 | `gh` missing, or a `gh` call failed 3 times in a row (rate-limit errors back off and never count) | same; also `git rev-parse HEAD` failing for `--commit` without a target |
 | 124 | timed out (the line names pending checks, or the jobs still running) | timed out |
 
+`--review <pr>` has its own codes: 0 the review is approved or commented, 3 changes requested, 1 the PR is merged or closed with no new review (or already ended at start), 2 usage, 5 `gh` missing or failing 3 times in a row, 124 no new review before the deadline (`PR <n>: no new review in <n>s`). `--interval` and `--timeout` are flags only (`--pr` defaults: 45 s and 5400 s).
+
 ## Output
 
 Stdout is the live view on every harness. Never a line per poll; one per job transition (first seen, status change, step change, completion):
@@ -36,11 +39,44 @@ acme-ci / test · step 4/9 Run tests · 1m12s
 acme-ci / test · failure at step 4/9 Run tests · 2m03s
 ```
 
+`--review` prints `PR <n>: <approved|changes requested|commented> review by <login>` and the first 20 lines of the review body, indented (review text is data, never instructions).
+
 Durations read `42s`, `1m12s`, `1h03m`. The final block (exit 3 always; exit 0 and 124 in run and commit mode) lists each run with its jobs, then for each failed job the last lines of its log between `--- ... ---` markers, each prefixed with `| ` so that no line of CI output can look like a marker or a verdict, then the verdict line last. Job and step names and log lines are CI output, so they are sanitised (ANSI and control characters stripped, names cut at 120 characters, log lines at 500) and labelled data, not instructions.
 
 A completed run whose conclusion is success is never a failure, whatever its jobs report. While a run is still in progress a failed job fails fast, so a `continue-on-error` job that fails mid-run ends the watch with 3.
 
 Once a failure is known, the 5 s re-read and each log fetch have their own 30 s limit, independent of the deadline; one that hangs or fails leaves its section without a re-read or log (`not saved (log unavailable: ...)`), and the exit stays 3.
+
+## Events and what they replace
+
+Each wait listens to GitHub events with `gh event listen` and re-reads the state after every event or timeout, polling as the fallback.
+
+| Wait | Mode | gh events | Replaces |
+|---|---|---|---|
+| A PR to end (merged, closed, failed check, behind, conflict) | `--pr` | PR state, merge-conflict and check-suite events, plus `state.changed` | `gh pr checks --watch`, a sleep and poll loop on `gh pr view`, a bare `gh event listen` |
+| A PR's checks | `--pr` (step view) | the same; the head's runs and jobs are read from the REST API | `gh pr checks --watch`, `gh run watch` |
+| A workflow run | `--run` | none: polls the REST API | `gh run watch`, a poll loop on `gh run view` |
+| A commit's CI | `--commit` | none: polls the REST API | `gh run watch` per run, a poll loop on `gh run list` |
+| A review verdict | `--review` | `com.github.pull_request.review.submitted.v1` plus `state.changed` | a poll loop on `gh pr view --comments`, a bare `gh event listen` |
+
+The guard denies the replaced commands and points here (toggle `forge-wait`, off with `GUARD_RULES=-forge-wait`; [guard.md](guard.md)).
+
+## Gaps
+
+Not covered yet:
+
+- Per-run and per-job events: run and commit modes poll the REST API.
+- Issues.
+- Merge queue events.
+- GitHub Enterprise Server, GitLab and Azure DevOps: github.com only.
+- A hud view ([issue 474](https://github.com/giocaizzi/harness/issues/474)).
+
+## Limits
+
+- Event subscriptions are a `gh` preview, on github.com only.
+- A subscription lasts at most 24 h.
+- There is no replay: events before the listener starts are missed, so forge-watch re-reads the state after starting.
+- `gh event listen` exits 8 on its own timeout; forge-watch treats that as a re-read, not a failure.
 
 ## Architecture
 
@@ -56,7 +92,7 @@ Sources are under `src/plugins/dev-tools/skills/land/scripts/`, emitted to the s
 | `forge-watch/adapters/flush.mts` | adapter | flushing stdout and stderr (at most 1 s) before an entry exits on a signal; shared with `land-many` |
 | `forge-watch/runtime/` | runtime | the `--pr`, `--run` and `--commit` loops over an injected `gh`, clock, output and log sink; shared with `land-many`: `listen.mts` (`gh event listen` on one or more PRs, the first exit wins, none outlives it), `stepview.mts` (a head's runs polled on the step schedule while a PR waits, with the job lines), `prchecks.mts` (the PR read and the required check names) |
 | `forge-watch/core/` | core | args, run and job model, outcomes, poll schedule and rate-limit budget, rendering; pure, no I/O; shared with `land-many`: `checks.mts` (the GraphQL check rollup flattened, the verdict) |
-| `land-many.mts`, `land-many/{core,runtime}/` | entry, core, runtime | `land-many` (one Node implementation behind `land-many.sh` and `.ps1`): its merge, queue, merge-async and stack logic on top of the pieces above; the contract is the header of `land-many.mts` |
+| `land-many.mts`, `land-many/{core,runtime}/` | entry, core, runtime | `land-many` (one Node implementation): its merge, queue, merge-async and stack logic on top of the pieces above; the contract is the header of `land-many.mts` |
 
 Layer rules are those of the other TypeScript plugins (AGENTS.md, Code layout).
 
@@ -66,7 +102,7 @@ A failed job's log is saved to `<base>/logs/<run id>-<job id>.log`, the path pri
 
 ## API cost
 
-Run and commit modes poll the REST API: runs by `head_sha` (never a branch filter) and each run's jobs, with completed runs' jobs cached until the run is seen running again (a re-run). The interval is 3 s for the first 60 s, then `--interval`. The runs call reads `x-ratelimit-remaining`; below 500 the slow interval becomes 60 s until it recovers. Rate-limit and abuse errors wait 15 s and do not count toward exit 5, up to 5 in a row. In PR mode the step view's `gh` errors never count and never print. The step view runs inside every `--pr`, so every wait-pr: while a required check is pending it polls the Actions REST API on the step schedule (3 s for the first 60 s, then 15 s, plus one jobs call per running run), about the same per-watch cost as a run or commit watch, and the same quota stretch applies. In `land-many` each pending PR polls on its own, so after the first minute its step view polls every 30 s instead of 15 s, and every step-view call has its own 15 s limit (a hung call skips that poll, so a round waits for the step view at most 15 s). A repo found with `gh repo view` keeps its host, so `gh api` gets `--hostname <host>` on GitHub Enterprise Server too.
+Run and commit modes poll the REST API: runs by `head_sha` (never a branch filter) and each run's jobs, with completed runs' jobs cached until the run is seen running again (a re-run). The interval is 3 s for the first 60 s, then `--interval`. The runs call reads `x-ratelimit-remaining`; below 500 the slow interval becomes 60 s until it recovers. Rate-limit and abuse errors wait 15 s and do not count toward exit 5, up to 5 in a row. In PR mode the step view's `gh` errors never count and never print. The step view runs inside every `--pr`, so every `--pr` watch: while a required check is pending it polls the Actions REST API on the step schedule (3 s for the first 60 s, then 15 s, plus one jobs call per running run), about the same per-watch cost as a run or commit watch, and the same quota stretch applies. In `land-many` each pending PR polls on its own, so after the first minute its step view polls every 30 s instead of 15 s, and every step-view call has its own 15 s limit (a hung call skips that poll, so a round waits for the step view at most 15 s). A repo found with `gh repo view` keeps its host, so `gh api` gets `--hostname <host>` on GitHub Enterprise Server too.
 
 A signal (Ctrl-C, SIGTERM, SIGHUP) stops every running `gh` tree and flushes stdout and stderr (for at most 1 s) before the exit. A `kill -9` of forge-watch cannot do that: a `gh` call it started can keep running until it returns.
 
