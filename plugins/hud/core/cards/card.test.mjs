@@ -9,6 +9,8 @@ const cfg = {
     border: "round",
     rows: 3,
     fill: true,
+    failFrame: "neutral",
+    timeout: true,
 };
 const call = (status, elapsedMs = null) => ({
     tool: "Bash",

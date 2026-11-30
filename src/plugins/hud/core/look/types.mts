@@ -33,6 +33,8 @@ export interface Span {
   readonly dim?: boolean;
   readonly italic?: boolean;
   readonly underline?: boolean;
+  // When the line is too wide, this span loses cells from its left (`…/dir/`) before the line is cut at its end.
+  readonly shrink?: boolean;
 }
 
 // One terminal row.

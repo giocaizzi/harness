@@ -1,13 +1,17 @@
 // The tool cards feature's settings: whether cards draw, their border, how many body rows they keep and whether a
-// card is filled. A value of the wrong type or out of range falls back to its default.
+// card is filled, whether a failed card keeps a neutral frame (`neutral`) or takes the error tone (`state`, as before),
+// and whether the bottom edge shows a call's timeout after its time. A value of the wrong type or out of range falls back to its default.
 
 export type Border = "round" | "single" | "bold" | "double";
+export type FailFrame = "neutral" | "state";
 
 export interface CardSettings {
   readonly enabled: boolean;
   readonly border: Border;
   readonly rows: number;
   readonly fill: boolean;
+  readonly failFrame: FailFrame;
+  readonly timeout: boolean;
 }
 
 const BORDERS: readonly Border[] = ["round", "single", "bold", "double"];
@@ -34,5 +38,7 @@ export function cardSettings(
     border: border(options.toolCardBorder),
     rows: rowCount(options.toolCardRows),
     fill: bool(options.toolCardFill, true),
+    failFrame: options.toolCardFailFrame === "state" ? "state" : "neutral",
+    timeout: bool(options.toolCardTimeout, true),
   };
 }

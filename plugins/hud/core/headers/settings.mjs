@@ -1,5 +1,8 @@
-// The per-tool headers feature's setting: `toolHeaders` (default on).
+const bool = (v, fallback) => typeof v === "boolean" ? v : fallback;
 export function headerSettings(options) {
-    const value = options.toolHeaders;
-    return { enabled: typeof value === "boolean" ? value : true };
+    return {
+        enabled: bool(options.toolHeaders, true),
+        commandMeta: bool(options.toolCommandMeta, true),
+        pathStyle: options.toolPathStyle === "relative" ? "relative" : "repo",
+    };
 }

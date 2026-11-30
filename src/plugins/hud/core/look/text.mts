@@ -30,6 +30,25 @@ export function cut(line: Line, max: number): Line {
   return out;
 }
 
+// The line in `max` cells: its `shrink` spans lose cells from their left first (an ellipsis in their place), then
+// what is still too wide is cut at the end.
+export function fit(line: Line, max: number): Line {
+  let over = width(line) - max;
+  if (over <= 0) return line;
+  const out = line.map((span): Span => {
+    if (over <= 0 || !span.shrink) return span;
+    const chars = [...span.text];
+    let dropped = 0;
+    let i = 0;
+    while (i < chars.length && dropped < over + 1)
+      dropped += cellWidth(chars[i++] ?? "");
+    if (dropped <= 1) return span;
+    over -= dropped - 1;
+    return { ...span, text: "…" + chars.slice(i).join("") };
+  });
+  return cut(out, max);
+}
+
 // ANSI escapes, OSC sequences and other control characters a Text refuses (C0, DEL and C1).
 const CONTROL =
   /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
