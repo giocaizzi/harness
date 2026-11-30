@@ -1,6 +1,7 @@
 // Small helpers the per-tool headers share: narrowing `unknown` tool input and output, paths relative to the
 // session's cwd, and the few spans every title is built from.
 import { isRecord } from "../look/record.mjs";
+import { colourRows } from "../look/sgr.mjs";
 import { rows } from "../look/text.mjs";
 import type { Hunk, Line, Section, Span } from "../look/types.mjs";
 
@@ -46,8 +47,15 @@ export const bold = (label: string): Span => ({ text: label, bold: true });
 
 export const dim = (s: string): Span => ({ text: s, dim: true });
 
-export const textRows = (s: string, tone?: Span["tone"]): Line[] =>
-  rows(s).map((t) => (tone ? [{ text: t, tone }] : [{ text: t }]));
+// Output rows; with `colour` the output's own SGR colours are kept (look/sgr.mts), `tone` as the base.
+export const textRows = (
+  s: string,
+  tone?: Span["tone"],
+  colour = false,
+): Line[] =>
+  colour
+    ? colourRows(s, tone)
+    : rows(s).map((t) => (tone ? [{ text: t, tone }] : [{ text: t }]));
 
 // An errored call's output is its message as a string.
 export function errorSection(output: unknown, label?: string): Section[] {
