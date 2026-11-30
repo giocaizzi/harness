@@ -84,6 +84,17 @@ void test("a pending review is ignored", async () => {
     const h = setup({ views: [{}, { reviews: [fresh("PENDING")] }] });
     assert.equal(await go(h), 124);
 });
+// x-fail (review of #487): the baseline takes every id, PENDING ones too, so a review that was pending at the start
+// (only its author sees it: the same account as the waiter) and is submitted during the watch is never reported.
+void test("a review pending at the start and submitted during the watch ends it", { todo: "baseline must skip PENDING reviews" }, async () => {
+    const h = setup({
+        views: [
+            { reviews: [fresh("PENDING")] },
+            { reviews: [fresh("CHANGES_REQUESTED", "no")] },
+        ],
+    });
+    assert.equal(await go(h), 3);
+});
 void test("the PR closed during the wait exits 1", async () => {
     const h = setup({ views: [{}, { state: "CLOSED" }] });
     assert.equal(await go(h), 1);

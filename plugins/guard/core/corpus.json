@@ -665,5 +665,9 @@
   ["node /p/forge-watch.mjs --review 5", "allow", "G54", "control: forge-watch --review"],
   ["gh event listen --resource https://github.com/o/r/pull/1 --event com.github.pull_request.review.submitted.v1 --timeout 30m", "allow", "G54", "control: a review listen with its own deadline"],
   ["while true; do sleep 30; date; done", "allow", "G54", "control: a loop with no forge read"],
-  ["gh event subscription list", "allow", "G54", "control: listing subscriptions"]
+  ["gh event subscription list", "allow", "G54", "control: listing subscriptions"],
+  ["gh event listen --resource https://github.com/o/r/pull/1 --event com.github.pull_request.state.changed.v1,com.github.pull_request.check_suite.status.changed.v1 --timeout 45", "allow:forge-listen", "G55", "review #487: forge-listen names com.github.check_suite.status.changed.v1, which gh does not have; gh's event is com.github.pull_request.check_suite.status.changed.v1"],
+  ["gh event listen --help", "allow", "G55", "review #487: reading the help is not a wait"],
+  ["gh run watch --help", "allow", "G55", "review #487: reading the help is not a wait"],
+  ["for f in a b; do echo $f; done && sleep 1 && gh pr view 5", "allow", "G55", "review #487: a loop with no forge read, then one read after a short sleep"]
 ]
