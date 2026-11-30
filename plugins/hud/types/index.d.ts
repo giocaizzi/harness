@@ -8,6 +8,8 @@ declare module 'claude-code' {
       } | null
       activity: string | null
       calls: Record<string, number>
+      starts: Record<string, number>
+      toolDetail: 'detailed' | 'concise' | 'hidden' | null
       turns: { durationMs: number; usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }; usd: number | null; cost: number | null }[]
       agents: { id: string; type: string; description: string; model: string; startedAt: number; endedAt: number | null; state: 'running' | 'done' | 'failed'; tokens: number }[]
       repo: {

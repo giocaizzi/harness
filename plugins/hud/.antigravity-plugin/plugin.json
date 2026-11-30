@@ -1,8 +1,8 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "hud",
-  "version": "0.15.1",
-  "description": "Heads-up display for Claude Code: token-weather band with PR, git and limit forecasts, turn footer, tool rows, spinner, /weather, /subagents and /ctx panes (Claude mod), a two-line status line, and reply rewrites (links, paths, commits, states, pass/fail, secrets, URLs, times) in Claude Code, pi and OMP",
+  "version": "0.16.0",
+  "description": "Heads-up display for Claude Code: token-weather band with PR, git and limit forecasts, turn footer, tool rows, spinner, OMP-style tool cards, concise tool rows, diff gutter, markdown and code frame styling, a Catppuccin Mocha theme, /weather, /subagents and /ctx panes (Claude mod), a two-line status line, and reply rewrites (links, paths, commits, states, pass/fail, secrets, URLs, times) in Claude Code, pi and OMP",
   "author": {
     "name": "giocaizzi",
     "url": "https://github.com/giocaizzi"
@@ -190,6 +190,139 @@
         "both",
         "absolute",
         "relative"
+      ]
+    },
+    "toolCards": {
+      "type": "boolean",
+      "title": "Tools: cards",
+      "description": "Each tool call drawn as a framed card (OMP style): title in the top edge, the output collapsed to its last rows, the time in the bottom edge. Off: the engine's rows.",
+      "required": false,
+      "default": true
+    },
+    "toolCardBorder": {
+      "type": "string",
+      "title": "Tools: card border",
+      "description": "The card frame: round, single, bold or double.",
+      "required": false,
+      "default": "round",
+      "options": [
+        "round",
+        "single",
+        "bold",
+        "double"
+      ]
+    },
+    "toolCardRows": {
+      "type": "number",
+      "title": "Tools: card rows",
+      "description": "Output rows a card shows; the rest is counted in a dim row.",
+      "required": false,
+      "default": 20,
+      "min": 1,
+      "max": 200
+    },
+    "toolCardFill": {
+      "type": "boolean",
+      "title": "Tools: card fill",
+      "description": "A card's background follows its state (running, done, failed), in the theme's message background colours.",
+      "required": false,
+      "default": true
+    },
+    "toolDetail": {
+      "type": "string",
+      "title": "Tools: detail",
+      "description": "detailed: cards (or the engine's rows); concise: one row per call (time, glyph, tool, intent, elapsed); hidden: no tool rows but failed calls. /tools changes it for the session.",
+      "required": false,
+      "default": "detailed",
+      "options": [
+        "detailed",
+        "concise",
+        "hidden"
+      ]
+    },
+    "toolHeaders": {
+      "type": "boolean",
+      "title": "Tools: per-tool headers",
+      "description": "Tool-specific titles and bodies in cards and concise rows: Bash command and output, Edit path and +/- counts, Grep matches per file, Read path, Agent type. Off: the tool name and its input.",
+      "required": false,
+      "default": true
+    },
+    "toolGlyphs": {
+      "type": "string",
+      "title": "Tools: glyphs",
+      "description": "Glyphs in cards, headers and concise rows: nerd (Nerd Font icons), unicode (\u270e \ud83d\udd0d \u21f6) or none.",
+      "required": false,
+      "default": "nerd",
+      "options": [
+        "nerd",
+        "unicode",
+        "none"
+      ]
+    },
+    "diffGutter": {
+      "type": "boolean",
+      "title": "Edits: diff gutter",
+      "description": "An edit drawn as OMP diff rows: line numbers, +/- markers, word changes marked. Off: the engine's diff.",
+      "required": false,
+      "default": true
+    },
+    "diffHunks": {
+      "type": "number",
+      "title": "Edits: diff hunks",
+      "description": "Hunks an edit shows before the rest is counted.",
+      "required": false,
+      "default": 8,
+      "min": 1,
+      "max": 100
+    },
+    "diffRows": {
+      "type": "number",
+      "title": "Edits: diff rows",
+      "description": "Rows an edit shows before the rest is counted.",
+      "required": false,
+      "default": 40,
+      "min": 1,
+      "max": 500
+    },
+    "codeFrame": {
+      "type": "boolean",
+      "title": "Reply: code frame",
+      "description": "Fenced code drawn between hairlines naming its language (\u254c\u254c ts \u254c\u254c) instead of fences.",
+      "required": false,
+      "default": true
+    },
+    "codeFrameWidth": {
+      "type": "number",
+      "title": "Reply: code frame width",
+      "description": "The most columns a hairline takes.",
+      "required": false,
+      "default": 80,
+      "min": 10,
+      "max": 400
+    },
+    "markdown": {
+      "type": "boolean",
+      "title": "Reply: markdown styling",
+      "description": "Headings, lists, quotes, rules and inline code coloured from the theme (OMP style): H1 underlined, H2 and H3 coloured, list markers and the quote bar in accent colours.",
+      "required": false,
+      "default": true
+    },
+    "notices": {
+      "type": "boolean",
+      "title": "Notices: tone",
+      "description": "The notices under the logo coloured by tone: Warning: and Error: lead in the theme's colours, others dim with \u203b.",
+      "required": false,
+      "default": true
+    },
+    "spinner": {
+      "type": "string",
+      "title": "Spinner",
+      "description": "tool: the spinner names the running tool (Running, Editing, Searching); native: the engine's word.",
+      "required": false,
+      "default": "tool",
+      "options": [
+        "tool",
+        "native"
       ]
     }
   }
