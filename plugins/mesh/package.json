@@ -1,6 +1,5 @@
 {
   "name": "@giocaizzi-harness/mesh",
-  "version": "0.1.0",
   "private": true,
   "description": "The session mesh for Oh My Pi: registers the session, and hands peer messages to the model before each prompt and after each tool call.",
   "omp": {

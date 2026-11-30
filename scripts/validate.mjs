@@ -411,6 +411,10 @@ function checkHooks(r) {
             r.fail(`${rel}: invalid JSON: ${msg}`);
             continue;
         }
+        // Copilot CLI (1.0.117) rejects a hooks file without a `hooks` object, a mods-only one included.
+        if (!isRecord(data.hooks)) {
+            r.fail(`${rel}: needs a "hooks" object, {} when it has only modules`);
+        }
         const paths = [];
         if (Array.isArray(data.modules)) {
             for (const m of data.modules) {
@@ -724,6 +728,10 @@ export function ompPackageErrors(pluginsRoot, plugins = OMP_PLUGINS) {
         }
         if (pkg.private !== true) {
             errors.push(`${rel}: must be "private": true`);
+        }
+        // OMP takes a marketplace install's version from the catalog entry first, so a version here is never read and drifts.
+        if ("version" in pkg) {
+            errors.push(`${rel}: must not carry a "version" (OMP reads the marketplace entry's)`);
         }
         const extensions = isRecord(pkg.omp) ? pkg.omp.extensions : undefined;
         if (!Array.isArray(extensions) ||
