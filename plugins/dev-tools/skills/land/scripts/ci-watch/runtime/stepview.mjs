@@ -19,9 +19,9 @@ export class StepView {
         this.poller = createPoller(ctx.call, repo, { kind: "sha", sha: head });
         this.live = new Live({ ...ctx, out });
     }
-    /** One poll: its gh errors never count and never print, they skip the poll. */
-    async poll() {
-        const r = await this.poller.poll();
+    /** One poll (through `through`, ctx.call by default): its gh errors never count and never print, they skip the poll. */
+    async poll(through) {
+        const r = await this.poller.poll(through);
         this.polled = true;
         if (r.ok) {
             this.last = r.views;

@@ -14,7 +14,8 @@ const runSucceeded = (run) => run.status === "completed" &&
 export function assess(views) {
     const failures = [];
     for (const { run, jobs } of views) {
-        const failed = jobs.filter(jobFailed);
+        // A completed run that succeeded wins over its jobs (a `continue-on-error` job reports failure inside it).
+        const failed = runSucceeded(run) ? [] : jobs.filter(jobFailed);
         for (const job of failed)
             failures.push({ run, job });
         if (failed.length === 0 && runFailed(run)) {

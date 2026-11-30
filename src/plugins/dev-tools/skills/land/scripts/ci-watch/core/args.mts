@@ -23,7 +23,9 @@ export const nonEmpty = (v: string | undefined): string | undefined =>
 type Env = Readonly<Record<string, string | undefined>>;
 
 export const usageLine = (label: string): string =>
-  `usage: ${label} [--pr <n> | --run <id|url> | --commit [<sha|ref>]] [--interval <1-3600 s>] [--timeout <1-86400 s>] [--tail <1-200>]`;
+  label === "wait-pr"
+    ? `usage: wait-pr <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]`
+    : `usage: ${label} [--pr <n> | --run <id|url> | --commit [<sha|ref>]] [--interval <1-3600 s>] [--timeout <1-86400 s>] [--tail <1-200>]`;
 
 /** A plain decimal integer from 1 to `max`: no sign, no leading zero, no whitespace. */
 function whole(value: string, max: number): number | undefined {
@@ -78,11 +80,9 @@ function target(raw: Raw): Target | undefined {
   }
   if (mode === "commit") return { mode, ref: positional };
   if (positional === undefined) return undefined;
-  if (mode === "pr") {
-    return /^[1-9][0-9]*$/.test(positional)
-      ? { mode, pr: positional }
-      : undefined;
-  }
+  // A PR is whatever `gh pr view` takes (a number, a URL, a branch), as wait-pr passed it.
+  if (mode === "pr")
+    return positional === "" ? undefined : { mode, pr: positional };
   if (/^[1-9][0-9]*$/.test(positional)) {
     return { mode, id: positional, repo: undefined };
   }

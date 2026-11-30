@@ -40,7 +40,7 @@ export async function watchPr(
   /** The head's runs as the failure left them: the log tails of what failed, before wait-pr's lines. */
   async function showFailure(s: StepView): Promise<void> {
     await clock.sleep(FAIL_FAST_WAIT_MS);
-    await s.poll();
+    await s.poll(ctx.extra);
     if (!s.last) return;
     const overall = assess(s.last);
     const sections =
@@ -119,9 +119,9 @@ export async function watchPr(
           err(
             `${label}: gh pr view ${pr} failed ${String(fails)} times in a row:`,
           );
-          err(
-            v.stderr.trimEnd() || (v.code === 0 ? "unexpected gh output" : ""),
-          );
+          const why =
+            v.stderr.trimEnd() || (v.code === 0 ? "unexpected gh output" : "");
+          if (why !== "") err(why);
           return 5;
         }
       }

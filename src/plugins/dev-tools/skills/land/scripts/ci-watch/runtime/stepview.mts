@@ -2,7 +2,7 @@
 import { repoFromPrUrl, type Repo, type RunView } from "../core/model.mjs";
 import { pollDelayMs } from "../core/schedule.mjs";
 import { createPoller, type Poller } from "./poller.mjs";
-import type { Ctx } from "./ports.mjs";
+import type { Call, Ctx } from "./ports.mjs";
 import { Live } from "./report.mjs";
 
 /** The poll gap after the first minute, in seconds. */
@@ -25,9 +25,9 @@ export class StepView {
     this.live = new Live({ ...ctx, out });
   }
 
-  /** One poll: its gh errors never count and never print, they skip the poll. */
-  async poll(): Promise<void> {
-    const r = await this.poller.poll();
+  /** One poll (through `through`, ctx.call by default): its gh errors never count and never print, they skip the poll. */
+  async poll(through?: Call): Promise<void> {
+    const r = await this.poller.poll(through);
     this.polled = true;
     if (r.ok) {
       this.last = r.views;

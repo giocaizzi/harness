@@ -128,10 +128,14 @@ export function parseChecks(raw) {
     }
     return checks;
 }
-/** `gh repo view --json nameWithOwner`. */
+/** `gh repo view --json nameWithOwner,url`: the slug, and the host when it is not github.com. */
 export function parseRepoView(raw) {
     const v = parseJson(raw);
-    return isRecord(v) ? optional(v.nameWithOwner) : undefined;
+    const slug = isRecord(v) ? optional(v.nameWithOwner) : undefined;
+    if (!isRecord(v) || !slug)
+        return undefined;
+    const host = /^https?:\/\/([^/\s]+)\//.exec(optional(v.url) ?? "")?.[1];
+    return { host: host === "github.com" ? undefined : host, slug };
 }
 /** `GET commits/<ref>`: the full sha. */
 export function parseCommitSha(raw) {

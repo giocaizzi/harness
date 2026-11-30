@@ -82,12 +82,10 @@ async function resolve(
         "repo",
         "view",
         "--json",
-        "nameWithOwner",
+        "nameWithOwner,url",
       ]);
-      const slug = r.code === 0 ? parseRepoView(r.stdout) : undefined;
-      return slug
-        ? { ok: true, value: { host: undefined, slug } }
-        : gap("gh repo view", r.stderr);
+      const found = r.code === 0 ? parseRepoView(r.stdout) : undefined;
+      return found ? { ok: true, value: found } : gap("gh repo view", r.stderr);
     }));
   if (!repo) return undefined;
   if (target.mode === "run") {
@@ -138,16 +136,12 @@ export async function watchRuns(
   /** Commit mode sees Actions runs only: one call at the end says so when other apps report on the commit. */
   async function otherAppsLine(): Promise<void> {
     if (source.kind !== "sha") return;
-    try {
-      const r = await call("gh api", [
-        ...apiArgs(repo),
-        `repos/${repo.slug}/commits/${source.sha}/check-suites?per_page=100`,
-      ]);
-      const others = r.code === 0 ? otherSuites(r.stdout) : 0;
-      if (others > 0) out(otherAppsNote(others));
-    } catch (e) {
-      if (!(e instanceof Hung)) throw e;
-    }
+    const r = await ctx.extra("gh api", [
+      ...apiArgs(repo),
+      `repos/${repo.slug}/commits/${source.sha}/check-suites?per_page=100`,
+    ]);
+    const others = r.code === 0 ? otherSuites(r.stdout) : 0;
+    if (others > 0) out(otherAppsNote(others));
   }
 
   async function finish(
@@ -165,7 +159,7 @@ export async function watchRuns(
   /** Waits 5 s and reads again, so a failure that a retry clears is not reported; then reports with the logs. */
   async function failFast(first: readonly Part[]): Promise<number> {
     await clock.sleep(FAIL_FAST_WAIT_MS);
-    const again = await poller.poll();
+    const again = await poller.poll(ctx.extra);
     let shown = views;
     let failures = first;
     if (again.ok) {

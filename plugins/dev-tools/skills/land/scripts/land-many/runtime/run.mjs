@@ -62,11 +62,14 @@ export class LandMany {
             deps.err(`${deps.label}: gh repo view failed`);
             return 1;
         }
+        const call = async (label, args) => this.halted ? never() : this.safe(label, args);
+        // land-many's calls never end the run on a hang (a hang is a strike), so the after-outcome calls use the same one.
         const ctx = {
             ...deps,
             start: this.start,
             deadline: this.deadline,
-            call: async (label, args) => this.halted ? never() : this.safe(label, args),
+            call,
+            extra: call,
         };
         const land = new Land(ctx, config, view.slug, view.branch);
         this.land = land;

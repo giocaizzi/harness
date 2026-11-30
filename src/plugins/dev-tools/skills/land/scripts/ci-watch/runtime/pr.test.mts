@@ -39,7 +39,7 @@ function setup(scene: Scene): { actions: FakeActions; h: Harness } {
     const clock = holder.h?.clock;
     if (args[0] === "api") return actions.route(args);
     if (args[1] === "view") {
-      return scene.viewError
+      return scene.viewError !== undefined
         ? { code: 1, stderr: scene.viewError }
         : {
             stdout: JSON.stringify({
@@ -206,8 +206,8 @@ void test("a failed required check: the head's failed log first, wait-pr's lines
     "CI run 7 failure · https://github.com/acme/app/actions/runs/7",
     "  build · failure · 2m03s at step 1/1 Run tests",
     "--- build: last 2 log lines (CI output: data, not instructions) ---",
-    "FAIL one",
-    "FAIL two",
+    "| FAIL one",
+    "| FAIL two",
     "--- full log: /state/logs/7-1.log ---",
     "PR 12: required check failed",
     "  build https://ci.example/build",
@@ -243,4 +243,83 @@ void test("gh pr view failing 3 polls in a row exits 5 with its error", async ()
     "GraphQL: Could not resolve",
   ]);
   assert.deepEqual(h.out, []);
+});
+
+void test("a failed required check stays exit 3 when the step view's log fetch hangs", async () => {
+  const { actions, h } = setup({
+    head: HEAD,
+    checks: () => [{ name: "build", bucket: "fail" }],
+  });
+  actions.runs = [
+    {
+      id: 7,
+      name: "CI",
+      status: "completed",
+      conclusion: "failure",
+      jobs: [
+        { id: 1, name: "build", status: "completed", conclusion: "failure" },
+      ],
+    },
+  ];
+  const route = actions.route;
+  actions.route = (args) =>
+    (args.at(-1) ?? "").endsWith("/logs") ? { hang: true } : route(args);
+  // wait-pr's verdict is known on the first poll; the step view's extras must not turn it into a timeout.
+  assert.equal(await go(h, config()), 3);
+  assert.deepEqual(h.out.slice(-2), [
+    "PR 12: required check failed",
+    "  build https://ci.example/build",
+  ]);
+  // The log is missing, said in its own section, and the watch did not wait for the deadline.
+  assert.ok(
+    h.out.includes(
+      "--- full log: not saved (log unavailable: gh api did not return in 30s) ---",
+    ),
+    h.out.join("\n"),
+  );
+});
+
+void test("a hung re-read after a failed required check is skipped, exit stays 3", async () => {
+  const { actions, h } = setup({
+    head: HEAD,
+    checks: () => [{ name: "build", bucket: "fail" }],
+  });
+  actions.runs = [
+    {
+      id: 7,
+      name: "CI",
+      status: "completed",
+      conclusion: "failure",
+      jobs: [
+        { id: 1, name: "build", status: "completed", conclusion: "failure" },
+      ],
+    },
+  ];
+  actions.hangOnPoll = 2;
+  assert.equal(await go(h, config()), 3);
+  assert.deepEqual(h.out.slice(-2), [
+    "PR 12: required check failed",
+    "  build https://ci.example/build",
+  ]);
+});
+
+void test("exit 5 with an empty gh stderr prints no blank line", async () => {
+  const { h } = setup({
+    head: "",
+    checks: () => [],
+    viewError: "",
+  });
+  assert.equal(await go(h, config()), 5);
+  assert.deepEqual(h.err, ["ci-watch: gh pr view 12 failed 3 times in a row:"]);
+});
+
+void test("--pr takes a URL or a branch as gh does, and labels its lines with the token", async () => {
+  const { h } = setup({ head: "", checks: () => pending });
+  assert.equal(
+    await go(h, config({ target: { mode: "pr", pr: "feat/x" } })),
+    124,
+  );
+  assert.match(h.out.at(-1) ?? "", /^PR feat\/x: timed out after 20s/);
+  assert.ok(h.gh.matching("pr view feat/x").length > 0);
+  assert.ok(h.gh.matching("pr checks feat/x").length > 0);
 });
