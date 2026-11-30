@@ -1,7 +1,8 @@
 // Small helpers the per-tool headers share: narrowing `unknown` tool input and output, paths relative to the
 // session's cwd, and the few spans every title is built from.
+import { isRecord } from "../look/record.mjs";
 import { rows } from "../look/text.mjs";
-export const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+export { isRecord };
 export const field = (v, key) => isRecord(v) ? v[key] : undefined;
 export function text(v, key) {
     const value = field(v, key);

@@ -34,6 +34,10 @@ export function cut(line: Line, max: number): Line {
 const CONTROL =
   /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f]/g;
 
+// One line of text a Text accepts: escapes and control characters dropped, tabs and newlines as spaces.
+export const clean = (text: string): string =>
+  text.replace(/[\t\n]/g, " ").replace(CONTROL, "");
+
 // Printable rows of a tool's text output: escapes and control characters dropped, tabs as two spaces, trailing
 // blank rows removed.
 export function rows(text: string): string[] {

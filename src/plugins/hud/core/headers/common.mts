@@ -1,10 +1,10 @@
 // Small helpers the per-tool headers share: narrowing `unknown` tool input and output, paths relative to the
 // session's cwd, and the few spans every title is built from.
+import { isRecord } from "../look/record.mjs";
 import { rows } from "../look/text.mjs";
 import type { Hunk, Line, Section, Span } from "../look/types.mjs";
 
-export const isRecord = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+export { isRecord };
 
 export const field = (v: unknown, key: string): unknown =>
   isRecord(v) ? v[key] : undefined;

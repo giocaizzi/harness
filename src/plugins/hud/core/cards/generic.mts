@@ -1,4 +1,5 @@
 // The card of any tool with no header of its own: its name, what its input asks (one dim row) and its output.
+import { isRecord } from "../look/record.mjs";
 import { rows } from "../look/text.mjs";
 import type {
   Described,
@@ -26,10 +27,6 @@ const INTENT_KEYS = [
 ];
 
 const JSON_MAX = 120;
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 
 function json(v: unknown, space?: number): string {
   try {

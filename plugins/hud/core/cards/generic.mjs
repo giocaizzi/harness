@@ -1,4 +1,5 @@
 // The card of any tool with no header of its own: its name, what its input asks (one dim row) and its output.
+import { isRecord } from "../look/record.mjs";
 import { rows } from "../look/text.mjs";
 // The input fields that say what a call is about, in the order they are tried.
 const INTENT_KEYS = [
@@ -12,9 +13,6 @@ const INTENT_KEYS = [
     "prompt",
 ];
 const JSON_MAX = 120;
-function isRecord(v) {
-    return typeof v === "object" && v !== null && !Array.isArray(v);
-}
 function json(v, space) {
     try {
         return JSON.stringify(v, null, space) || "";
