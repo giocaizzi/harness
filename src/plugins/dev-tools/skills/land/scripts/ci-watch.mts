@@ -1,10 +1,10 @@
-// ci-watch.mjs [--pr <n> | --run <id|url> | --commit [<sha|ref>]] [--interval <s>] [--timeout <s>] [--tail <n>]
+// ci-watch.mjs [--pr <pr> | --run <id|url> | --commit [<sha|ref>]] [--interval <s>] [--timeout <s>] [--tail <n>]
 //
 // Watches CI until it ends, whichever way it ends, and exits with what happened. Run it in the background where the
 // harness has one: the deadline is its own, and exiting is what wakes a session that started it. stdout is the live
 // view: one line per job transition (queued, a new step, done), never one per poll. Needs `gh` on PATH.
 //
-//   --pr <n>        a PR: wait for its state, merge state and required checks (what wait-pr.sh/.ps1 do, as a shim over this)
+//   --pr <pr>       a PR (a number, URL or branch, as gh pr view takes it): wait for its state, merge state and required checks (what wait-pr.sh/.ps1 do, as a shim over this)
 //   --run <id|url>  one Actions run (a URL containing /actions/runs/<id> also picks the repo)
 //   --commit [<x>]  every Actions run of a commit: <x> is a sha, branch or tag; none means local HEAD
 // A mode flag is a boolean and its target the one positional argument, anywhere in argv; no mode and no target mean
@@ -43,14 +43,32 @@ if (!config) {
   process.stderr.write(`${label}: gh not found on PATH\n`);
   process.exitCode = 5;
 } else {
-  // A signal stops every running gh tree before the watch ends.
+  // Stdout to a pipe is asynchronous: wait for the pending writes (at most 1 s) before exiting on a signal.
+  const flush = (): Promise<unknown> =>
+    Promise.race([
+      Promise.all(
+        [process.stdout, process.stderr].map(
+          (s) =>
+            new Promise<void>((resolve) => {
+              s.write("", () => {
+                resolve();
+              });
+            }),
+        ),
+      ),
+      new Promise((resolve) => setTimeout(resolve, 1000)),
+    ]);
+  // A signal stops every running gh tree and flushes the output before the watch ends.
   for (const [signal, code] of [
     ["SIGTERM", 143],
     ["SIGINT", 130],
     ["SIGHUP", 129],
   ] as const) {
     process.on(signal, () => {
-      void gh.stopAll().then(() => process.exit(code));
+      void gh
+        .stopAll()
+        .then(flush)
+        .then(() => process.exit(code));
     });
   }
   process.exitCode = await watch(

@@ -2,7 +2,9 @@
 import { parseRunUrl } from "./model.mjs";
 /** An environment value that is set and not empty. */
 export const nonEmpty = (v) => v === undefined || v === "" ? undefined : v;
-export const usageLine = (label) => `usage: ${label} [--pr <n> | --run <id|url> | --commit [<sha|ref>]] [--interval <1-3600 s>] [--timeout <1-86400 s>] [--tail <1-200>]`;
+export const usageLine = (label) => label === "wait-pr"
+    ? `usage: wait-pr <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]`
+    : `usage: ${label} [--pr <n> | --run <id|url> | --commit [<sha|ref>]] [--interval <1-3600 s>] [--timeout <1-86400 s>] [--tail <1-200>]`;
 /** A plain decimal integer from 1 to `max`: no sign, no leading zero, no whitespace. */
 function whole(value, max) {
     if (!/^[1-9][0-9]{0,4}$/.test(value))
@@ -55,11 +57,9 @@ function target(raw) {
         return { mode, ref: positional };
     if (positional === undefined)
         return undefined;
-    if (mode === "pr") {
-        return /^[1-9][0-9]*$/.test(positional)
-            ? { mode, pr: positional }
-            : undefined;
-    }
+    // A PR is whatever `gh pr view` takes (a number, a URL, a branch), as wait-pr passed it.
+    if (mode === "pr")
+        return positional === "" ? undefined : { mode, pr: positional };
     if (/^[1-9][0-9]*$/.test(positional)) {
         return { mode, id: positional, repo: undefined };
     }

@@ -1,11 +1,16 @@
 // Saves the full log of a failed job where the agent can read it as data: <base>/logs/<run id>-<job id>.log,
-// directories 0700 and files 0600. A base directory that is a symlink, or that someone else owns, is not trusted.
+// directories 0700 and files 0600 (an existing one is tightened). A base directory that is a symlink, or that
+// someone else owns, is not trusted. Logs older than 7 days are deleted before a save.
 import {
+  chmodSync,
   closeSync,
   constants,
+  fchmodSync,
   lstatSync,
   mkdirSync,
   openSync,
+  readdirSync,
+  unlinkSync,
   writeSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -37,10 +42,30 @@ function untrusted(dir: string, platform: NodeJS.Platform): string | undefined {
   const st = lstatSync(dir);
   if (st.isSymbolicLink()) return `${dir} is a symlink`;
   if (!st.isDirectory()) return `${dir} is not a directory`;
-  if (platform !== "win32" && st.uid !== process.getuid?.()) {
-    return `${dir} is owned by another user`;
+  if (platform !== "win32") {
+    if (st.uid !== process.getuid?.()) return `${dir} is owned by another user`;
+    if ((st.mode & 0o077) !== 0) chmodSync(dir, 0o700);
   }
   return undefined;
+}
+
+const MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+
+/** Deletes this dir's `*.log` files older than 7 days: regular files the user owns, never through a symlink. */
+function prune(dir: string, platform: NodeJS.Platform, now: number): void {
+  for (const entry of readdirSync(dir)) {
+    if (!entry.endsWith(".log")) continue;
+    try {
+      const file = join(dir, entry);
+      const st = lstatSync(file);
+      const mine = platform === "win32" || st.uid === process.getuid?.();
+      if (st.isFile() && mine && now - st.mtimeMs > MAX_AGE_MS) {
+        unlinkSync(file);
+      }
+    } catch {
+      // gone or not ours to remove
+    }
+  }
 }
 
 export function createLogs(
@@ -57,6 +82,7 @@ export function createLogs(
           const why = untrusted(dir, platform);
           if (why) return Promise.resolve({ why });
         }
+        prune(logs, platform, Date.now());
         const path = join(logs, `${String(runId)}-${String(jobId)}.log`);
         const flags =
           constants.O_WRONLY |
@@ -65,6 +91,7 @@ export function createLogs(
           ((constants.O_NOFOLLOW as number | undefined) ?? 0);
         const fd = openSync(path, flags, 0o600);
         try {
+          if (platform !== "win32") fchmodSync(fd, 0o600);
           writeSync(fd, text);
         } finally {
           closeSync(fd);

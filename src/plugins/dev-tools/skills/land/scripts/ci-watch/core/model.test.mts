@@ -6,6 +6,7 @@ import {
   parseJobs,
   parseJson,
   parsePrView,
+  parseRepoView,
   parseRuns,
   repoFromPrUrl,
   splitResponse,
@@ -118,6 +119,24 @@ void test("a PR URL gives its repo, and its host only when it is not github.com"
     slug: "acme/app",
   });
   assert.equal(repoFromPrUrl("https://github.com/acme/app"), undefined);
+});
+
+void test("gh repo view gives the slug, and the host only when it is not github.com", () => {
+  const view = (url: string): string =>
+    JSON.stringify({ nameWithOwner: "acme/app", url });
+  assert.deepEqual(parseRepoView(view("https://github.com/acme/app")), {
+    host: undefined,
+    slug: "acme/app",
+  });
+  assert.deepEqual(parseRepoView(view("https://ghe.example/acme/app")), {
+    host: "ghe.example",
+    slug: "acme/app",
+  });
+  assert.deepEqual(parseRepoView('{"nameWithOwner":"acme/app"}'), {
+    host: undefined,
+    slug: "acme/app",
+  });
+  assert.equal(parseRepoView("{}"), undefined);
 });
 
 void test("check suites from other apps are counted", () => {

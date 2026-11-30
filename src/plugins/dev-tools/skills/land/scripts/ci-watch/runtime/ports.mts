@@ -48,6 +48,8 @@ export type Call = (label: string, args: readonly string[]) => Promise<Done>;
 
 export interface Ctx extends Deps {
   call: Call;
+  /** A call after the outcome is known: its own limit, and a hang is a failed call. */
+  extra: Call;
   start: number;
   deadline: number;
 }

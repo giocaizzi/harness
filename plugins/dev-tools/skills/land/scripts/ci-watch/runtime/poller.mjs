@@ -10,15 +10,15 @@ export function createPoller(call, repo, source) {
     // A completed run's jobs do not change: read them once, until the run is seen running again (a re-run).
     const cache = new Map();
     let low = false;
-    const api = (path, headers) => call("gh api", [...apiArgs(repo), ...(headers ? ["-i"] : []), path]);
-    async function jobsOf(run) {
+    const api = (via, path, headers) => via("gh api", [...apiArgs(repo), ...(headers ? ["-i"] : []), path]);
+    async function jobsOf(run, via) {
         const cached = cache.get(run.id);
         if (run.status === "completed" && cached)
             return cached;
         cache.delete(run.id);
         const jobs = [];
         for (let page = 1;; page++) {
-            const r = await api(`repos/${repo.slug}/actions/runs/${String(run.id)}/jobs?per_page=100&page=${String(page)}`, false);
+            const r = await api(via, `repos/${repo.slug}/actions/runs/${String(run.id)}/jobs?per_page=100&page=${String(page)}`, false);
             const parsed = r.code === 0 ? parseJobs(parseJson(r.stdout)) : undefined;
             if (!parsed) {
                 return {
@@ -39,11 +39,11 @@ export function createPoller(call, repo, source) {
         get lowQuota() {
             return low;
         },
-        async poll() {
+        async poll(through = call) {
             const path = source.kind === "sha"
                 ? `repos/${repo.slug}/actions/runs?head_sha=${source.sha}&per_page=100`
                 : `repos/${repo.slug}/actions/runs/${source.id}`;
-            const res = await api(path, true);
+            const res = await api(through, path, true);
             if (res.code !== 0)
                 return failure(res);
             const { remaining, body } = splitResponse(res.stdout);
@@ -56,7 +56,7 @@ export function createPoller(call, repo, source) {
                 return { ok: false, error: "unexpected response from gh api" };
             const views = [];
             for (const run of runs) {
-                const jobs = await jobsOf(run);
+                const jobs = await jobsOf(run, through);
                 if (!Array.isArray(jobs))
                     return failure(jobs);
                 views.push({ run, jobs });

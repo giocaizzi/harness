@@ -40,8 +40,8 @@ export async function watchPr(ctx, config, pr) {
         return step;
     }
     /** One step-view poll: its gh errors never count and never print, they skip the poll. */
-    async function pollStep(s) {
-        const r = await s.poller.poll();
+    async function pollStep(s, through) {
+        const r = await s.poller.poll(through);
         s.polled = true;
         if (r.ok) {
             s.last = r.views;
@@ -90,7 +90,7 @@ export async function watchPr(ctx, config, pr) {
     /** The head's runs as the failure left them: the log tails of what failed, before wait-pr's lines. */
     async function showFailure(s) {
         await clock.sleep(FAIL_FAST_WAIT_MS);
-        await pollStep(s);
+        await pollStep(s, ctx.extra);
         if (!s.last)
             return;
         const overall = assess(s.last);
@@ -163,7 +163,9 @@ export async function watchPr(ctx, config, pr) {
                 fails++;
                 if (fails >= 3) {
                     err(`${label}: gh pr view ${pr} failed ${String(fails)} times in a row:`);
-                    err(v.stderr.trimEnd() || (v.code === 0 ? "unexpected gh output" : ""));
+                    const why = v.stderr.trimEnd() || (v.code === 0 ? "unexpected gh output" : "");
+                    if (why !== "")
+                        err(why);
                     return 5;
                 }
             }

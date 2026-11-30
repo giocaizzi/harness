@@ -53,13 +53,13 @@ export async function failureSections(
     const path = `repos/${repo.slug}/actions/jobs/${String(job.id)}/logs`;
     // A log holds ANSI colours, which recent gh refuses to print without this flag (sanitize strips them); an
     // older gh that does not know the flag gets the call again without it.
-    let res = await ctx.call("gh api", [
+    let res = await ctx.extra("gh api", [
       ...apiArgs(repo),
       "--allow-escape-sequences",
       path,
     ]);
     if (res.code !== 0 && res.stderr.includes("unknown flag"))
-      res = await ctx.call("gh api", [...apiArgs(repo), path]);
+      res = await ctx.extra("gh api", [...apiArgs(repo), path]);
     const name = sanitize(job.name, 120);
     if (res.code !== 0) {
       const why = sanitize(res.stderr.trim().split("\n").pop() ?? "", 200);

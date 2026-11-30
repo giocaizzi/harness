@@ -19,7 +19,8 @@ export type PollResult =
 export type Source = { kind: "sha"; sha: string } | { kind: "run"; id: string };
 
 export interface Poller {
-  poll(): Promise<PollResult>;
+  /** Reads the runs and jobs; `through` replaces the deadline-bound call (the re-read after a failure). */
+  poll(through?: Call): Promise<PollResult>;
   /** The rate limit is nearly spent: poll slowly. */
   readonly lowQuota: boolean;
 }
@@ -33,16 +34,17 @@ export function createPoller(call: Call, repo: Repo, source: Source): Poller {
   // A completed run's jobs do not change: read them once, until the run is seen running again (a re-run).
   const cache = new Map<number, Job[]>();
   let low = false;
-  const api = (path: string, headers: boolean): Promise<Done> =>
-    call("gh api", [...apiArgs(repo), ...(headers ? ["-i"] : []), path]);
+  const api = (via: Call, path: string, headers: boolean): Promise<Done> =>
+    via("gh api", [...apiArgs(repo), ...(headers ? ["-i"] : []), path]);
 
-  async function jobsOf(run: Run): Promise<Job[] | Done> {
+  async function jobsOf(run: Run, via: Call): Promise<Job[] | Done> {
     const cached = cache.get(run.id);
     if (run.status === "completed" && cached) return cached;
     cache.delete(run.id);
     const jobs: Job[] = [];
     for (let page = 1; ; page++) {
       const r = await api(
+        via,
         `repos/${repo.slug}/actions/runs/${String(run.id)}/jobs?per_page=100&page=${String(page)}`,
         false,
       );
@@ -65,12 +67,12 @@ export function createPoller(call: Call, repo: Repo, source: Source): Poller {
     get lowQuota() {
       return low;
     },
-    async poll() {
+    async poll(through = call) {
       const path =
         source.kind === "sha"
           ? `repos/${repo.slug}/actions/runs?head_sha=${source.sha}&per_page=100`
           : `repos/${repo.slug}/actions/runs/${source.id}`;
-      const res = await api(path, true);
+      const res = await api(through, path, true);
       if (res.code !== 0) return failure(res);
       const { remaining, body } = splitResponse(res.stdout);
       if (remaining !== undefined) low = quotaLow(remaining);
@@ -80,7 +82,7 @@ export function createPoller(call: Call, repo: Repo, source: Source): Poller {
       if (!runs) return { ok: false, error: "unexpected response from gh api" };
       const views: RunView[] = [];
       for (const run of runs) {
-        const jobs = await jobsOf(run);
+        const jobs = await jobsOf(run, through);
         if (!Array.isArray(jobs)) return failure(jobs);
         views.push({ run, jobs });
       }

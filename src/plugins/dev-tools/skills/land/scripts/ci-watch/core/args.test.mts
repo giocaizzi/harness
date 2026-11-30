@@ -85,8 +85,7 @@ const usageCases: [string, string[]][] = [
   ["two positionals", ["--pr", "12", "13"]],
   ["an unknown flag", ["--pr", "12", "--frobnicate"]],
   ["a flag missing its value", ["--pr", "12", "--interval"]],
-  ["a PR with a leading zero", ["--pr", "012"]],
-  ["a PR that is not a number", ["--pr", "x1"]],
+  ["a PR that is an empty token", ["--pr", ""]],
   [
     "a run that is neither an id nor a run URL",
     ["--run", "https://github.com/acme/app/pull/3"],
@@ -132,6 +131,21 @@ void test("the limits themselves are valid", () => {
   assert.deepEqual([c?.interval, c?.timeout, c?.tail], [3600, 86400, 200]);
 });
 
-void test("the usage line names the program", () => {
-  assert.match(usageLine("wait-pr"), /^usage: wait-pr \[--pr <n> \| --run/);
+void test("--pr takes any token gh pr view takes: a number, a URL or a branch", () => {
+  for (const pr of [
+    "012",
+    "x1",
+    "https://github.com/acme/app/pull/3",
+    "feat/x",
+  ]) {
+    assert.deepEqual(parse(["--pr", pr])?.target, { mode: "pr", pr });
+  }
+});
+
+void test("wait-pr's usage line is its original one, any other label gets ci-watch's", () => {
+  assert.equal(
+    usageLine("wait-pr"),
+    "usage: wait-pr <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]",
+  );
+  assert.match(usageLine("ci-watch"), /^usage: ci-watch \[--pr <n> \| --run/);
 });

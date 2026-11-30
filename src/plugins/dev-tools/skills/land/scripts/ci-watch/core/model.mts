@@ -185,10 +185,13 @@ export function parseChecks(raw: string): Check[] {
   return checks;
 }
 
-/** `gh repo view --json nameWithOwner`. */
-export function parseRepoView(raw: string): string | undefined {
+/** `gh repo view --json nameWithOwner,url`: the slug, and the host when it is not github.com. */
+export function parseRepoView(raw: string): Repo | undefined {
   const v = parseJson(raw);
-  return isRecord(v) ? optional(v.nameWithOwner) : undefined;
+  const slug = isRecord(v) ? optional(v.nameWithOwner) : undefined;
+  if (!isRecord(v) || !slug) return undefined;
+  const host = /^https?:\/\/([^/\s]+)\//.exec(optional(v.url) ?? "")?.[1];
+  return { host: host === "github.com" ? undefined : host, slug };
 }
 
 /** `GET commits/<ref>`: the full sha. */

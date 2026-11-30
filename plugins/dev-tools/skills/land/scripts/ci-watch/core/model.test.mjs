@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { otherSuites, parseChecks, parseJobs, parseJson, parsePrView, parseRuns, repoFromPrUrl, splitResponse, } from "./model.mjs";
+import { otherSuites, parseChecks, parseJobs, parseJson, parsePrView, parseRepoView, parseRuns, repoFromPrUrl, splitResponse, } from "./model.mjs";
 void test("a job's zero times are unknown and a missing steps list is empty", () => {
     const page = parseJobs({
         total_count: 2,
@@ -85,6 +85,22 @@ void test("a PR URL gives its repo, and its host only when it is not github.com"
         slug: "acme/app",
     });
     assert.equal(repoFromPrUrl("https://github.com/acme/app"), undefined);
+});
+void test("gh repo view gives the slug, and the host only when it is not github.com", () => {
+    const view = (url) => JSON.stringify({ nameWithOwner: "acme/app", url });
+    assert.deepEqual(parseRepoView(view("https://github.com/acme/app")), {
+        host: undefined,
+        slug: "acme/app",
+    });
+    assert.deepEqual(parseRepoView(view("https://ghe.example/acme/app")), {
+        host: "ghe.example",
+        slug: "acme/app",
+    });
+    assert.deepEqual(parseRepoView('{"nameWithOwner":"acme/app"}'), {
+        host: undefined,
+        slug: "acme/app",
+    });
+    assert.equal(parseRepoView("{}"), undefined);
 });
 void test("check suites from other apps are counted", () => {
     assert.equal(otherSuites(JSON.stringify({

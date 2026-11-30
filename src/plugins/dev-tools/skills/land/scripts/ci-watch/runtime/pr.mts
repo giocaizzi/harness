@@ -12,7 +12,7 @@ import { finalBlock, prTimeout, sanitize } from "../core/render.mjs";
 import { FAIL_FAST_WAIT_MS, pollDelayMs } from "../core/schedule.mjs";
 import { Hung } from "./call.mjs";
 import { createPoller, type Poller } from "./poller.mjs";
-import type { Ctx } from "./ports.mjs";
+import type { Call, Ctx } from "./ports.mjs";
 import { Live, failureSections } from "./report.mjs";
 
 const EVENTS = [
@@ -67,8 +67,8 @@ export async function watchPr(
   }
 
   /** One step-view poll: its gh errors never count and never print, they skip the poll. */
-  async function pollStep(s: StepView): Promise<void> {
-    const r = await s.poller.poll();
+  async function pollStep(s: StepView, through?: Call): Promise<void> {
+    const r = await s.poller.poll(through);
     s.polled = true;
     if (r.ok) {
       s.last = r.views;
@@ -126,7 +126,7 @@ export async function watchPr(
   /** The head's runs as the failure left them: the log tails of what failed, before wait-pr's lines. */
   async function showFailure(s: StepView): Promise<void> {
     await clock.sleep(FAIL_FAST_WAIT_MS);
-    await pollStep(s);
+    await pollStep(s, ctx.extra);
     if (!s.last) return;
     const overall = assess(s.last);
     const sections =
@@ -205,9 +205,9 @@ export async function watchPr(
           err(
             `${label}: gh pr view ${pr} failed ${String(fails)} times in a row:`,
           );
-          err(
-            v.stderr.trimEnd() || (v.code === 0 ? "unexpected gh output" : ""),
-          );
+          const why =
+            v.stderr.trimEnd() || (v.code === 0 ? "unexpected gh output" : "");
+          if (why !== "") err(why);
           return 5;
         }
       }

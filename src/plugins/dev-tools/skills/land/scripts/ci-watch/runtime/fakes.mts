@@ -148,6 +148,8 @@ export class FakeActions {
   /** Stderr answers handed out, one per runs poll, before the runs themselves. */
   errors: string[] = [];
   remaining = 5000;
+  /** The host `gh repo view` reports. */
+  host = "github.com";
   logs = new Map<number, string>();
   suites: { app: { slug: string } }[] = [];
   /** Called before each runs poll with its number (1-based): the test moves the runs along here. */
@@ -159,7 +161,12 @@ export class FakeActions {
   route = (args: string[]): Reply => {
     const path = args.at(-1) ?? "";
     if (args[0] === "repo") {
-      return { stdout: JSON.stringify({ nameWithOwner: "acme/app" }) };
+      return {
+        stdout: JSON.stringify({
+          nameWithOwner: "acme/app",
+          url: `https://${this.host}/acme/app`,
+        }),
+      };
     }
     const logs = /actions\/jobs\/(\d+)\/logs$/.exec(path);
     if (logs?.[1]) {
