@@ -518,3 +518,75 @@ void test("WebFetch and WebSearch: framed, result text as body", () => {
   const bare = must(describe(call("WebFetch", { url: "u" }), none));
   assert.equal(plain(bare.title), "Fetch: u");
 });
+
+const meta: DescribeContext = { ...ctx, commandMeta: true };
+const repo: DescribeContext = {
+  ...ctx,
+  cwd: "/home/u/code/app",
+  home: "/home/u",
+  pathStyle: "repo",
+};
+
+void test("Bash with commandMeta: annotated row and exit meta", () => {
+  const failed: ToolCall = {
+    ...call(
+      "Bash",
+      { command: "make t 2>&1 | head -5" },
+      "Exit code 2\nboom",
+      "error",
+    ),
+    elapsedMs: 4200,
+  };
+  const d = must(describe(failed, meta));
+  assert.deepEqual(body(d, 0), ["$ make t +err ↑ first 5  exit 2 · 4.2s"]);
+  assert.equal(at(d, 0, 0, 0)?.text, "$ ");
+  assert.equal(at(d, 0, 0, 1)?.tone, "claude");
+  assert.deepEqual(d.sections[0]?.rows[0]?.at(-1), {
+    text: "exit 2 · 4.2s",
+    tone: "error",
+    keep: true,
+  });
+  assert.equal(d.intent, "make t 2>&1 | head -5");
+  const ok = must(
+    describe(call("Bash", { command: "ls -a" }, { stdout: "" }), meta),
+  );
+  assert.deepEqual(body(ok, 0), ["$ ls -a"]);
+  const multi = must(
+    describe(call("Bash", { command: "a\nb" }, "Exit code 1", "error"), meta),
+  );
+  assert.deepEqual(body(multi, 0), ["$ a  exit 1", "b"]);
+  const off = must(
+    describe(call("Bash", { command: "a | b" }, "x", "error"), ctx),
+  );
+  assert.deepEqual(body(off, 0), ["$ a | b"]);
+});
+
+void test("repo path style: Read, Edit and Write titles", () => {
+  const read = must(
+    describe(call("Read", { file_path: "/home/u/code/app/src/a.ts" }), repo),
+  );
+  assert.equal(plain(read.title), "Read app › src/a.ts");
+  assert.deepEqual(read.title[2], {
+    text: "app › src/",
+    dim: true,
+    shrink: true,
+  });
+  assert.deepEqual(read.title[3], { text: "a.ts" });
+  assert.equal(read.intent, "src/a.ts");
+  const out = must(
+    describe(call("Read", { file_path: "/home/u/.zshrc" }), repo),
+  );
+  assert.equal(plain(out.title), "Read ~/.zshrc");
+  const edit = must(
+    describe(call("Edit", { file_path: "/home/u/code/app/src/a.ts" }), repo),
+  );
+  assert.equal(plain(edit.title), "✎ Edit: app › src/a.ts");
+  assert.equal(edit.intent, "src/a.ts");
+  const write = must(
+    describe(
+      call("Write", { file_path: "/home/u/notes/b.md", content: "x" }),
+      repo,
+    ),
+  );
+  assert.equal(plain(write.title), "✎ Write: ~/notes/b.md");
+});

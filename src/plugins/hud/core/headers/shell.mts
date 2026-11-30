@@ -1,4 +1,5 @@
 // Bash and Read headers.
+import type { DescribeContext } from "../cards/generic.mjs";
 import { rows } from "../look/text.mjs";
 import type { Described, Line, Section, ToolCall } from "../look/types.mjs";
 import {
@@ -6,21 +7,40 @@ import {
   dim,
   errorSection,
   field,
+  lead,
   num,
   plural,
   rel,
   text,
   textRows,
 } from "./common.mjs";
+import { annotate, exitMeta } from "./command.mjs";
+import { pathTitle } from "./paths.mjs";
 
 // Bash: the command, then its output (stdout, stderr in the error tone) once there is some.
-export function bash(call: ToolCall, glyph: string): Described {
+export function bash(
+  call: ToolCall,
+  glyph: string,
+  ctx: DescribeContext,
+): Described {
   const command = text(call.input, "command") ?? "";
   const [first = "", ...rest] = rows(command);
   const head: Line[] = [
     [{ text: glyph ? `${glyph} ${first}` : first }],
     ...rest.map((t): Line => [{ text: t }]),
   ];
+  if (ctx.commandMeta === true) {
+    // Annotated from the printable rows, so the card measures the text it draws.
+    const annotated = annotate(rows(command).join("\n"));
+    if (annotated) head[0] = [...lead(glyph), ...annotated];
+    const meta = exitMeta(call);
+    // The exit and time stay whole at narrow widths; the command is cut instead.
+    if (meta.length && head[0])
+      head[0] = [
+        ...head[0],
+        ...[{ text: "  " }, ...meta].map((m) => ({ ...m, keep: true })),
+      ];
+  }
   const sections: Section[] = [{ rows: head, keep: "head" }];
   const out: Line[] = [
     ...textRows(text(call.output, "stdout") ?? ""),
@@ -40,8 +60,9 @@ export function bash(call: ToolCall, glyph: string): Described {
 }
 
 // Read: one unframed row, a line count when the output says so, the error text when it failed.
-export function read(call: ToolCall, cwd: string | null): Described {
-  const path = rel(text(call.input, "file_path") ?? "", cwd);
+export function read(call: ToolCall, ctx: DescribeContext): Described {
+  const full = text(call.input, "file_path") ?? "";
+  const path = rel(full, ctx.cwd);
   const file = field(call.output, "file");
   const count = num(file, "numLines");
   const start = num(file, "startLine");
@@ -56,7 +77,7 @@ export function read(call: ToolCall, cwd: string | null): Described {
   }
   return {
     framed: false,
-    title: [accent("Read"), { text: " " + path }],
+    title: [accent("Read"), { text: " " }, ...pathTitle(full, ctx)],
     intent: path,
     stats,
     sections: errorSection(call.output),

@@ -1,14 +1,28 @@
-// Bash and Read headers.
 import { rows } from "../look/text.mjs";
-import { accent, dim, errorSection, field, num, plural, rel, text, textRows, } from "./common.mjs";
+import { accent, dim, errorSection, field, lead, num, plural, rel, text, textRows, } from "./common.mjs";
+import { annotate, exitMeta } from "./command.mjs";
+import { pathTitle } from "./paths.mjs";
 // Bash: the command, then its output (stdout, stderr in the error tone) once there is some.
-export function bash(call, glyph) {
+export function bash(call, glyph, ctx) {
     const command = text(call.input, "command") ?? "";
     const [first = "", ...rest] = rows(command);
     const head = [
         [{ text: glyph ? `${glyph} ${first}` : first }],
         ...rest.map((t) => [{ text: t }]),
     ];
+    if (ctx.commandMeta === true) {
+        // Annotated from the printable rows, so the card measures the text it draws.
+        const annotated = annotate(rows(command).join("\n"));
+        if (annotated)
+            head[0] = [...lead(glyph), ...annotated];
+        const meta = exitMeta(call);
+        // The exit and time stay whole at narrow widths; the command is cut instead.
+        if (meta.length && head[0])
+            head[0] = [
+                ...head[0],
+                ...[{ text: "  " }, ...meta].map((m) => ({ ...m, keep: true })),
+            ];
+    }
     const sections = [{ rows: head, keep: "head" }];
     const out = [
         ...textRows(text(call.output, "stdout") ?? ""),
@@ -29,8 +43,9 @@ export function bash(call, glyph) {
     };
 }
 // Read: one unframed row, a line count when the output says so, the error text when it failed.
-export function read(call, cwd) {
-    const path = rel(text(call.input, "file_path") ?? "", cwd);
+export function read(call, ctx) {
+    const full = text(call.input, "file_path") ?? "";
+    const path = rel(full, ctx.cwd);
     const file = field(call.output, "file");
     const count = num(file, "numLines");
     const start = num(file, "startLine");
@@ -44,7 +59,7 @@ export function read(call, cwd) {
     }
     return {
         framed: false,
-        title: [accent("Read"), { text: " " + path }],
+        title: [accent("Read"), { text: " " }, ...pathTitle(full, ctx)],
         intent: path,
         stats,
         sections: errorSection(call.output),

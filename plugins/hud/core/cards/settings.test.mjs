@@ -7,6 +7,8 @@ void test("defaults", () => {
         border: "round",
         rows: 20,
         fill: true,
+        failFrame: "neutral",
+        timeout: true,
     });
 });
 void test("valid values are kept", () => {
@@ -15,7 +17,16 @@ void test("valid values are kept", () => {
         toolCardBorder: "double",
         toolCardRows: 5,
         toolCardFill: false,
-    }), { enabled: false, border: "double", rows: 5, fill: false });
+        toolCardFailFrame: "state",
+        toolCardTimeout: false,
+    }), {
+        enabled: false,
+        border: "double",
+        rows: 5,
+        fill: false,
+        failFrame: "state",
+        timeout: false,
+    });
 });
 void test("wrong types and out-of-range values fall back", () => {
     assert.deepEqual(cardSettings({
@@ -23,7 +34,16 @@ void test("wrong types and out-of-range values fall back", () => {
         toolCardBorder: "dotted",
         toolCardRows: 0,
         toolCardFill: 1,
-    }), { enabled: true, border: "round", rows: 20, fill: true });
+        toolCardFailFrame: "red",
+        toolCardTimeout: "yes",
+    }), {
+        enabled: true,
+        border: "round",
+        rows: 20,
+        fill: true,
+        failFrame: "neutral",
+        timeout: true,
+    });
     assert.equal(cardSettings({ toolCardRows: 201 }).rows, 20);
     assert.equal(cardSettings({ toolCardRows: 1.5 }).rows, 20);
     assert.equal(cardSettings({ toolCardRows: 200 }).rows, 200);

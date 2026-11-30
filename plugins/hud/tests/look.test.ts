@@ -23,13 +23,13 @@ const READ = {
 }
 
 // A session in /repo, and an engine that draws a recognisable row for every component the look features take over.
-async function setup($, on, seen: { expanded?: boolean; during?: () => Promise<void>; env?: Record<string, string> } = {}) {
+async function setup($, on, seen: { expanded?: boolean; during?: () => Promise<void>; env?: Record<string, string>; settings?: Record<string, unknown> } = {}) {
   const clock = mock.clock(on)
   mock.env(on, seen.env ?? {})
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.start', () => ({ cwd: '/repo' }))
   on('command.register', () => ({ value: undefined }))
-  on('settings.read', () => ({ value: {} }))
+  on('settings.read', () => ({ value: seen.settings ?? {} }))
   on('process.run', () => ({ value: { exitCode: 1, stderr: '', stdout: '', isStdoutTruncated: false, isStderrTruncated: false } }))
   // The engine's own tool call: it takes 1.5 s, so the card and the row have a time to show.
   on('tool.call', async () => {
@@ -157,12 +157,12 @@ test('diffGutter: false hands the diff to the engine as a Code element', { optio
   await ui.unmount()
 })
 
-test('a Read is one compact row with its path relative to the session', async ($, on) => {
+test('a Read is one compact row with its path under the session as <repo> › path', async ($, on) => {
   await setup($, on)
   for (const surface of SURFACES) {
     const ui = await draw($, surface, 'ToolUse', READ)
     if (surface === 'terminal') {
-      expect(await text(ui, /✓ Read src\/app\.ts/)).toBeDefined()
+      expect(await text(ui, /✓ Read repo › src\/app\.ts/)).toBeDefined()
       expect(await text(ui, '╭───')).toBeUndefined()
     } else {
       expect(await text(ui, 'engine row Read')).toBeDefined()
@@ -182,7 +182,7 @@ test('toolHeaders: false gives the generic card header in place of the per-tool 
 test('toolGlyphs: none draws no glyph', { options: { toolGlyphs: 'none' } }, async ($, on) => {
   await setup($, on)
   const ui = await draw($, 'terminal', 'ToolUse', READ)
-  expect(await text(ui, /Read src\/app\.ts/)).toBeDefined()
+  expect(await text(ui, /Read repo › src\/app\.ts/)).toBeDefined()
   expect(await text(ui, /[✓✗⋯⊘]/)).toBeUndefined()
   await ui.unmount()
 })
@@ -192,6 +192,86 @@ test('toolCardBorder: double draws the card with double lines', { options: { too
   const ui = await draw($, 'terminal', 'ToolUse', BASH)
   expect(await text(ui, '╔═══')).toBeDefined()
   expect(await text(ui, '╭───')).toBeUndefined()
+  await ui.unmount()
+})
+
+// OMP parity: neutral fail frame, the command row, the timeout and short paths.
+// The colour of the innermost Text that holds the text: a row is a Text of span Texts.
+async function colourOf(ui, t: string | RegExp) {
+  const all = await ui.findAll({ type: 'Text', text: t })
+  return all.at(-1)?.props.color
+}
+
+const FAILED = {
+  ...BASH,
+  input: { command: 'make validate 2>&1 | grep -B2 "ERROR" | head -20', description: 'Validate', timeout: 60000 },
+  output: 'Exit code 2\nboom',
+  isErrored: true,
+}
+
+test('a failed Bash card keeps a neutral frame; the mark, the exit and the error are red', async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', FAILED)
+  expect(await colourOf(ui, /^╭─── $/)).toBe('subtle')
+  expect(await colourOf(ui, /^✗$/)).toBe('error')
+  expect(await text(ui, /make validate \+err → grep -B2 "ERROR" ↑ first 20/)).toBeDefined()
+  expect(await colourOf(ui, /^exit 2 · 1\.5s$/)).toBe('error')
+  expect(await text(ui, '⏱ 1.5s/1m')).toBeDefined()
+  await ui.unmount()
+})
+
+test("toolCardFailFrame: 'state' draws a failed card's frame in the error tone, without a mark", { options: { toolCardFailFrame: 'state' } }, async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', FAILED)
+  expect(await colourOf(ui, /^╭─── $/)).toBe('error')
+  expect(await text(ui, '✗')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('toolCommandMeta: false draws the command as written', { options: { toolCommandMeta: false } }, async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', FAILED)
+  expect(await text(ui, /make validate 2>&1 \| grep -B2 "ERROR" \| head -20/)).toBeDefined()
+  expect(await text(ui, /\+err|exit 2/)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('toolCardTimeout: false shows the elapsed time alone', { options: { toolCardTimeout: false } }, async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', FAILED)
+  expect(await text(ui, '⏱ 1.5s')).toBeDefined()
+  expect(await text(ui, /⏱ 1\.5s\//)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a path under the session is drawn as <repo> › path', async ($, on) => {
+  await setup($, on)
+  const ui = await draw($, 'terminal', 'ToolUse', READ)
+  expect(await text(ui, 'repo › src/')).toBeDefined()
+  expect(await text(ui, 'app.ts')).toBeDefined()
+  await ui.unmount()
+})
+
+test('toolPathStyle: relative keeps the path relative to the session', { options: { toolPathStyle: 'relative' } }, async ($, on) => {
+  await setup($, on)
+  const ui = await draw($, 'terminal', 'ToolUse', READ)
+  expect(await text(ui, ' src/app.ts')).toBeDefined()
+  expect(await text(ui, /›/)).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a long path in a narrow card keeps its file name', async ($, on) => {
+  await setup($, on)
+  const path = '/repo/plugins/hud/core/cards/some/deeper/folder/structure/file-with-a-name.ts'
+  const ui = await $.ui.mount({
+    plugin: 'hud', surface: 'terminal', component: 'ToolUse', requestId: 'tu1', viewport: { columns: 50, rows: 24 },
+    props: { tool_use_id: 'tu1', ...EDIT, input: { ...EDIT.input, file_path: path }, output: { ...EDIT.output, filePath: path } },
+  } as never)
+  expect(await text(ui, 'file-with-a-name.ts')).toBeDefined()
   await ui.unmount()
 })
 
@@ -285,6 +365,95 @@ test('toolCards: false passes a ToolGroup on as the engine has it', { options: {
   expect(seen.expanded).toBe(false)
   await ui.unmount()
 })
+
+test("toolDetail: 'grouped' leaves the rows, results and groups to the engine, with no cards", { options: { toolDetail: 'grouped' } }, async ($, on) => {
+  const seen: { expanded?: boolean } = {}
+  await setup($, on, seen)
+  await ran($, 'tu1')
+  const row = await draw($, 'terminal', 'ToolUse', BASH)
+  expect(await text(row, /engine row Bash/)).toBeDefined()
+  expect(await text(row, '╭───')).toBeUndefined()
+  await row.unmount()
+  const result = await draw($, 'terminal', 'ToolResult', BASH)
+  expect(await text(result, 'engine result Bash')).toBeDefined()
+  await result.unmount()
+  const group = await draw($, 'terminal', 'ToolGroup', GROUP)
+  expect(seen.expanded).toBe(false)
+  await group.unmount()
+})
+
+test('/tools grouped turns the cards off for the session and /tools reset brings them back', async ($, on) => {
+  const seen: { expanded?: boolean } = {}
+  await setup($, on, seen)
+  const card = async () => {
+    const ui = await draw($, 'terminal', 'ToolUse', BASH)
+    const drawn = (await text(ui, '╭───')) !== undefined
+    await ui.unmount()
+    return drawn
+  }
+  expect(await card()).toBe(true)
+  expect((await $.command.run({ command: 'tools', args: 'grouped' })).text).toMatch(/grouped for this session/)
+  expect(await card()).toBe(false)
+  const group = await draw($, 'terminal', 'ToolGroup', GROUP)
+  expect(seen.expanded).toBe(false)
+  await group.unmount()
+  expect((await $.command.run({ command: 'tools', args: 'reset' })).text).toMatch(/detailed \(setting\)/)
+  expect(await card()).toBe(true)
+  expect((await $.command.run({ command: 'tools', args: 'nonsense' })).text).toBe('Usage: /tools grouped|detailed|concise|hidden|reset')
+})
+
+// The focus view: the engine draws a whole turn as one ToolGroup summary line, which hud leaves alone.
+const FOCUS_GROUP = {
+  calls: [
+    { tool: 'Read', input: READ.input, isRunning: false, isErrored: false, isInterrupted: false },
+    { tool: 'Edit', input: EDIT.input, isRunning: false, isErrored: false, isInterrupted: false },
+    { tool: 'Bash', input: BASH.input, isRunning: false, isErrored: true, isInterrupted: false },
+    { tool: 'Grep', input: { pattern: 'x' }, isRunning: false, isErrored: false, isInterrupted: false },
+    { tool: 'Edit', input: EDIT.input, isRunning: false, isErrored: false, isInterrupted: false },
+  ],
+  isActive: false,
+  isExpanded: false,
+  isCallsOnly: false,
+}
+
+for (const options of [{}, { toolDetail: 'concise' }, { toolDetail: 'hidden' }]) {
+  test(`viewMode focus leaves the turn's group to the engine (${JSON.stringify(options)})`, { options }, async ($, on) => {
+    const seen: { expanded?: boolean; settings?: Record<string, unknown> } = { settings: { viewMode: 'focus' } }
+    await setup($, on, seen)
+    const ui = await draw($, 'terminal', 'ToolGroup', FOCUS_GROUP)
+    expect(seen.expanded).toBe(false)
+    expect(await text(ui, 'engine group')).toBeDefined()
+    await ui.unmount()
+  })
+}
+
+// The setting is read once: a /focus toggle in the session is not seen. viewMode focus with the view toggled off: groups
+// stay the engine's, and a call drawn on its own (an Edit) is still a card.
+test('viewMode focus still draws a standalone Edit as a card', async ($, on) => {
+  await setup($, on, { settings: { viewMode: 'focus' } })
+  const ui = await draw($, 'terminal', 'ToolUse', EDIT)
+  expect(await text(ui, /^╭───/)).toBeDefined()
+  await ui.unmount()
+})
+
+// viewMode unset with the view toggled to focus: hud cannot tell, so the turn's group unfolds.
+test('viewMode unset unfolds even a focus-shaped group', async ($, on) => {
+  const seen: { expanded?: boolean } = {}
+  await setup($, on, seen)
+  const ui = await draw($, 'terminal', 'ToolGroup', FOCUS_GROUP)
+  expect(seen.expanded).toBe(true)
+  await ui.unmount()
+})
+
+for (const viewMode of [undefined, 'default', 'verbose']) {
+  test(`viewMode ${String(viewMode)} still unfolds a read group into cards`, async ($, on) => {
+    const seen: { expanded?: boolean; settings?: Record<string, unknown> } = { settings: viewMode ? { viewMode } : {} }
+    await setup($, on, seen)
+    const ui = await draw($, 'terminal', 'ToolGroup', GROUP)
+    expect(seen.expanded).toBe(true)
+    await ui.unmount()
+  })
+}
 
 // Markdown, the code frame and notices.
 

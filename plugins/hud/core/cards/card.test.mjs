@@ -3,16 +3,18 @@ import { test } from "node:test";
 import { glyphs } from "../look/glyphs.mjs";
 import { plain } from "../look/text.mjs";
 import { cellWidth } from "../markup.mjs";
-import { card, cardLines, cardRows, collapse, compact, frame, } from "./card.mjs";
+import { card, cardLines, cardRows, collapse, compact, frame, limitText, } from "./card.mjs";
 const cfg = {
     enabled: true,
     border: "round",
     rows: 3,
     fill: true,
+    failFrame: "neutral",
+    timeout: true,
 };
-const call = (status, elapsedMs = null) => ({
+const call = (status, elapsedMs = null, input = {}) => ({
     tool: "Bash",
-    input: {},
+    input,
     output: undefined,
     status,
     elapsedMs,
@@ -60,8 +62,8 @@ void test("frame has the four borders", () => {
 });
 void test("card tone and fill follow the status", () => {
     const table = [
-        ["error", "error", "memoryBackgroundColor"],
-        ["interrupted", "warning", "memoryBackgroundColor"],
+        ["error", "subtle", "memoryBackgroundColor"],
+        ["interrupted", "subtle", "memoryBackgroundColor"],
         ["running", "claude", "userMessageBackground"],
         ["ok", "subtle", "bashMessageBackgroundColor"],
     ];
@@ -220,9 +222,86 @@ void test("cardRows keeps the label's tones and draws edges in the card's tone",
         ...described,
         title: [{ text: "Bash", bold: true, tone: "claude" }],
     };
-    const rows = cardRows(card(d, call("error"), cfg), frame("round"), 30);
+    const state = { ...cfg, failFrame: "state" };
+    const rows = cardRows(card(d, call("error"), state), frame("round"), 30);
     const top = rows[0] ?? [];
     assert.equal(plain(top).length, 30);
     assert.deepEqual(top[1], { text: "Bash", bold: true, tone: "claude" });
     assert.equal(top[0]?.tone, "error");
+});
+const uni = glyphs("unicode");
+void test("a neutral failed card keeps the ok tone and opens with the status mark", () => {
+    const e = card(described, call("error"), cfg, uni);
+    assert.equal(e.tone, "subtle");
+    assert.equal(plain(e.top), "✗ Bash");
+    assert.deepEqual(e.top.at(0), { text: "✗", tone: "error" });
+    const i = card(described, call("interrupted"), cfg, uni);
+    assert.equal(i.tone, "subtle");
+    assert.equal(i.top.at(0)?.tone, "warning");
+    assert.equal(i.top.at(0)?.text, uni.status("interrupted"));
+});
+void test("no mark without glyphs, or on ok and running", () => {
+    assert.equal(plain(card(described, call("error"), cfg).top), "Bash");
+    for (const s of ["ok", "running"])
+        assert.equal(plain(card(described, call(s), cfg, uni).top), "Bash");
+});
+void test("failFrame state keeps the error tone and no mark", () => {
+    const state = { ...cfg, failFrame: "state" };
+    const e = card(described, call("error"), state, uni);
+    assert.equal(e.tone, "error");
+    assert.equal(plain(e.top), "Bash");
+    assert.equal(card(described, call("interrupted"), state, uni).tone, "warning");
+});
+void test("limitText: minutes, seconds, else a duration", () => {
+    assert.equal(limitText(120000), "2m");
+    assert.equal(limitText(45000), "45s");
+    assert.equal(limitText(90500), "1m 31s");
+});
+void test("the bottom edge shows elapsed over the timeout", () => {
+    const withTimeout = call("ok", 4200, { timeout: 120000 });
+    assert.equal(plain(card(described, withTimeout, cfg).bottom), "⏱ 4.2s/2m");
+    assert.equal(plain(card(described, withTimeout, { ...cfg, timeout: false }).bottom), "⏱ 4.2s");
+    assert.equal(plain(card(described, call("ok", 4200), cfg).bottom), "⏱ 4.2s");
+    for (const t of [0, -5, "9", null])
+        assert.equal(plain(card(described, call("ok", 4200, { timeout: t }), cfg).bottom), "⏱ 4.2s");
+    assert.equal(plain(card(described, call("ok", null, { timeout: 1000 }), cfg).bottom), "");
+    assert.equal(card(described, withTimeout, cfg).bottom.length, 1);
+});
+void test("only a Bash timeout is shown: another tool's may not be milliseconds", () => {
+    const mcp = { ...call("ok", 4200, { timeout: 30 }), tool: "mcp__srv__fetch" };
+    assert.equal(plain(card(described, mcp, cfg).bottom), "⏱ 4.2s");
+});
+for (const size of [80, 150]) {
+    void test(`golden: a failed neutral card with a timeout at ${String(size)}`, () => {
+        const c = card(described, call("error", 4200, { timeout: 120000 }), cfg, uni);
+        const rows = cardLines(c, frame("round"), size);
+        for (const row of rows)
+            assert.equal(cellWidth(row), size, row);
+        assert.equal(rows[0], `╭─── ✗ Bash ${"─".repeat(size - 13)}╮`);
+        assert.equal(rows.at(-1), `╰─── ⏱ 4.2s/2m ${"─".repeat(size - 16)}╯`);
+    });
+}
+void test("a shrinkable title path keeps its file name", () => {
+    const d = {
+        ...described,
+        title: [
+            { text: "Edit: " },
+            { text: "app › src/plugins/hud/core/cards/", dim: true, shrink: true },
+            { text: "card.mts" },
+        ],
+    };
+    const [top] = cardLines(card(d, call("ok"), cfg), frame("round"), 40);
+    assert.equal(cellWidth(top ?? ""), 40);
+    assert.match(top ?? "", /card\.mts ─+╮$/u);
+});
+void test("the none glyph set marks a failed card with a word, so it shows with no fill", () => {
+    const bare = { ...cfg, fill: false };
+    const none = glyphs("none");
+    const e = card(described, call("error"), bare, none);
+    assert.equal(plain(e.top), "failed Bash");
+    assert.deepEqual(e.top.at(0), { text: "failed", tone: "error" });
+    const i = card(described, call("interrupted"), bare, none);
+    assert.equal(plain(i.top), "interrupted Bash");
+    assert.equal(i.top.at(0)?.tone, "warning");
+    assert.equal(plain(card(described, call("ok"), bare, none).top), "Bash");
 });

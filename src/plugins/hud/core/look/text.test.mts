@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clean, cut, plain, rows, width } from "./text.mjs";
+import { clean, cut, fit, plain, rows, width } from "./text.mjs";
 
 void test("plain and width join the spans", () => {
   const line = [{ text: "ab" }, { text: "漢", bold: true }];
@@ -36,4 +36,16 @@ void test("rows strips escapes and control characters, expands tabs, drops trail
 void test("rows and clean drop C1 control characters", () => {
   assert.deepEqual(rows("a\u0085b\u009bc"), ["abc"]);
   assert.equal(clean("a\u0085b"), "ab");
+});
+
+void test("fit cuts before a keep tail, and cuts it too only when it does not fit", () => {
+  const line = [
+    { text: "make validate +err → grep -B2 ERROR" },
+    { text: "  ", keep: true },
+    { text: "exit 2 · 4.2s", keep: true, tone: "error" as const },
+  ];
+  assert.equal(plain(fit(line, 30)), "make validate …  exit 2 · 4.2s");
+  assert.equal(width(fit(line, 30)), 30);
+  assert.equal(fit(line, 100), line);
+  assert.equal(plain(fit(line, 15)), "make validate …");
 });

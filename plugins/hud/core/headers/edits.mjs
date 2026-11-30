@@ -1,7 +1,6 @@
-// Edit, MultiEdit, Write and NotebookEdit headers: framed, titled with the file's path. An edit's diff is drawn from
-// `patch` (by the diff gutter feature or the card), so it has no sections of its own.
 import { rows } from "../look/text.mjs";
 import { bold, dim, errorSection, field, hunks, lead, plural, rel, text, } from "./common.mjs";
+import { pathTitle } from "./paths.mjs";
 // The card collapses to at most 200 rows (the largest `toolCardRows`), so no more are built.
 const SHOWN = 200;
 function plusMinus(patch) {
@@ -23,20 +22,25 @@ function plusMinus(patch) {
     ];
 }
 const pathOf = (call, key) => text(call.input, key) ?? text(call.output, "filePath") ?? "";
-export function edit(call, glyph, cwd) {
+export function edit(call, glyph, ctx) {
     const path = pathOf(call, "file_path");
     const patch = hunks(field(call.output, "structuredPatch"));
     return {
         framed: true,
-        title: [...lead(glyph), bold("Edit:"), { text: " " + rel(path, cwd) }],
-        intent: rel(path, cwd),
+        title: [
+            ...lead(glyph),
+            bold("Edit:"),
+            { text: " " },
+            ...pathTitle(path, ctx),
+        ],
+        intent: rel(path, ctx.cwd),
         stats: patch ? plusMinus(patch) : [],
         sections: errorSection(call.output),
         ...(patch ? { patch } : {}),
         path,
     };
 }
-export function write(call, glyph, cwd) {
+export function write(call, glyph, ctx) {
     const path = pathOf(call, "file_path");
     const content = text(call.output, "content") ?? text(call.input, "content") ?? null;
     const patch = hunks(field(call.output, "structuredPatch"));
@@ -54,8 +58,13 @@ export function write(call, glyph, cwd) {
         : [];
     return {
         framed: true,
-        title: [...lead(glyph), bold("Write:"), { text: " " + rel(path, cwd) }],
-        intent: rel(path, cwd),
+        title: [
+            ...lead(glyph),
+            bold("Write:"),
+            { text: " " },
+            ...pathTitle(path, ctx),
+        ],
+        intent: rel(path, ctx.cwd),
         stats: content === null ? [] : [dim(plural(lines.length, "line", "lines"))],
         sections: typeof call.output === "string"
             ? errorSection(call.output)
@@ -66,12 +75,17 @@ export function write(call, glyph, cwd) {
         path,
     };
 }
-export function notebook(call, glyph, cwd) {
+export function notebook(call, glyph, ctx) {
     const path = pathOf(call, "notebook_path");
     return {
         framed: true,
-        title: [...lead(glyph), bold("Notebook:"), { text: " " + rel(path, cwd) }],
-        intent: rel(path, cwd),
+        title: [
+            ...lead(glyph),
+            bold("Notebook:"),
+            { text: " " },
+            ...pathTitle(path, ctx),
+        ],
+        intent: rel(path, ctx.cwd),
         stats: [],
         sections: errorSection(call.output),
         path,

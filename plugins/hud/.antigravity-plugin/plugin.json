@@ -1,7 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "hud",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Heads-up display for Claude Code: token-weather band with PR, git and limit forecasts, turn footer, tool rows, spinner, OMP-style tool cards, concise tool rows, diff gutter, markdown and code frame styling, a Catppuccin Mocha theme, /weather, /subagents and /ctx panes (Claude mod), a two-line status line, and reply rewrites (links, paths, commits, states, pass/fail, secrets, URLs, times) in Claude Code, pi and OMP",
   "author": {
     "name": "giocaizzi",
@@ -228,13 +228,32 @@
       "required": false,
       "default": true
     },
+    "toolCardFailFrame": {
+      "type": "string",
+      "title": "Tools: failed card frame",
+      "description": "neutral: a failed card keeps the neutral frame, the red is its \u2717 mark (the word failed with no glyphs), the exit and the error text (OMP); state: the frame takes the error tone, as before.",
+      "required": false,
+      "default": "neutral",
+      "options": [
+        "neutral",
+        "state"
+      ]
+    },
+    "toolCardTimeout": {
+      "type": "boolean",
+      "title": "Tools: card timeout",
+      "description": "The bottom edge shows a Bash call's timeout after its time (\u23f1 4.2s/2m) when the call sets one. Off: the time alone.",
+      "required": false,
+      "default": true
+    },
     "toolDetail": {
       "type": "string",
       "title": "Tools: detail",
-      "description": "detailed: cards (or the engine's rows); concise: one row per call (time, glyph, tool, intent, elapsed); hidden: no tool rows but failed calls. /tools changes it for the session.",
+      "description": "grouped: the engine's own rows, consecutive calls collapsed into one group, no cards; detailed: cards (or the engine's rows); concise: one row per call (time, glyph, tool, intent, elapsed); hidden: no tool rows but failed calls. /tools changes it for the session.",
       "required": false,
       "default": "detailed",
       "options": [
+        "grouped",
         "detailed",
         "concise",
         "hidden"
@@ -246,6 +265,24 @@
       "description": "Tool-specific titles and bodies in cards and concise rows: Bash command and output, Edit path and +/- counts, Grep matches per file, Read path, Agent type. Off: the tool name and its input.",
       "required": false,
       "default": true
+    },
+    "toolCommandMeta": {
+      "type": "boolean",
+      "title": "Tools: command annotations",
+      "description": "The Bash command row annotated (OMP style): program name accented, +err for 2>&1, pipes as \u2192, a trailing head or tail as \u2191 first N or \u2193 last N, exit code and time when it fails. Off: the command as written.",
+      "required": false,
+      "default": true
+    },
+    "toolPathStyle": {
+      "type": "string",
+      "title": "Tools: path style",
+      "description": "Paths in Read, Edit and Write headers. repo: <repo> \u203a path in the session, ~/path under home, the folder shrinking first when the row is narrow; relative: relative to the session, as before.",
+      "required": false,
+      "default": "repo",
+      "options": [
+        "repo",
+        "relative"
+      ]
     },
     "toolGlyphs": {
       "type": "string",

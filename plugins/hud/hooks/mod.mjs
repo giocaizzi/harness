@@ -12,6 +12,7 @@ import { registerMarkdown } from './markdown.mjs'
 import { registerCards, startCards } from './cards.mjs'
 import { registerNotices } from './notices.mjs'
 import { registerToolDetail, startToolDetail } from './tool-detail.mjs'
+import { refreshFocusView } from './view-mode.mjs'
 import { refsRule } from '../core/rewrite/work-items.mjs'
 import { configureReply, linkedRepo, replyText, resetFacts, runner, setLinkRepo } from './reply.mjs'
 import { settings } from '../core/rewrite/settings.mjs'
@@ -141,6 +142,7 @@ export function register(on, options = {}) {
     await $.command.register({ name: 'ctx', description: 'Show what fills the context window in a pane' })
     await $.command.register({ name: 'refresh-refs', description: 'Look up the issue and PR states, files and commits in replies again' })
     await startToolDetail($)
+    await refreshFocusView($)
     startCards($, options)
     tick?.cancel()
     repoTick?.cancel()

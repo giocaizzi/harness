@@ -11,6 +11,10 @@ import { headerSettings } from "../core/headers/settings.mjs";
 import { diffRows } from "../core/diff/rows.mjs";
 import { diffSettings } from "../core/diff/settings.mjs";
 import { glyphSet, glyphs } from "../core/look/glyphs.mjs";
+import { fit } from "../core/look/text.mjs";
+import { cardsDrawn } from "../core/detail/settings.mjs";
+import { levelOf } from "./detail-level.mjs";
+import { focusView } from "./view-mode.mjs";
 
 // Elapsed ms of finished calls, when each call started (epoch ms) and the tool running now; tools.mjs writes them.
 const calls = atom({ plugin: "hud", key: "calls" }, {});
@@ -66,17 +70,24 @@ const drawCard = (ui, c, f, columns) =>
     children: cardRows(c, f, columns).map((l) => lineText(ui, l)),
   });
 
-const drawBlock = (ui, lines) =>
+// A compact block, each line fit to the row so a shrinkable path keeps its file name.
+const drawBlock = (ui, lines, columns) =>
   ui.Box({
     flexDirection: "column",
     marginTop: 1,
-    children: lines.map((l) => lineText(ui, l)),
+    children: lines.map((l) => lineText(ui, fit(l, columns))),
   });
+
+// Cards draw on the terminal unless `toolCards` is off or the level (the setting, or /tools for the session) is
+// `grouped`, which leaves every row and group to the engine.
+async function cardsOff($, e, options, enabled) {
+  return e.surface !== "terminal" || !cardsDrawn(await levelOf($, options), enabled);
+}
 
 export function registerCards(on, options) {
   const cfg = cardSettings(options);
   const diffs = diffSettings(options);
-  const headers = headerSettings(options).enabled;
+  const headers = headerSettings(options);
   const marks = glyphs(glyphSet(options));
   // A tree built without throwing: the call's card is drawn, so its ToolResult has nothing left to show.
   const drew = (e, tree) => {
@@ -85,11 +96,19 @@ export function registerCards(on, options) {
   };
 
   on("ui.render", { component: "ToolUse" }, async ($, e, next) => {
-    if (e.surface !== "terminal" || !cfg.enabled) return next(e);
+    if (await cardsOff($, e, options, cfg.enabled)) return next(e);
     const ui = $.ui.resolve(e);
     const call = await callOf($, e.props);
-    const ctx = { cwd: await $.session.cwd().catch(() => null), glyphs: marks };
-    const d = (headers ? describe(call, ctx) : null) ?? generic(call, ctx);
+    const columns = e.viewport?.columns ?? 80;
+    const home = (await $.env.get("HOME")) ?? (await $.env.get("USERPROFILE")) ?? null;
+    const ctx = {
+      cwd: await $.session.cwd().catch(() => null),
+      glyphs: marks,
+      home,
+      commandMeta: headers.commandMeta,
+      pathStyle: headers.pathStyle,
+    };
+    const d = (headers.enabled ? describe(call, ctx) : null) ?? generic(call, ctx);
     const hunks = d.patch?.length ? d.patch : null;
 
     if (hunks && !diffs.enabled) {
@@ -99,30 +118,31 @@ export function registerCards(on, options) {
         ui.Box({
           flexDirection: "column",
           children: [
-            drawBlock(ui, compact({ ...d, sections: [] }, call, cfg, marks)),
+            drawBlock(ui, compact({ ...d, sections: [] }, call, cfg, marks), columns),
             ui.Code({ source: unified(hunks), format: "diff", path: d.path }),
           ],
         }),
       );
     }
-    if (!d.framed) return drew(e, drawBlock(ui, compact(d, call, cfg, marks)));
-    const c = card(d, call, cfg);
+    if (!d.framed) return drew(e, drawBlock(ui, compact(d, call, cfg, marks), columns));
+    const c = card(d, call, cfg, marks);
     // The diff rows bound themselves (diffHunks, diffRows), so they join the card after its own collapsing.
     const full = hunks
       ? { ...c, sections: [...c.sections, { rows: diffRows(hunks, diffs) }] }
       : c;
-    return drew(e, drawCard(ui, full, frame(cfg.border), e.viewport?.columns ?? 80));
+    return drew(e, drawCard(ui, full, frame(cfg.border), columns));
   }).catch(($, e, next) => next(e));
 
   on("ui.render", { component: "ToolResult" }, async ($, e, next) => {
-    if (e.surface !== "terminal" || !cfg.enabled) return next(e);
+    if (await cardsOff($, e, options, cfg.enabled)) return next(e);
     if (!drawn.has(e.props.tool_use_id)) return next(e);
     return $.ui.resolve(e).Box({});
   }).catch(($, e, next) => next(e));
 
-  // The cards hold each call, so a group unfolds on the terminal.
+  // The cards hold each call, so a group unfolds on the terminal; in the focus view the engine's summary line stays.
   on("ui.render", { component: "ToolGroup" }, async ($, e, next) => {
-    if (e.surface !== "terminal" || !cfg.enabled) return next(e);
+    if (await cardsOff($, e, options, cfg.enabled)) return next(e);
+    if (await focusView($)) return next(e);
     return next({ ...e, props: { ...e.props, isExpanded: true } });
   }).catch(($, e, next) => next(e));
 }

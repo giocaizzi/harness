@@ -29,6 +29,32 @@ export function cut(line, max) {
     }
     return out;
 }
+// The line in `max` cells: its `shrink` spans lose cells from their left first (an ellipsis in their place), then
+// what is still too wide is cut at the end, before a `keep` tail when that tail fits.
+export function fit(line, max) {
+    let over = width(line) - max;
+    if (over <= 0)
+        return line;
+    const out = line.map((span) => {
+        if (over <= 0 || !span.shrink)
+            return span;
+        const chars = Array.from(span.text);
+        let dropped = 0;
+        let i = 0;
+        while (i < chars.length && dropped < over + 1)
+            dropped += cellWidth(chars[i++] ?? "");
+        if (dropped <= 1)
+            return span;
+        over -= dropped - 1;
+        return { ...span, text: "…" + chars.slice(i).join("") };
+    });
+    const at = out.findIndex((span) => span.keep);
+    const tail = at < 0 ? [] : out.slice(at);
+    const room = max - width(tail);
+    if (at < 0 || room < 2 || width(out) <= max)
+        return cut(out, max);
+    return [...cut(out.slice(0, at), room), ...tail];
+}
 // ANSI escapes, OSC sequences and other control characters a Text refuses (C0, DEL and C1).
 const CONTROL = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
 // One line of text a Text accepts: escapes and control characters dropped, tabs and newlines as spaces.
