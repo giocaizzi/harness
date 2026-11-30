@@ -325,6 +325,7 @@ void test("Bash with commandMeta: annotated row and exit meta", () => {
     assert.deepEqual(d.sections[0]?.rows[0]?.at(-1), {
         text: "exit 2 · 4.2s",
         tone: "error",
+        keep: true,
     });
     assert.equal(d.intent, "make t 2>&1 | head -5");
     const ok = must(describe(call("Bash", { command: "ls -a" }, { stdout: "" }), meta));

@@ -34,7 +34,12 @@ export function bash(
     const annotated = annotate(rows(command).join("\n"));
     if (annotated) head[0] = [...lead(glyph), ...annotated];
     const meta = exitMeta(call);
-    if (meta.length && head[0]) head[0] = [...head[0], { text: "  " }, ...meta];
+    // The exit and time stay whole at narrow widths; the command is cut instead.
+    if (meta.length && head[0])
+      head[0] = [
+        ...head[0],
+        ...[{ text: "  " }, ...meta].map((m) => ({ ...m, keep: true })),
+      ];
   }
   const sections: Section[] = [{ rows: head, keep: "head" }];
   const out: Line[] = [

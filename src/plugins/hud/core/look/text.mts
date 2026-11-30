@@ -31,7 +31,7 @@ export function cut(line: Line, max: number): Line {
 }
 
 // The line in `max` cells: its `shrink` spans lose cells from their left first (an ellipsis in their place), then
-// what is still too wide is cut at the end.
+// what is still too wide is cut at the end, before a `keep` tail when that tail fits.
 export function fit(line: Line, max: number): Line {
   let over = width(line) - max;
   if (over <= 0) return line;
@@ -46,7 +46,11 @@ export function fit(line: Line, max: number): Line {
     over -= dropped - 1;
     return { ...span, text: "…" + chars.slice(i).join("") };
   });
-  return cut(out, max);
+  const at = out.findIndex((span) => span.keep);
+  const tail = at < 0 ? [] : out.slice(at);
+  const room = max - width(tail);
+  if (at < 0 || room < 2 || width(out) <= max) return cut(out, max);
+  return [...cut(out.slice(0, at), room), ...tail];
 }
 
 // ANSI escapes, OSC sequences and other control characters a Text refuses (C0, DEL and C1).

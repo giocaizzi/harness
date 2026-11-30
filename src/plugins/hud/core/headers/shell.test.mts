@@ -35,3 +35,17 @@ void test("a command with escapes and control characters is annotated clean, at 
   assert.equal(out[1], '│ $ printf "red x"                     │');
   assert.doesNotMatch(out.join(""), /[\x00-\x08\x0b-\x1f\x7f-\x9f]/);
 });
+
+void test("at a narrow width a failed command is cut and its exit and time stay", () => {
+  const call = {
+    ...bash(
+      "make validate 2>&1 | grep -B2 ERROR plugins/hud/core/some/very/long/path | head -20",
+      "error",
+    ),
+    output: "Exit code 2\nboom",
+  };
+  const out = lines(call, 50);
+  for (const l of out) assert.equal(cellWidth(l), 50, l);
+  assert.match(out[1] ?? "", /^│ \$ make validate .*…  exit 2 · 4\.2s │$/);
+  assert.match(out[0] ?? "", /✗ Print/);
+});
