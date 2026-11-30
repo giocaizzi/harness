@@ -112,16 +112,22 @@ const URL_KIND_STYLE: Record<string, string> = {
   commit: "sha",
 };
 
+const REF_KINDS = new Set(["issue", "pr", "workitem"]);
+
 function formatUrlToken(
   href: string,
   here: ForgeRepoInfo | null,
   ft: FeatureOptions,
+  refColour: boolean,
   tail = "",
 ): string | null {
   const s = shortUrl(href, here);
   if (!s) return null;
   const g = (s.forge ? GLYPH[s.forge] : null) ?? GLYPH.globe;
-  const style = URL_KIND_STYLE[s.kind] ?? "host";
+  const style =
+    refColour && REF_KINDS.has(s.kind)
+      ? "ref"
+      : (URL_KIND_STYLE[s.kind] ?? "host");
   return (
     link(mark(style, glyphed(g, ft, esc(s.label)), ft.colour), href) + tail
   );
@@ -131,20 +137,23 @@ export function rewriteUrls(
   text: string,
   ft: FeatureOptions,
   here: ForgeRepoInfo | null,
+  refColour = true,
 ): string {
   return pass(text, /(?!)/, null, (span) => {
     let m = /^[a-z][\w+.-]*:\/\/\S+$/i.exec(span);
     if (m) {
       const execRes = /^(.*?)([.,;:!?]*)$/.exec(span);
       if (execRes?.[1] !== undefined && execRes[2] !== undefined) {
-        return formatUrlToken(execRes[1], here, ft, execRes[2]) ?? span;
+        return (
+          formatUrlToken(execRes[1], here, ft, refColour, execRes[2]) ?? span
+        );
       }
     }
     m = /^<(https?:[^>]+)>$/.exec(span);
-    if (m?.[1]) return formatUrlToken(m[1], here, ft) ?? span;
+    if (m?.[1]) return formatUrlToken(m[1], here, ft, refColour) ?? span;
     m = /^\[(https?:[^\]]+)\]\((https?:[^)]+)\)$/.exec(span);
     if (m?.[1] && m[2] && m[1] === m[2])
-      return formatUrlToken(m[2], here, ft) ?? span;
+      return formatUrlToken(m[2], here, ft, refColour) ?? span;
     return span;
   });
 }
