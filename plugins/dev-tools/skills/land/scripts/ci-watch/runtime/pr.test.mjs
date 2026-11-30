@@ -201,3 +201,40 @@ void test("gh pr view failing 3 polls in a row exits 5 with its error", async ()
     ]);
     assert.deepEqual(h.out, []);
 });
+/** Strict xfail: passes while `body` still fails; once the bug is fixed it fails, so the marker gets removed. */
+function xfail(name, body) {
+    void test(`xfail: ${name}`, async () => {
+        try {
+            await body();
+        }
+        catch {
+            return;
+        }
+        assert.fail("the bug is fixed: turn this xfail into a plain test");
+    });
+}
+xfail("a failed required check stays exit 3 when the step view's log fetch hangs", async () => {
+    const { actions, h } = setup({
+        head: HEAD,
+        checks: () => [{ name: "build", bucket: "fail" }],
+    });
+    actions.runs = [
+        {
+            id: 7,
+            name: "CI",
+            status: "completed",
+            conclusion: "failure",
+            jobs: [
+                { id: 1, name: "build", status: "completed", conclusion: "failure" },
+            ],
+        },
+    ];
+    const route = actions.route;
+    actions.route = (args) => (args.at(-1) ?? "").endsWith("/logs") ? { hang: true } : route(args);
+    // wait-pr's verdict is known on the first poll; the step view's extras must not turn it into a timeout.
+    assert.equal(await go(h, config()), 3);
+    assert.deepEqual(h.out.slice(-2), [
+        "PR 12: required check failed",
+        "  build https://ci.example/build",
+    ]);
+});

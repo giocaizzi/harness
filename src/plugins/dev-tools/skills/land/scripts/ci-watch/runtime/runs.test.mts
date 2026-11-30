@@ -325,3 +325,39 @@ void test("outside a git repository, --commit without a ref exits 5", async () =
   assert.equal(await go(h, config(commit)), 5);
   assert.deepEqual(h.err, ["ci-watch: git rev-parse HEAD failed"]);
 });
+
+/** Strict xfail: passes while `body` still fails; once the bug is fixed it fails, so the marker gets removed. */
+function xfail(name: string, body: () => Promise<void>): void {
+  void test(`xfail: ${name}`, async () => {
+    try {
+      await body();
+    } catch {
+      return;
+    }
+    assert.fail("the bug is fixed: turn this xfail into a plain test");
+  });
+}
+
+xfail(
+  "a run that succeeded is not a failure because a continue-on-error job failed",
+  async () => {
+    // A job with `continue-on-error: true` (an experimental matrix entry) reports conclusion failure while its
+    // run concludes success: the run's own conclusion is the verdict once it has one.
+    const { h } = setup([wf(7, "completed", [done(1), failing(2)], "success")]);
+    assert.equal(await go(h, config(run7)), 0);
+  },
+);
+
+xfail("a known failure stays exit 3 when its log fetch hangs", async () => {
+  const actions = new FakeActions();
+  actions.runs = [wf(7, "completed", [failing(1)], "failure")];
+  const h = harness(
+    (args) =>
+      (args.at(-1) ?? "").endsWith("/logs")
+        ? { hang: true }
+        : actions.route(args),
+    HEAD,
+  );
+  assert.equal(await go(h, config(run7, { timeout: 60 })), 3);
+  assert.match(h.out.at(-1) ?? "", /^CI for run 7: failed: CI \/ build/);
+});
