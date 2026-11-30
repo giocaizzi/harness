@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Personal agent harness: skills, agents and guards for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity",
-    "version": "6.3.0"
+    "version": "6.4.0"
   },
   "plugins": [
     {
@@ -70,7 +70,7 @@
       "name": "dev-tools",
       "source": "./plugins/dev-tools",
       "description": "General development tooling \u2014 git, GitHub, conventional commits, semantic versioning",
-      "version": "2.9.1",
+      "version": "3.0.0",
       "keywords": [
         "git",
         "github",
@@ -85,7 +85,7 @@
       "name": "guard",
       "source": "./plugins/guard",
       "description": "Agent guardrails for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity: skill enforcer, title guard, pip deny, host guard, risky-command ask, make check on stop, post-edit lint, keep-awake; Claude-only usage throttle",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "keywords": [
         "hooks",
         "guardrails",
