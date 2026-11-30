@@ -75,7 +75,7 @@ const go = (h: Harness, c: Config): Promise<number> =>
 const pending = [{ name: "build", bucket: "pending" }];
 const apiCalls = (h: Harness): string[] => h.gh.matching("api ");
 
-void test("without a head in the view there is no step view and no call but wait-pr's", async () => {
+void test("without a head in the view there is no step view and no call but the PR's own", async () => {
   const { h } = setup({ head: "", checks: () => pending });
   assert.equal(await go(h, config()), 124);
   assert.deepEqual(h.out, [
@@ -125,7 +125,7 @@ void test("with a head and a pending check the step view prints job transitions 
     2,
     "one line per transition",
   );
-  assert.equal(h.out.length, 3, "and wait-pr's timeout line");
+  assert.equal(h.out.length, 3, "and the PR's timeout line");
   assert.match(apiCalls(h)[0] ?? "", new RegExp(`head_sha=${HEAD}`));
 });
 
@@ -166,7 +166,7 @@ void test("a step-view call that hangs is killed after the deadline and named gh
   );
 });
 
-void test("a failed required check: the head's failed log first, wait-pr's lines last, no CI verdict", async () => {
+void test("a failed required check: the head's failed log first, the PR's lines last, no CI verdict", async () => {
   const { actions, h } = setup({
     head: HEAD,
     checks: (clock) =>
@@ -218,7 +218,7 @@ void test("a failed required check: the head's failed log first, wait-pr's lines
   );
 });
 
-void test("a failed required check without a head prints wait-pr's lines only", async () => {
+void test("a failed required check without a head prints the PR's lines only", async () => {
   const { h } = setup({
     head: "",
     checks: () => [{ name: "build", bucket: "fail" }],
@@ -264,7 +264,7 @@ void test("a failed required check stays exit 3 when the step view's log fetch h
   const route = actions.route;
   actions.route = (args) =>
     (args.at(-1) ?? "").endsWith("/logs") ? { hang: true } : route(args);
-  // wait-pr's verdict is known on the first poll; the step view's extras must not turn it into a timeout.
+  // the PR's verdict is known on the first poll; the step view's extras must not turn it into a timeout.
   assert.equal(await go(h, config()), 3);
   assert.deepEqual(h.out.slice(-2), [
     "PR 12: required check failed",

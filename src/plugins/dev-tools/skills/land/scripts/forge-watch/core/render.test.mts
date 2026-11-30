@@ -230,7 +230,7 @@ void test("verdict lines", () => {
   );
 });
 
-void test("the PR timeout line is wait-pr's", () => {
+void test("the PR timeout line names its state, merge state and pending checks", () => {
   assert.equal(
     prTimeout({
       pr: "12",

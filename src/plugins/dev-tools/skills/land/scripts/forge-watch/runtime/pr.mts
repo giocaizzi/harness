@@ -1,4 +1,4 @@
-// `--pr`: wait on a PR until it ends, whichever way it ends (wait-pr's contract), with a step view of the head's runs.
+// `--pr`: wait on a PR until it ends, whichever way it ends, with a step view of the head's runs.
 import type { Config } from "../core/args.mjs";
 import { parseChecks, parsePrView } from "../core/model.mjs";
 import { assess } from "../core/outcome.mjs";
@@ -37,7 +37,7 @@ export async function watchPr(
     return s;
   }
 
-  /** The head's runs as the failure left them: the log tails of what failed, before wait-pr's lines. */
+  /** The head's runs as the failure left them: the log tails of what failed, before the PR's own lines. */
   async function showFailure(s: StepView): Promise<void> {
     await clock.sleep(FAIL_FAST_WAIT_MS);
     await s.poll(ctx.extra);
