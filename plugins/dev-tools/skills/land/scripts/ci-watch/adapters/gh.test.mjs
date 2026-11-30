@@ -14,23 +14,9 @@ const alive = (pid) => {
         return false;
     }
 };
-/** Strict xfail: passes while `body` still fails; once the bug is fixed it fails, so the marker gets removed. */
-function xfail(name, body) {
-    void test(`xfail: ${name}`, { skip: !posix }, async () => {
-        try {
-            await body();
-        }
-        catch {
-            return;
-        }
-        assert.fail("the bug is fixed: turn this xfail into a plain test");
-    });
-}
-xfail("stopAll also stops a gh started while it waits, so a signal leaves no gh behind", async () => {
-    // ci-watch's signal handler calls stopAll, then exits. stopAll takes the running set when it is called and waits
-    // up to 1 s for each tree; the watch keeps going meanwhile and can start its next gh, which nothing stops: it
-    // outlives ci-watch in its own process group. CI's "SIGTERM stops the watch with 143 and the running gh with it"
-    // fails on that race (run 46436076056, make-check: a surviving gh pid).
+void test("stopAll also stops a gh started while it waits, so a signal leaves no gh behind", { skip: !posix }, async () => {
+    // ci-watch's signal handler calls stopAll, then exits. stopAll waits up to 1 s for each tree while the watch keeps
+    // going; a gh the watch starts meanwhile must not outlive ci-watch in its own process group.
     const dir = mkdtempSync(join(tmpdir(), "ci-watch-gh-"));
     const pids = join(dir, "pids");
     writeFileSync(join(dir, "gh"), `#!/bin/sh\ntrap '' TERM\necho $$ >> "${pids}"\nwhile :; do sleep 1; done\n`);
