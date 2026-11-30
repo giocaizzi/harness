@@ -168,3 +168,67 @@ void test("toTree: a table without a mark stays the engine Markdown", () => {
     const tKids = t.children;
     assert.equal(draw(tKids[1]), "x\n \nmd(| a |\n|---|\n| b |)");
 });
+const look = () => ({
+    row: (l) => el.Text({ children: [`row(${l})`] }),
+    fence: (lang, src) => [el.Text({ children: [`fence(${lang}|${src})`] })],
+});
+void test("toTree with a look: every line outside fences and tables is the look's, marks or not", () => {
+    const marked = `plain ${mark("ok", "x")}`;
+    const t = toTree(`# h\n\n${marked}\n- i`, el, {
+        look: look(),
+        first: true,
+    });
+    assert.equal(draw(t), `⏺ row(# h)\n \nrow(${marked})\nrow(- i)`);
+});
+void test("toTree with a look: a closed fence goes to look.fence, an open one stays Markdown", () => {
+    const closed = toTree("a\n```ts\nlet x = 1\n```\nb", el, {
+        look: look(),
+    });
+    assert.equal(draw(closed), "  row(a)\nfence(ts|let x = 1)\nrow(b)");
+    const bare = toTree("```\nx\ny\n```", el, { look: look() });
+    assert.equal(draw(bare), "  fence(|x\ny)");
+    const open = toTree("a\n```ts\nlet", el, { look: look() });
+    assert.equal(draw(open), "  row(a)\nmd(```ts\nlet)");
+    const noFence = toTree("```ts\nlet x\n```", el, {
+        look: { row: look().row },
+    });
+    assert.equal(draw(noFence), "  md(```ts\nlet x\n```)");
+});
+void test("toTree with a look: tables keep today's handling", () => {
+    const plainTable = toTree("| a |\n|---|\n| b |\nafter", el, {
+        look: look(),
+    });
+    assert.equal(draw(plainTable), "  md(| a |\n|---|\n| b |)\nrow(after)");
+    const marked = toTree(`| a |\n|---|\n| ${mark("ok", "x")} |`, el, {
+        look: look(),
+        columns: 40,
+    });
+    assert.match(draw(marked), /┌/);
+    assert.doesNotMatch(draw(marked), /row\(/);
+});
+void test("toTree with a look: a null row falls back to today's row", () => {
+    const t = toTree(mark("ok", "x"), el, {
+        look: { row: () => null },
+    });
+    assert.equal(draw(t), "  x");
+});
+void test("toTree: without marks and without a look there is no tree", () => {
+    assert.equal(toTree("# plain\n- x", el), null);
+});
+// CommonMark closes a fence only with a run of the same character at least as long as the opening one.
+void test("toTree: a four-backtick fence keeps the three-backtick fence inside it", () => {
+    const t = toTree("````md\n```ts\nx\n```\n````", el, {
+        look: look(),
+    });
+    assert.equal(draw(t), "  fence(md|```ts\nx\n```)");
+});
+void test("toTree: a tilde fence closes only with tildes at least as many", () => {
+    const t = toTree("~~~~md\n~~~ts\n```\nx\n~~~~", el, {
+        look: look(),
+    });
+    assert.equal(draw(t), "  fence(md|~~~ts\n```\nx)");
+});
+void test("toTree: an unclosed fence is left to the engine's markdown", () => {
+    const t = toTree("````md\n```ts\nx\n```", el, { look: look() });
+    assert.equal(draw(t), "  md(````md\n```ts\nx\n```)");
+});

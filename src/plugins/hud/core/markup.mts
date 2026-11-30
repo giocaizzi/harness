@@ -60,6 +60,7 @@ function spans(
   base: Record<string, unknown> = {},
   href?: string,
   out: Run[] = [],
+  codeStyle: Record<string, unknown> = CODE,
 ): Run[] {
   let at = 0;
   const plain = (t?: string): void => {
@@ -77,13 +78,13 @@ function spans(
         href,
       });
     } else if (linkUrl !== undefined && label !== undefined) {
-      spans(label, base, linkUrl, out);
+      spans(label, base, linkUrl, out, codeStyle);
     } else if (code !== undefined) {
-      out.push({ text: code, props: CODE, href });
+      out.push({ text: code, props: codeStyle, href });
     } else if (bold !== undefined) {
-      spans(bold, { ...base, bold: true }, href, out);
+      spans(bold, { ...base, bold: true }, href, out, codeStyle);
     } else if (italic !== undefined) {
-      spans(italic, { ...base, italic: true }, href, out);
+      spans(italic, { ...base, italic: true }, href, out, codeStyle);
     }
   }
   plain(s.slice(at));
@@ -128,7 +129,8 @@ export const inline = (
   s: string,
   el: ElementBuilders,
   base: Record<string, unknown> = {},
-): unknown[] => draw(spans(s, base), el, base);
+  codeStyle: Record<string, unknown> = CODE,
+): unknown[] => draw(spans(s, base, undefined, [], codeStyle), el, base);
 
 function row(line: string, el: ElementBuilders): unknown {
   const h = /^ {0,3}#{1,6}\s+(.*)$/.exec(line);
@@ -296,7 +298,10 @@ function table(lines: string[], el: ElementBuilders, room?: number): unknown[] {
   return out;
 }
 
-const FENCE = /^ {0,3}(```|~~~)/;
+// A fence opens with 3+ backticks or tildes and closes with a run of the same character at least as long (CommonMark).
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const closes = (open: string, run: string, rest: string): boolean =>
+  run.startsWith(open.slice(0, 1)) && run.length >= open.length && !rest.trim();
 const isTable = (l: string): boolean => /^\s*\|/.test(l);
 const startsTable = (rawLines: string[], i: number): boolean =>
   isTable(rawLines[i] ?? "") ||
@@ -305,12 +310,23 @@ const startsTable = (rawLines: string[], i: number): boolean =>
     (rawLines[i + 1]?.includes("|") ?? false));
 const own = (l: string): boolean => l.includes(OPEN) || OTHER_SCHEME.test(l);
 
+// A look draws what the reply rewrites leave plain: `row` one line (null: keep today's row), `fence` a closed code
+// fence as rows (absent: the fence stays in a Markdown segment).
+export interface Look {
+  row: (line: string) => unknown;
+  fence?: (language: string, source: string) => unknown[];
+}
+
 export function toTree(
   text: string,
   el: ElementBuilders,
-  { first = false, columns = 0 }: { first?: boolean; columns?: number } = {},
+  {
+    first = false,
+    columns = 0,
+    look,
+  }: { first?: boolean; columns?: number; look?: Look } = {},
 ): unknown {
-  if (!text.includes(OPEN)) return null;
+  if (!look && !text.includes(OPEN)) return null;
   const rawLines = text.split("\n");
   const blocks: unknown[] = [];
   let md: string[] = [];
@@ -323,13 +339,28 @@ export function toTree(
     md = [];
   };
   let fence: string | null = null;
+  let held: string[] = [];
   for (let i = 0; i < rawLines.length; i++) {
     const l = rawLines[i] ?? "";
-    const f = FENCE.exec(l)?.[1];
+    const m = FENCE.exec(l);
+    const f = m?.[1];
     if (fence || f) {
-      if (fence && f === fence) fence = null;
-      else if (!fence && f) fence = f;
-      md.push(l);
+      if (fence !== null) {
+        if (f && closes(fence, f, m[2] ?? "")) fence = null;
+      } else if (f) fence = f;
+      held.push(l);
+      if (!fence) {
+        if (look?.fence) {
+          flush();
+          const info = (held[0] ?? "")
+            .trim()
+            .replace(/^[`~]+/, "")
+            .trim();
+          const lang = (info.split(/\s+/)[0] ?? "").toLowerCase();
+          blocks.push(...look.fence(lang, held.slice(1, -1).join("\n")));
+        } else md.push(...held);
+        held = [];
+      }
       continue;
     }
     if (startsTable(rawLines, i)) {
@@ -348,6 +379,13 @@ export function toTree(
       i = j - 1;
       continue;
     }
+    if (look) {
+      flush();
+      if (!l.trim()) {
+        if (blocks.length) blocks.push(el.Text({ children: [" "] }));
+      } else blocks.push(look.row(l) ?? row(l, el));
+      continue;
+    }
     if (!own(l)) {
       if (!l.trim() && !md.length && blocks.length)
         blocks.push(el.Text({ children: [" "] }));
@@ -357,6 +395,7 @@ export function toTree(
     flush();
     blocks.push(row(l, el));
   }
+  md.push(...held);
   flush();
   return el.Box({
     flexDirection: "row",
