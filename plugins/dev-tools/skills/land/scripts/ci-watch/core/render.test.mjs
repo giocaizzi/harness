@@ -134,14 +134,18 @@ void test("a log tail drops timestamps, group markers and blanks, and keeps the 
         "2026-01-01T00:00:02.0000000Z ##[endgroup]",
         "2026-01-01T00:00:03.0000000Z fail two",
         "2026-01-01T00:00:04.0000000Z ##[error]Process completed with exit code 1.",
-        "x".repeat(600),
+        "2026-01-01T00:00:05.0000000Z Post job cleanup.",
     ].join("\r\n");
-    assert.deepEqual(logTail(log, 3), [
+    assert.deepEqual(logTail(log, 2), [
         "fail two",
         "##[error]Process completed with exit code 1.",
-        "x".repeat(500),
     ]);
     assert.deepEqual(logTail(log, 50).slice(0, 1), ["fail one"]);
+});
+void test("a log tail without an error line keeps the end, long lines cut", () => {
+    assert.deepEqual(logTail(["a", "x".repeat(600)].join("\n"), 1), [
+        "x".repeat(500),
+    ]);
 });
 void test("verdict lines", () => {
     const part = { run, job: job({ name: "test" }) };
