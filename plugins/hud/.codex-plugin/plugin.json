@@ -230,7 +230,7 @@
     "toolCardFailFrame": {
       "type": "string",
       "title": "Tools: failed card frame",
-      "description": "neutral: a failed card keeps the neutral frame, the red is its \u2717 mark, the exit and the error text (OMP); state: the frame takes the error tone, as before.",
+      "description": "neutral: a failed card keeps the neutral frame, the red is its \u2717 mark (the word failed with no glyphs), the exit and the error text (OMP); state: the frame takes the error tone, as before.",
       "required": false,
       "default": "neutral",
       "options": [

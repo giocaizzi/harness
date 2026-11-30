@@ -142,7 +142,7 @@ OMP's look in Claude Code, drawn by the mod: tool calls as cards or concise rows
 | `toolCardBorder` | round, single, bold, double (round) | The card frame. |
 | `toolCardRows` | 1 to 200 (20) | Output rows a card shows; the rest is counted in a dim row. |
 | `toolCardFill` | true, false (true) | A card's background follows its state (running, done, failed), in the theme's message backgrounds. |
-| `toolCardFailFrame` | neutral, state (neutral) | neutral: a failed card keeps the neutral frame; the red is its `✗` mark (in the top edge), the exit and the error text, as in OMP. state: the frame takes the error tone, as before. |
+| `toolCardFailFrame` | neutral, state (neutral) | neutral: a failed card keeps the neutral frame; the red is its `✗` mark (in the top edge; the word `failed` with `toolGlyphs: none`), the exit and the error text, as in OMP. state: the frame takes the error tone, as before. |
 | `toolCardTimeout` | true, false (true) | The bottom edge shows a Bash call's timeout after its time (`⏱ 4.2s/2m`) when its input sets one; other tools' timeouts (an MCP server's may be seconds) are not shown. Off: the time alone. |
 | `toolDetail` | grouped, detailed, concise, hidden (detailed) | grouped: the engine's own rows, consecutive calls collapsed into one group row, no cards (hud only decorates the rows, as with `toolCards` off); detailed: cards (or the engine's rows); concise: one row per call (time, glyph, tool, intent, elapsed); hidden: no tool rows but failed calls. `/tools` changes it for the session. |
 | `toolHeaders` | true, false (true) | Tool-specific titles and bodies in cards and concise rows. Off: the tool name and its input. |

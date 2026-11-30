@@ -106,12 +106,21 @@ function timing(call, cfg) {
     const over = limit !== null && limit > 0 ? `/${limitText(limit)}` : "";
     return [{ text: `⏱ ${duration(ms)}${over}`, dim: true }];
 }
+const MARK_WORD = {
+    error: "failed",
+    interrupted: "interrupted",
+    running: "",
+    ok: "",
+};
 // The card of a call. With a neutral fail frame, a failed or interrupted call keeps the ok tone and opens its top
 // with the status mark in the status tone; with `state` the frame takes the status tone, as before.
 export function card(d, call, cfg, glyphs) {
     const neutral = cfg.failFrame === "neutral" &&
         (call.status === "error" || call.status === "interrupted");
-    const mark = neutral && glyphs ? glyphs.status(call.status) : "";
+    // With no glyphs to draw (the `none` set) the mark is a word, so a failed card still shows it failed.
+    const mark = neutral && glyphs
+        ? glyphs.status(call.status) || MARK_WORD[call.status]
+        : "";
     const top = mark
         ? [
             { text: mark, tone: STATUS_TONE[call.status] },

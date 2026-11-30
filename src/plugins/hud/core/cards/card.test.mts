@@ -305,12 +305,8 @@ void test("a neutral failed card keeps the ok tone and opens with the status mar
   assert.equal(i.top.at(0)?.text, uni.status("interrupted"));
 });
 
-void test("no mark without glyphs, with the none set, or on ok and running", () => {
+void test("no mark without glyphs, or on ok and running", () => {
   assert.equal(plain(card(described, call("error"), cfg).top), "Bash");
-  assert.equal(
-    plain(card(described, call("error"), cfg, glyphs("none")).top),
-    "Bash",
-  );
   for (const s of ["ok", "running"] as const)
     assert.equal(plain(card(described, call(s), cfg, uni).top), "Bash");
 });
@@ -384,4 +380,16 @@ void test("a shrinkable title path keeps its file name", () => {
   const [top] = cardLines(card(d, call("ok"), cfg), frame("round"), 40);
   assert.equal(cellWidth(top ?? ""), 40);
   assert.match(top ?? "", /card\.mts ─+╮$/u);
+});
+
+void test("the none glyph set marks a failed card with a word, so it shows with no fill", () => {
+  const bare: CardSettings = { ...cfg, fill: false };
+  const none = glyphs("none");
+  const e = card(described, call("error"), bare, none);
+  assert.equal(plain(e.top), "failed Bash");
+  assert.deepEqual(e.top.at(0), { text: "failed", tone: "error" });
+  const i = card(described, call("interrupted"), bare, none);
+  assert.equal(plain(i.top), "interrupted Bash");
+  assert.equal(i.top.at(0)?.tone, "warning");
+  assert.equal(plain(card(described, call("ok"), bare, none).top), "Bash");
 });
