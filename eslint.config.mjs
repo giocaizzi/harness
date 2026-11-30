@@ -5,6 +5,7 @@ import tseslint from "typescript-eslint";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const plugins = ["guard", "hud", "mesh", "sounds", "dev-tools"];
 const at = (path) => `src/plugins/${path}`;
+const ciWatch = "dev-tools/skills/land/scripts/ci-watch";
 // Architecture rules (docs/wip/separation-of-concerns.md). Direction only goes down:
 // hooks (entries) -> adapters -> runtime/handlers -> runtime/services -> core (pure).
 // Existing violations live in eslint-suppressions.json and may only shrink.
@@ -32,6 +33,9 @@ const layerZones = [
         zone(at(`${p}/core`), [at(`${p}/adapters`), at(`${p}/hooks`)], "core is pure and imports nothing above it. Pass what you need in as an argument."),
         zone(at(`${p}/adapters`), at(`${p}/hooks`), "adapters never import an entry file (hooks/). Put the shared code in core/ or adapters/."),
     ]),
+    zone(at(`${ciWatch}/core`), [at(`${ciWatch}/runtime`), at(`${ciWatch}/adapters`), at(`${ciWatch}.mts`)], "core is pure and imports nothing above it. Pass what you need in as an argument."),
+    zone(at(`${ciWatch}/runtime`), [at(`${ciWatch}/adapters`), at(`${ciWatch}.mts`)], "runtime is host-neutral: gh, the clock and the log files come in through its ports, and nothing imports the entry file."),
+    zone(at(`${ciWatch}/adapters`), at(`${ciWatch}.mts`), "adapters never import the entry file. Put the shared code in runtime/ or adapters/."),
     zone(["src/scripts", "src/tests"], ["guard", "hud", "mesh", "sounds"].map((p) => at(`${p}/hooks`)), "Tooling imports a plugin's public core files, never an entry file (hooks/). Move the constant you need into core/."),
 ];
 const IMPURE = [
@@ -95,7 +99,10 @@ export default defineConfig({
     },
 }, {
     // core is pure: facts come in through arguments or injected runners.
-    files: ["plugins/*/core/**/*.mts"],
+    files: [
+        "plugins/*/core/**/*.mts",
+        "plugins/dev-tools/skills/*/scripts/**/core/**/*.mts",
+    ],
     ignores: ["**/*.test.mts"],
     rules: {
         "no-restricted-imports": [
@@ -128,6 +135,7 @@ export default defineConfig({
         "plugins/mesh/skills/*/scripts/mesh.mts",
         "plugins/dev-tools/pi/subagent.mts",
         "plugins/guard/runtime/services/checker-run.mts",
+        "plugins/dev-tools/skills/land/scripts/ci-watch.mts",
         "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mts",
         "plugins/dev-tools/skills/host-hygiene/scripts/memory-lint.mts",
     ],

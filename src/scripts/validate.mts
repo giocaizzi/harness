@@ -563,6 +563,7 @@ const PINNED_ENTRIES = [
   "plugins/sounds/hooks/pi.mjs",
   "plugins/dev-tools/pi/subagent.mjs",
   "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mjs",
+  "plugins/dev-tools/skills/land/scripts/ci-watch.mjs",
 ];
 
 function checkPinnedEntries(r: Reporter): void {
