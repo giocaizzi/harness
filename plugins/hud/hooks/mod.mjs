@@ -308,7 +308,7 @@ export function register(on, options = {}) {
     }
     // Markdown styling draws every line itself, so it also runs when the rewrites changed nothing; the expanded
     // summary view (ctrl+o) keeps the engine's own.
-    if (markdownSettings(options).enabled && !e.props.isSummary) {
+    if (e.surface === 'terminal' && markdownSettings(options).enabled && !e.props.isSummary) {
       const el = $.ui.resolve(e)
       const columns = e.viewport?.columns
       const frame = codeFrameSettings(options)
