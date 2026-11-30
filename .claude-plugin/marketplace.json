@@ -70,7 +70,7 @@
       "name": "dev-tools",
       "source": "./plugins/dev-tools",
       "description": "General development tooling \u2014 git, GitHub, conventional commits, semantic versioning",
-      "version": "2.8.0",
+      "version": "2.8.1",
       "keywords": [
         "git",
         "github",
@@ -98,14 +98,14 @@
       "name": "hud",
       "source": "./plugins/hud",
       "description": "Heads-up display for Claude Code: token-weather band with PR, git and limit forecasts, turn footer, tool rows, spinner, /weather, /subagents and /ctx panes (Claude mod), a two-line status line, and reply rewrites (links, paths, commits, states, pass/fail, secrets, URLs, times) in Claude Code, pi and OMP",
-      "version": "0.15.0",
+      "version": "0.15.1",
       "keywords": ["statusline", "ui", "mod", "claude-code"]
     },
     {
       "name": "sounds",
       "source": "./plugins/sounds",
       "description": "Toasts, configurable sounds and system notifications for Claude Code: usage limits, context, prompt-cache expiry, every way a turn ends, questions and permission prompts waiting and PR checks finishing (Claude mod); native completion and compaction cues for OMP",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "keywords": ["sounds", "notifications", "mod", "claude-code"]
     },
     {
