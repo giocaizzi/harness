@@ -12,6 +12,8 @@ import { diffRows } from "../core/diff/rows.mjs";
 import { diffSettings } from "../core/diff/settings.mjs";
 import { glyphSet, glyphs } from "../core/look/glyphs.mjs";
 import { fit } from "../core/look/text.mjs";
+import { cardsDrawn } from "../core/detail/settings.mjs";
+import { levelOf } from "./tool-detail.mjs";
 
 // Elapsed ms of finished calls, when each call started (epoch ms) and the tool running now; tools.mjs writes them.
 const calls = atom({ plugin: "hud", key: "calls" }, {});
@@ -75,6 +77,12 @@ const drawBlock = (ui, lines, columns) =>
     children: lines.map((l) => lineText(ui, fit(l, columns))),
   });
 
+// Cards draw on the terminal unless `toolCards` is off or the level (the setting, or /tools for the session) is
+// `grouped`, which leaves every row and group to the engine.
+async function cardsOff($, e, options, enabled) {
+  return e.surface !== "terminal" || !cardsDrawn(await levelOf($, options), enabled);
+}
+
 export function registerCards(on, options) {
   const cfg = cardSettings(options);
   const diffs = diffSettings(options);
@@ -87,7 +95,7 @@ export function registerCards(on, options) {
   };
 
   on("ui.render", { component: "ToolUse" }, async ($, e, next) => {
-    if (e.surface !== "terminal" || !cfg.enabled) return next(e);
+    if (await cardsOff($, e, options, cfg.enabled)) return next(e);
     const ui = $.ui.resolve(e);
     const call = await callOf($, e.props);
     const columns = e.viewport?.columns ?? 80;
@@ -125,14 +133,14 @@ export function registerCards(on, options) {
   }).catch(($, e, next) => next(e));
 
   on("ui.render", { component: "ToolResult" }, async ($, e, next) => {
-    if (e.surface !== "terminal" || !cfg.enabled) return next(e);
+    if (await cardsOff($, e, options, cfg.enabled)) return next(e);
     if (!drawn.has(e.props.tool_use_id)) return next(e);
     return $.ui.resolve(e).Box({});
   }).catch(($, e, next) => next(e));
 
   // The cards hold each call, so a group unfolds on the terminal.
   on("ui.render", { component: "ToolGroup" }, async ($, e, next) => {
-    if (e.surface !== "terminal" || !cfg.enabled) return next(e);
+    if (await cardsOff($, e, options, cfg.enabled)) return next(e);
     return next({ ...e, props: { ...e.props, isExpanded: true } });
   }).catch(($, e, next) => next(e));
 }

@@ -248,10 +248,11 @@
     "toolDetail": {
       "type": "string",
       "title": "Tools: detail",
-      "description": "detailed: cards (or the engine's rows); concise: one row per call (time, glyph, tool, intent, elapsed); hidden: no tool rows but failed calls. /tools changes it for the session.",
+      "description": "grouped: the engine's own rows, consecutive calls collapsed into one group, no cards; detailed: cards (or the engine's rows); concise: one row per call (time, glyph, tool, intent, elapsed); hidden: no tool rows but failed calls. /tools changes it for the session.",
       "required": false,
       "default": "detailed",
       "options": [
+        "grouped",
         "detailed",
         "concise",
         "hidden"

@@ -38,7 +38,7 @@ export function fit(line, max) {
     const out = line.map((span) => {
         if (over <= 0 || !span.shrink)
             return span;
-        const chars = [...span.text];
+        const chars = Array.from(span.text);
         let dropped = 0;
         let i = 0;
         while (i < chars.length && dropped < over + 1)

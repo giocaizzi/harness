@@ -1,9 +1,9 @@
-// Tool detail: show tool calls detailed (the engine's rows or the cards), concise (one row per call) or hidden, from the
-// `toolDetail` setting or, for this session, `/tools`. Terminal only; any failure draws the engine's own row.
+// Tool detail: show tool calls grouped (the engine's own rows and groups, no cards), detailed (the cards, or the
+// engine's rows), concise (one row per call) or hidden, from the `toolDetail` setting or, for this session, `/tools`. Terminal only; any failure draws the engine's own row.
 import { atom, read, update } from 'claude-code'
 import { generic } from '../core/cards/generic.mjs'
 import { conciseLine } from '../core/detail/concise.mjs'
-import { detailSettings, parseLevel } from '../core/detail/settings.mjs'
+import { detailSettings, parseLevel, passesRows } from '../core/detail/settings.mjs'
 import { duration } from '../core/format/display.mjs'
 import { describe } from '../core/headers/describe.mjs'
 import { headerSettings } from '../core/headers/settings.mjs'
@@ -16,12 +16,12 @@ const toolDetail = atom({ plugin: 'hud', key: 'toolDetail' }, null)
 const calls = atom({ plugin: 'hud', key: 'calls' }, {})
 const starts = atom({ plugin: 'hud', key: 'starts' }, {})
 
-const USAGE = 'Usage: /tools detailed|concise|hidden|reset'
+const USAGE = 'Usage: /tools grouped|detailed|concise|hidden|reset'
 
 const clockOf = (ms) => (ms == null ? '' : new Date(ms).toLocaleTimeString('en-GB', { hour12: false }))
 
-// The level now: this session's /tools override, else the setting.
-async function levelOf($, options) {
+// The level now: this session's /tools override, else the setting. The cards read it too (cards.mjs).
+export async function levelOf($, options) {
   return parseLevel(await read($, toolDetail)) ?? detailSettings(options).level
 }
 
@@ -56,14 +56,14 @@ export function registerToolDetail(on, options = {}) {
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
     const level = await levelOf($, options)
-    if (level === 'detailed') return next(e)
+    if (passesRows(level)) return next(e)
     if (level === 'hidden' && !e.props.isErrored) return $.ui.resolve(e).Box({})
     return conciseRow($, e, options)
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
     if (e.surface !== 'terminal') return next(e)
-    if ((await levelOf($, options)) === 'detailed') return next(e)
+    if (passesRows(await levelOf($, options))) return next(e)
     return $.ui.resolve(e).Box({})
   }).catch(($, e, next) => next(e))
 
@@ -94,5 +94,5 @@ export function registerToolDetail(on, options = {}) {
 }
 
 export async function startToolDetail($) {
-  await $.command.register({ name: 'tools', description: 'Show tool calls detailed, concise or hidden for this session' })
+  await $.command.register({ name: 'tools', description: 'Show tool calls grouped, detailed, concise or hidden for this session' })
 }
