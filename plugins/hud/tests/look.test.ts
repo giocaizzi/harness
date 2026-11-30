@@ -213,11 +213,19 @@ test('a failed Bash card keeps a neutral frame; the mark, the exit and the error
   await setup($, on)
   await ran($, 'tu1')
   const ui = await draw($, 'terminal', 'ToolUse', FAILED)
-  expect(await colourOf(ui, /^╭─── $/)).toBe('subtle')
+  expect(await colourOf(ui, /^╭─── $/)).toBe('inactive')
   expect(await colourOf(ui, /^✗$/)).toBe('error')
   expect(await text(ui, /make validate \+err → grep -B2 "ERROR" ↑ first 20/)).toBeDefined()
   expect(await colourOf(ui, /^exit 2 · 1\.5s$/)).toBe('error')
   expect(await text(ui, '⏱ 1.5s/1m')).toBeDefined()
+  await ui.unmount()
+})
+
+test('toolCardColors: false keeps the 0.17.0 subtle frame', { options: { toolCardColors: false } }, async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', FAILED)
+  expect(await colourOf(ui, /^╭─── $/)).toBe('subtle')
   await ui.unmount()
 })
 

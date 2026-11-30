@@ -214,7 +214,7 @@
     "toolCardRows": {
       "type": "number",
       "title": "Tools: card rows",
-      "description": "Output rows a card shows; the rest is counted in a dim row.",
+      "description": "Rows a card section shows: output and results keep their last rows (… N earlier lines above them), a command or an Edit or Write preview its first (… N more lines below).",
       "required": false,
       "default": 20,
       "min": 1,

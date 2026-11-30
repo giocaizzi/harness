@@ -56,3 +56,20 @@ for (const size of [80, 150]) {
         assert.match(on.map(plain).join("\n"), /uplink done/);
     });
 }
+// Collapsing keeps the last rows: a colour set on a dropped row still colours the kept row it reaches, and a colour
+// reset on a dropped row does not reach a kept one; the count row above them carries no output colour.
+void test("colour survives the cut without leaking", () => {
+    const draw = (out) => {
+        const c2 = { ...call, output: { stdout: out, stderr: "" } };
+        const d = describe(c2, { cwd: "/repo", glyphs: marks, outputColor: true });
+        assert.ok(d);
+        const c = card(d, c2, cardSettings({ toolCardRows: 1 }), marks);
+        return c.sections[1]?.rows ?? [];
+    };
+    const kept = draw(`${E}[31mA\nB\nC`);
+    assert.equal(plain(kept[0] ?? []), "… 2 earlier lines");
+    assert.ok((kept[0] ?? []).every((s) => s.fg === undefined));
+    assert.deepEqual((kept[1] ?? []).map((s) => [s.text, s.fg]), [["C", "ansi:red"]]);
+    const reset = draw(`${E}[31mA\nB${E}[0m\nC`);
+    assert.deepEqual((reset[1] ?? []).map((s) => [s.text, s.fg]), [["C", undefined]]);
+});
