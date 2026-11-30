@@ -14,6 +14,9 @@ function entries(hunk) {
     }
     return out;
 }
+function isBlank(row) {
+    return !!row && row.segments.every((seg) => seg.text.trim() === "");
+}
 function hunkRows(hunk, index) {
     const list = entries(hunk);
     const out = [];
@@ -55,6 +58,9 @@ function hunkRows(hunk, index) {
             out.push({ hunk: index, kind: "added", num: newNo++, segments: whole });
         }
     }
+    // A blank context line closing a hunk is padding, not code: a numbered empty row would only look like a bug.
+    while (out.at(-1)?.kind === "context" && isBlank(out.at(-1)))
+        out.pop();
     return out;
 }
 const SIGN = {
