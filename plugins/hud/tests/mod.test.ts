@@ -265,7 +265,7 @@ const remote = (on) => {
 
 // Under NO_COLOR the rewrite is plain markdown handed to the engine; in colour the reply is a tree of our own, its
 // line with the reference a Text row holding a Link.
-test("a reply's #N links to the issue as plain markdown under NO_COLOR", { options: { markdown: false } }, async ($, on) => {
+test("a reply's #N links to the issue as plain markdown under NO_COLOR", async ($, on) => {
   mock.clock(on)
   mock.env(on, { NO_COLOR: '1' })
   remote(on)

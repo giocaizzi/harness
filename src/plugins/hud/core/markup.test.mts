@@ -316,14 +316,22 @@ void test("toTree: without marks and without a look there is no tree", () => {
   assert.equal(toTree("# plain\n- x", el), null);
 });
 
-// xfail (strict): a four-backtick fence holding a three-backtick one (a markdown example with code in it) is closed
-// at the inner fence, so the frame gets the language "`md" and the inner code is drawn as rows. CommonMark closes a
-// fence only with a run at least as long as the opening one. Fails once fixed: then drop the assert.throws.
-void test("xfail: a four-backtick fence keeps the three-backtick fence inside it", () => {
-  assert.throws(() => {
-    const t = toTree("````md\n```ts\nx\n```\n````", el, {
-      look: look(),
-    }) as TestNode;
-    assert.equal(draw(t), "  fence(md|```ts\nx\n```)");
-  }, "XPASS: the nested fence is fixed; make this a plain test");
+// CommonMark closes a fence only with a run of the same character at least as long as the opening one.
+void test("toTree: a four-backtick fence keeps the three-backtick fence inside it", () => {
+  const t = toTree("````md\n```ts\nx\n```\n````", el, {
+    look: look(),
+  }) as TestNode;
+  assert.equal(draw(t), "  fence(md|```ts\nx\n```)");
+});
+
+void test("toTree: a tilde fence closes only with tildes at least as many", () => {
+  const t = toTree("~~~~md\n~~~ts\n```\nx\n~~~~", el, {
+    look: look(),
+  }) as TestNode;
+  assert.equal(draw(t), "  fence(md|~~~ts\n```\nx)");
+});
+
+void test("toTree: an unclosed fence is left to the engine's markdown", () => {
+  const t = toTree("````md\n```ts\nx\n```", el, { look: look() }) as TestNode;
+  assert.equal(draw(t), "  md(````md\n```ts\nx\n```)");
 });

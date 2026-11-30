@@ -475,26 +475,22 @@ const monochrome = async (ui) => {
   expect((await ui.findAll({ type: 'Text' })).filter((t) => t.props.color !== undefined)).toEqual([])
 }
 
-test('xfail: colour false keeps the reply plain with markdown on', { options: { colour: false } }, async ($, on) => {
+test('colour false keeps the reply plain with markdown on', { options: { colour: false } }, async ($, on) => {
   await setup($, on)
-  await xfail('the markdown look colours the reply under colour: false', async () => {
-    const ui = await reply($, REPLY)
-    try {
-      await monochrome(ui)
-    } finally {
-      await ui.unmount()
-    }
-  })
+  const ui = await reply($, REPLY)
+  try {
+    await monochrome(ui)
+  } finally {
+    await ui.unmount()
+  }
 })
 
-test('xfail: NO_COLOR keeps the reply plain with markdown on', async ($, on) => {
+test('NO_COLOR keeps the reply plain with markdown on', async ($, on) => {
   await setup($, on, { env: { NO_COLOR: '1' } })
-  await xfail('the markdown look colours the reply under NO_COLOR', async () => {
-    const ui = await reply($, REPLY)
-    try {
-      await monochrome(ui)
-    } finally {
-      await ui.unmount()
-    }
-  })
+  const ui = await reply($, REPLY)
+  try {
+    await monochrome(ui)
+  } finally {
+    await ui.unmount()
+  }
 })
