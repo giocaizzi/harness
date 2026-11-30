@@ -446,18 +446,6 @@ test("spinner: 'native' leaves the engine's message while a tool runs", { option
   expect(await spinnerWhileRunning($, on)).toEqual({ named: false, engine: true })
 })
 
-// x-failing tests: each body asserts the fixed behaviour. The kit has no test.failing, so xfail passes while the body
-// fails and fails (XPASS) once it passes: then turn it into a plain test.
-async function xfail(reason: string, body: () => Promise<void>) {
-  try {
-    await body()
-  } catch {
-    console.log(`xfail: ${reason}`)
-    return
-  }
-  throw new Error(`XPASS: ${reason}; make it a plain test`)
-}
-
 test('when no card was drawn for a call, its output still shows', async ($, on) => {
   await setup($, on)
   // A title with an escape character: the card draws it cleaned, and the call output shows in one place at least.
