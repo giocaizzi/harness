@@ -34,7 +34,7 @@ export const riskyMatch = (r, command) => r.pipeline
     : riskyRe(r).test(matchable(command, { injected: !r.skipInjected })) &&
         (!r.raw || new RegExp(r.raw, "i").test(command));
 // The deny rule a command hits, so adapters gather repo facts (the Python manager) only when one applies.
-export const deniedBy = (command, rules) => hit(rules.deny ?? [], command);
+export const deniedBy = (command, rules, toggles = {}) => hit((rules.deny ?? []).filter((r) => toggles[r.toggle ?? "python"] !== false), command);
 // Where the denied command runs, relative to the cwd ('' for the cwd itself): `cd <uv repo> && pip install x` is
 // judged by that repo's manager. Null when it cannot be known (an unfollowed cd) or it runs on another host.
 export function deniedDir(command, rules, env = {}) {

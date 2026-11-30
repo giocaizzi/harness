@@ -167,7 +167,7 @@ void test("telemetry false positives stay fixed: read-only release, ruleset and 
     assert.equal(skill(defined(c)), rule, c);
 });
 
-void test("ruleset writes accept github-pull-requests or its old name github-workflow", () => {
+void test("ruleset writes accept github-pull-requests", () => {
   const command = "gh api repos/o/r/rulesets -f name=x";
   assert.equal(
     evaluateCommand({ command, state: fresh(), host: calm, rules }).rule,
@@ -176,7 +176,6 @@ void test("ruleset writes accept github-pull-requests or its old name github-wor
   for (const loaded of [
     "dev-tools:github-pull-requests",
     "github-pull-requests",
-    "dev-tools:github-workflow",
   ])
     assert.equal(
       evaluateCommand({

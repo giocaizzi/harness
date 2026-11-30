@@ -29,6 +29,7 @@ import type {
   PushFact,
   CommandDecision,
 } from "../types.mjs";
+import type { RuleId } from "../toggles.mjs";
 
 // A `pipeline` rule fires on one pipeline whose code matches, whose text matches `raw` and not `unless`. A `help` rule
 // leaves out a secret CLI that only prints its usage (`bws secret get --help`, `op help`, `gh auth token -h`): the help
@@ -76,7 +77,12 @@ export const riskyMatch = (r: RiskyRule, command: string) =>
 export const deniedBy = (
   command: string,
   rules: GuardRules,
-): DenyRule | undefined => hit(rules.deny ?? [], command);
+  toggles: Partial<Record<RuleId, boolean>> = {},
+): DenyRule | undefined =>
+  hit(
+    (rules.deny ?? []).filter((r) => toggles[r.toggle ?? "python"] !== false),
+    command,
+  );
 // Where the denied command runs, relative to the cwd ('' for the cwd itself): `cd <uv repo> && pip install x` is
 // judged by that repo's manager. Null when it cannot be known (an unfollowed cd) or it runs on another host.
 export function deniedDir(

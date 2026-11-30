@@ -247,7 +247,7 @@ export async function onShell(
         )) ?? {};
     }
 
-    if (toggles.python && deniedBy(command, rules)?.when) {
+    if (deniedBy(command, rules, toggles)?.when) {
       const dir = deniedDir(command, rules, facts.env);
       facts.python = (deps.pythonManager ?? pythonManager)(
         dir ? resolve(input.cwd ?? ".", dir) : input.cwd,

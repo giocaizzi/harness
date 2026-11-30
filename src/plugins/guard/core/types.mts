@@ -198,6 +198,8 @@ export interface StackRule {
 export interface DenyRule {
   id: string;
   match: string;
+  // The toggle that switches this deny off; a rule without one follows `python`.
+  toggle?: RuleId;
   when?: string;
   why: string;
 }
