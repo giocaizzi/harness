@@ -9,13 +9,6 @@ void test("a warning leads with a bold warning label", () => {
   assert.deepEqual(line[0], { text: "Warning: ", tone: "warning", bold: true });
 });
 
-void test("a deprecation reads as a warning", () => {
-  assert.equal(
-    plain(noticeLine("The flag is deprecated", null)),
-    "Warning: The flag is deprecated",
-  );
-});
-
 void test("a text that already says Warning: is not repeated", () => {
   assert.equal(
     plain(noticeLine("Warning: low on memory", null)),
@@ -24,7 +17,7 @@ void test("a text that already says Warning: is not repeated", () => {
 });
 
 void test("an error leads with a bold error label", () => {
-  const line = noticeLine("Build failed", null);
+  const line = noticeLine("error: Build failed", null);
   assert.equal(plain(line), "Error: Build failed");
   assert.deepEqual(line[0], { text: "Error: ", tone: "error", bold: true });
 });
@@ -46,13 +39,15 @@ void test("the command follows in the suggestion tone, one slash only", () => {
   assert.deepEqual(a[2], { text: " /resume", tone: "suggestion" });
 });
 
-// xfail (strict): ERROR matches "error" anywhere, so a notice that reports no errors is drawn as a bold red error.
-// Fails once fixed: then drop the assert.throws.
-void test("xfail: a notice saying there are no errors is not labelled an error", () => {
-  assert.throws(() => {
-    assert.equal(
-      plain(noticeLine("No errors found", null)),
-      "※ No errors found",
-    );
-  }, "XPASS: the notice tone is fixed; make this a plain test");
+void test("only a leading label sets the tone, and the label is not repeated", () => {
+  const cases: [string, string][] = [
+    ["Warn: x", "Warning: x"],
+    ["warning x", "Warning: x"],
+    ["Error: x", "Error: x"],
+    ["Error: boom", "Error: boom"],
+    ["No errors found", "※ No errors found"],
+    ["errors: 0", "※ errors: 0"],
+  ];
+  for (const [text, drawn] of cases)
+    assert.equal(plain(noticeLine(text, null)), drawn, text);
 });

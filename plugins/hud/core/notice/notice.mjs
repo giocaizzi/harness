@@ -1,12 +1,12 @@
-const WARNING = /^warn|deprecated/i;
-const ERROR = /error|failed|failure/i;
+const WARNING = /^\s*(warning|warn)\b[:\s]\s*/i;
+const ERROR = /^\s*(error|err)\b[:\s]\s*/i;
 export function noticeLine(text, command) {
     const out = [];
     if (WARNING.test(text)) {
-        out.push({ text: "Warning: ", tone: "warning", bold: true }, { text: text.replace(/^warning:\s*/i, "") });
+        out.push({ text: "Warning: ", tone: "warning", bold: true }, { text: text.replace(WARNING, "") });
     }
     else if (ERROR.test(text)) {
-        out.push({ text: "Error: ", tone: "error", bold: true }, { text: text.replace(/^error:\s*/i, "") });
+        out.push({ text: "Error: ", tone: "error", bold: true }, { text: text.replace(ERROR, "") });
     }
     else {
         out.push({ text: "※ ", dim: true }, { text, dim: true });

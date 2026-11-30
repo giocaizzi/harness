@@ -31,5 +31,12 @@ export function conciseLine(row) {
         parts.push([...intent]);
     if (row.elapsed)
         parts.push([{ text: row.elapsed, dim: true }]);
+    // Without a glyph the status still reads in words.
+    if (!row.glyph && (row.status === "error" || row.status === "interrupted"))
+        parts.push([
+            row.status === "error"
+                ? { text: "failed", tone: "error" }
+                : { text: "interrupted", tone: "warning" },
+        ]);
     return parts.flatMap((part, i) => (i === 0 ? part : [SEPARATOR, ...part]));
 }
