@@ -37,3 +37,9 @@ void test("ascii cuts a long label and keeps top and bottom the same width", () 
         }
     }
 });
+void test("the tone is a parameter, subtle by default", () => {
+    const h = hairline("ts", 12, false, "inactive");
+    assert.equal(h.top[0]?.tone, "inactive");
+    assert.equal(h.bottom[0]?.tone, "inactive");
+    assert.equal(hairline("ts", 12).top[0]?.tone, "subtle");
+});

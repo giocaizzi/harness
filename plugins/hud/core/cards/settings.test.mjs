@@ -9,6 +9,7 @@ void test("defaults", () => {
         fill: true,
         failFrame: "neutral",
         timeout: true,
+        colors: true,
     });
 });
 void test("valid values are kept", () => {
@@ -19,6 +20,7 @@ void test("valid values are kept", () => {
         toolCardFill: false,
         toolCardFailFrame: "state",
         toolCardTimeout: false,
+        toolCardColors: false,
     }), {
         enabled: false,
         border: "double",
@@ -26,6 +28,7 @@ void test("valid values are kept", () => {
         fill: false,
         failFrame: "state",
         timeout: false,
+        colors: false,
     });
 });
 void test("wrong types and out-of-range values fall back", () => {
@@ -36,6 +39,7 @@ void test("wrong types and out-of-range values fall back", () => {
         toolCardFill: 1,
         toolCardFailFrame: "red",
         toolCardTimeout: "yes",
+        toolCardColors: "yes",
     }), {
         enabled: true,
         border: "round",
@@ -43,8 +47,14 @@ void test("wrong types and out-of-range values fall back", () => {
         fill: true,
         failFrame: "neutral",
         timeout: true,
+        colors: true,
     });
     assert.equal(cardSettings({ toolCardRows: 201 }).rows, 20);
     assert.equal(cardSettings({ toolCardRows: 1.5 }).rows, 20);
     assert.equal(cardSettings({ toolCardRows: 200 }).rows, 200);
+});
+void test("toolCardColors is a boolean, default true", () => {
+    assert.equal(cardSettings({}).colors, true);
+    assert.equal(cardSettings({ toolCardColors: false }).colors, false);
+    assert.equal(cardSettings({ toolCardColors: 0 }).colors, true);
 });

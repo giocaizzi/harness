@@ -8,6 +8,13 @@ const QUOTE = /^\s*>\s?(.*)$/;
 const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const RULE_MAX = 80;
 const CODE = { color: "success" };
+const PLAIN = { code: CODE };
+// With `colors`: bold and italic in `remember`, link labels in `permission`.
+const COLORED = {
+    code: CODE,
+    strong: { color: "remember" },
+    link: { color: "permission" },
+};
 // A hanging row: a marker, then the text in a column of its own, so a wrapped line stays under the text.
 const hanging = (el, marker, text) => el.Box({
     flexDirection: "row",
@@ -21,10 +28,10 @@ const hanging = (el, marker, text) => el.Box({
     ],
 });
 // One line to a drawn row; nesting depends on the lines before it, so a look lives for one reply.
-export function markdownRows(el, columns) {
+export function markdownRows(el, columns, colors = false) {
     // The source indents of the list levels seen in the list being drawn.
     let levels = [];
-    const inl = (s, base = {}) => inline(s, el, base, CODE);
+    const inl = (s, base = {}) => inline(s, el, base, colors ? COLORED : PLAIN);
     return (line) => {
         const h = HEADING.exec(line);
         if (h?.[1] !== undefined && h[2] !== undefined) {

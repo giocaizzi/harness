@@ -3,7 +3,7 @@ import { cut, plain, width as cells } from "../look/text.mjs";
 const H = "╌";
 // The fallback for a font without the symbol glyphs (toolGlyphs: none).
 const PLAIN = "-";
-export function hairline(language, width, ascii = false) {
+export function hairline(language, width, ascii = false, tone = "subtle") {
     const h = ascii ? PLAIN : H;
     const room = Math.max(0, Math.floor(width));
     const label = language ? [{ text: `${h}${h} ${language} ` }] : [];
@@ -11,7 +11,7 @@ export function hairline(language, width, ascii = false) {
     const head = plain(cut(label, room));
     const text = head + h.repeat(Math.max(0, room - cells([{ text: head }])));
     return {
-        top: [{ text, tone: "subtle" }],
-        bottom: [{ text: h.repeat(room), tone: "subtle" }],
+        top: [{ text, tone }],
+        bottom: [{ text: h.repeat(room), tone }],
     };
 }

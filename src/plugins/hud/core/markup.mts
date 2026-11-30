@@ -42,6 +42,21 @@ const INLINE = new RegExp(
 );
 const CODE = { color: "#b4befe" };
 
+type Props = Record<string, unknown>;
+
+// How inline runs are styled beyond the base: code spans, and optionally bold or italic runs and link labels (each
+// applied only where the base carries no colour of its own, so a heading or quote keeps its colour).
+export interface InlineLook {
+  code: Props;
+  strong?: Props;
+  link?: Props;
+}
+
+const PLAIN_LOOK: InlineLook = { code: CODE };
+
+const tinted = (base: Props, extra?: Props): Props =>
+  extra && base.color === undefined ? { ...base, ...extra } : base;
+
 export interface ElementBuilders {
   Box: (props: Record<string, unknown>) => unknown;
   Text: (props: Record<string, unknown>) => unknown;
@@ -60,7 +75,7 @@ function spans(
   base: Record<string, unknown> = {},
   href?: string,
   out: Run[] = [],
-  codeStyle: Record<string, unknown> = CODE,
+  look: InlineLook = PLAIN_LOOK,
 ): Run[] {
   let at = 0;
   const plain = (t?: string): void => {
@@ -78,13 +93,25 @@ function spans(
         href,
       });
     } else if (linkUrl !== undefined && label !== undefined) {
-      spans(label, base, linkUrl, out, codeStyle);
+      spans(label, tinted(base, look.link), linkUrl, out, look);
     } else if (code !== undefined) {
-      out.push({ text: code, props: codeStyle, href });
+      out.push({ text: code, props: look.code, href });
     } else if (bold !== undefined) {
-      spans(bold, { ...base, bold: true }, href, out, codeStyle);
+      spans(
+        bold,
+        { ...tinted(base, look.strong), bold: true },
+        href,
+        out,
+        look,
+      );
     } else if (italic !== undefined) {
-      spans(italic, { ...base, italic: true }, href, out, codeStyle);
+      spans(
+        italic,
+        { ...tinted(base, look.strong), italic: true },
+        href,
+        out,
+        look,
+      );
     }
   }
   plain(s.slice(at));
@@ -129,8 +156,8 @@ export const inline = (
   s: string,
   el: ElementBuilders,
   base: Record<string, unknown> = {},
-  codeStyle: Record<string, unknown> = CODE,
-): unknown[] => draw(spans(s, base, undefined, [], codeStyle), el, base);
+  look: InlineLook = PLAIN_LOOK,
+): unknown[] => draw(spans(s, base, undefined, [], look), el, base);
 
 function row(line: string, el: ElementBuilders): unknown {
   const h = /^ {0,3}#{1,6}\s+(.*)$/.exec(line);
