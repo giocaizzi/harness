@@ -238,7 +238,7 @@
     "toolCardColors": {
       "type": "boolean",
       "title": "Tools: card colours",
-      "description": "OMP's palette on cards: finished frame in `inactive`, title in the accent, section labels (`Output`) in `permission`, output rows in `inactive`, a running card's fill in `selectionBg`. Off: the 0.17.0 colours.",
+      "description": "OMP's palette on cards: finished frame in `inactive`, title in the accent, section labels (`Output`) in `permission`, output rows in `inactive`, a running card's fill in `userMessageBackgroundHover`. Off: the 0.17.0 colours.",
       "required": false,
       "default": true
     },

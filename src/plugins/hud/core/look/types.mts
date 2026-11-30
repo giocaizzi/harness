@@ -21,7 +21,7 @@ export type Tone =
   | "diffAddedWord"
   | "diffRemovedWord"
   | "userMessageBackground"
-  | "selectionBg"
+  | "userMessageBackgroundHover"
   | "bashMessageBackgroundColor"
   | "memoryBackgroundColor";
 

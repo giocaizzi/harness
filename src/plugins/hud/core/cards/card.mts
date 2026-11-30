@@ -114,7 +114,7 @@ const tones = (colors: boolean): Record<CallStatus, Tone> => ({
 });
 
 const fills = (colors: boolean): Record<CallStatus, Tone> => ({
-  running: colors ? "selectionBg" : "userMessageBackground",
+  running: colors ? "userMessageBackgroundHover" : "userMessageBackground",
   ok: "bashMessageBackgroundColor",
   error: "memoryBackgroundColor",
   interrupted: "memoryBackgroundColor",

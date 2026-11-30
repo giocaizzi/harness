@@ -72,7 +72,7 @@ const tones = (colors) => ({
     ok: colors ? "inactive" : "subtle",
 });
 const fills = (colors) => ({
-    running: colors ? "selectionBg" : "userMessageBackground",
+    running: colors ? "userMessageBackgroundHover" : "userMessageBackground",
     ok: "bashMessageBackgroundColor",
     error: "memoryBackgroundColor",
     interrupted: "memoryBackgroundColor",

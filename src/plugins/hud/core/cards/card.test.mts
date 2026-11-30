@@ -423,11 +423,11 @@ const outDescribed: Described = {
   ],
 };
 
-void test("colors on: inactive frame, selectionBg running fill, and the other fills unchanged", () => {
+void test("colors on: inactive frame, userMessageBackgroundHover running fill, and the other fills unchanged", () => {
   const table: [CallStatus, string, string][] = [
     ["error", "inactive", "memoryBackgroundColor"],
     ["interrupted", "inactive", "memoryBackgroundColor"],
-    ["running", "claude", "selectionBg"],
+    ["running", "claude", "userMessageBackgroundHover"],
     ["ok", "inactive", "bashMessageBackgroundColor"],
   ];
   for (const [status, tone, fill] of table) {
