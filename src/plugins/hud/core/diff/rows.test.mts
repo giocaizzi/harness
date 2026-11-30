@@ -31,7 +31,6 @@ void test("a real Edit hunk", () => {
     "   +│··const greeting = 'Hi'",
     "   3│  return `${greeting}, ${name}!`",
     "   4│}",
-    "   5│",
   ]);
 });
 
@@ -114,11 +113,7 @@ void test("a gap row separates hunks", () => {
     newLines: 1,
     lines: [" tail"],
   };
-  assert.deepEqual(text([SAMPLE, second]).slice(5), [
-    "   5│",
-    "   ⋮",
-    "  21│tail",
-  ]);
+  assert.deepEqual(text([SAMPLE, second]).slice(5), ["   ⋮", "  21│tail"]);
 });
 
 void test("the gutter widens past 999 lines", () => {
@@ -188,4 +183,43 @@ void test("empty patches and pure additions and deletions", () => {
     lines: ["-one", "-two"],
   };
   assert.deepEqual(text([removed]), ["  -7│one", "  -8│two"]);
+});
+
+void test("blank context closing a hunk is not drawn", () => {
+  const hunk = (lines: string[]): Hunk => ({
+    oldStart: 1,
+    oldLines: lines.length,
+    newStart: 1,
+    newLines: lines.length,
+    lines,
+  });
+  // After a change.
+  assert.deepEqual(text([hunk(["-a", "+b", " "])]), ["  -1│a", "   +│b"]);
+  // Several trailing blanks, whitespace-only ones included.
+  assert.deepEqual(text([hunk([" x", "+y", " ", "   ", " "])]), [
+    "   1│x",
+    "   +│y",
+  ]);
+  // A blank between two changes stays; a blank added line stays.
+  assert.deepEqual(text([hunk(["-a", " ", "+b", "+"])]), [
+    "  -1│a",
+    "   1│",
+    "   +│b",
+    "   +│",
+  ]);
+  // Only blank context: nothing to draw, and no gap row either.
+  assert.deepEqual(text([hunk([" ", " "])]), []);
+  assert.deepEqual(text([hunk([" "]), hunk([" x"])]), ["   1│x"]);
+  // Dropped rows do not count as left out, and do not widen the gutter.
+  assert.deepEqual(text([hunk([" a", " ", " ", " "])], { hunks: 8, rows: 1 }), [
+    "   1│a",
+  ]);
+  const edge: Hunk = {
+    oldStart: 999,
+    oldLines: 2,
+    newStart: 999,
+    newLines: 2,
+    lines: [" a", " "],
+  };
+  assert.deepEqual(text([edge]), [" 999│a"]);
 });
