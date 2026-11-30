@@ -45,9 +45,10 @@ Sources are under `src/plugins/dev-tools/skills/land/scripts/`, emitted to the s
 | File | Layer | Holds |
 |---|---|---|
 | `ci-watch.mts` | entry | argv and env, signal traps (143, 130, 129: stops every running `gh` tree), the exit code |
-| `ci-watch/adapters/gh.mts` | adapter | spawning `gh` and `gh event listen`, tree kill, saving logs |
-| `ci-watch/runtime/` | runtime | the `--pr`, `--run` and `--commit` loops over an injected `gh`, clock, output and log sink |
-| `ci-watch/core/` | core | args, run and job model, outcomes, poll schedule and rate-limit budget, rendering; pure, no I/O |
+| `ci-watch/adapters/gh.mts` | adapter | spawning `gh` (a call is killed at its limit or when its signal aborts), tree kill, saving logs |
+| `ci-watch/runtime/` | runtime | the `--pr`, `--run` and `--commit` loops over an injected `gh`, clock, output and log sink; shared with `land-many`: `listen.mts` (`gh event listen` on one or more PRs, the first exit wins, none outlives it), `stepview.mts` (a head's runs polled on the step schedule while a PR waits, with the job lines), `prchecks.mts` (the PR read and the required check names) |
+| `ci-watch/core/` | core | args, run and job model, outcomes, poll schedule and rate-limit budget, rendering; pure, no I/O; shared with `land-many`: `checks.mts` (the GraphQL check rollup flattened, the verdict) |
+| `land-many.mts`, `land-many/{core,runtime}/` | entry, core, runtime | `land-many` (one Node implementation behind `land-many.sh` and `.ps1`): its merge, queue, merge-async and stack logic on top of the pieces above; the contract is the header of `land-many.mts` |
 
 Layer rules are those of the other TypeScript plugins (AGENTS.md, Code layout).
 
