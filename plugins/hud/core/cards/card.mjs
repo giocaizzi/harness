@@ -92,13 +92,17 @@ export function limitText(ms) {
         return `${String(ms / 1000)}s`;
     return duration(ms);
 }
+// The tools whose input `timeout` is in milliseconds; another tool's (an MCP server's, often seconds) is not shown.
+const MS_TIMEOUT = new Set(["Bash"]);
 // Elapsed time, once known (a running call shows it from its first second on), over the call's timeout when the
-// settings ask for it and the input carries one.
+// settings ask for it and a Bash input carries one.
 function timing(call, cfg) {
     const ms = call.elapsedMs;
     if (ms === null || (call.status === "running" && ms < 1000))
         return [];
-    const limit = cfg.timeout ? num(call.input, "timeout") : null;
+    const limit = cfg.timeout && MS_TIMEOUT.has(call.tool)
+        ? num(call.input, "timeout")
+        : null;
     const over = limit !== null && limit > 0 ? `/${limitText(limit)}` : "";
     return [{ text: `⏱ ${duration(ms)}${over}`, dim: true }];
 }

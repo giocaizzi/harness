@@ -352,6 +352,11 @@ void test("the bottom edge shows elapsed over the timeout", () => {
   assert.equal(card(described, withTimeout, cfg).bottom.length, 1);
 });
 
+void test("only a Bash timeout is shown: another tool's may not be milliseconds", () => {
+  const mcp = { ...call("ok", 4200, { timeout: 30 }), tool: "mcp__srv__fetch" };
+  assert.equal(plain(card(described, mcp, cfg).bottom), "⏱ 4.2s");
+});
+
 for (const size of [80, 150]) {
   void test(`golden: a failed neutral card with a timeout at ${String(size)}`, () => {
     const c = card(

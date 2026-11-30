@@ -241,7 +241,7 @@
     "toolCardTimeout": {
       "type": "boolean",
       "title": "Tools: card timeout",
-      "description": "The bottom edge shows the call's timeout after its time (\u23f1 4.2s/2m) when the call sets one. Off: the time alone.",
+      "description": "The bottom edge shows a Bash call's timeout after its time (\u23f1 4.2s/2m) when the call sets one. Off: the time alone.",
       "required": false,
       "default": true
     },
