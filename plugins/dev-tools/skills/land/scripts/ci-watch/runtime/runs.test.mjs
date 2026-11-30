@@ -295,23 +295,9 @@ void test("on GHES the repo's host comes from gh repo view and reaches gh api", 
         ]);
     }
 });
-/** Strict xfail: passes while `body` still fails; once the bug is fixed it fails, so the marker gets removed. */
-function xfail(name, body) {
-    void test(`xfail: ${name}`, async () => {
-        try {
-            await body();
-        }
-        catch {
-            return;
-        }
-        assert.fail("the bug is fixed: turn this xfail into a plain test");
-    });
-}
-xfail("commit mode: a run superseded by a newer run of the same workflow and event is not a failure", async () => {
-    // `land` step 1 now watches a PR head with --commit. `runs?head_sha=` lists every run of the head, superseded
-    // ones included: editing a PR's title or marking it ready re-runs a `pull_request` workflow on the same head,
-    // and `concurrency: cancel-in-progress` cancels the older run (or the older one failed and the edit fixed it).
-    // gh pr checks and branch protection see only the newest run per check; commit mode exits 3 on the old one.
+void test("commit mode: a run superseded by a newer run of the same workflow and event is not a failure", async () => {
+    // `runs?head_sha=` lists superseded runs too (a title edit re-runs a `pull_request` workflow on the same head and
+    // cancels the older run); gh pr checks and branch protection see only the newest run per check.
     const titleRun = (id, conclusion, created) => ({
         ...wf(id, "completed", [], conclusion),
         name: "PR title",

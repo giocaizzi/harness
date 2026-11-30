@@ -35,7 +35,7 @@ const label = nonEmpty(process.env.CI_WATCH_LABEL) ?? "ci-watch";
 const config = parseArgs(process.argv.slice(2), process.env);
 const gh = config && createGh(process.env, process.platform);
 if (!config) {
-    process.stderr.write(`${usageLine(label)}\n`);
+    process.stderr.write(`${usageLine(label, process.platform)}\n`);
     process.exitCode = 2;
 }
 else if (!gh) {

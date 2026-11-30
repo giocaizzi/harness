@@ -7,6 +7,7 @@ import {
   parseJson,
   parsePrView,
   parseRepoView,
+  latestRuns,
   parseRuns,
   repoFromPrUrl,
   splitResponse,
@@ -152,4 +153,57 @@ void test("check suites from other apps are counted", () => {
     ),
     1,
   );
+});
+
+void test("latestRuns keeps the newest run per workflow and event", () => {
+  const run = (id: number, workflowId: number | undefined, extra = {}) => ({
+    id,
+    name: "w",
+    status: "completed",
+    conclusion: "success",
+    htmlUrl: "",
+    ...(workflowId !== undefined && { workflowId }),
+    ...extra,
+  });
+  // older failed + newer success: only the success stays
+  const older = run(1, 7, {
+    event: "pull_request",
+    createdAt: "2026-01-01T00:00:00Z",
+    conclusion: "failure",
+  });
+  const newer = run(2, 7, {
+    event: "pull_request",
+    createdAt: "2026-01-01T00:00:05Z",
+  });
+  assert.deepEqual(latestRuns([older, newer]), [newer]);
+  assert.deepEqual(latestRuns([newer, older]), [newer]);
+  // created_at decides before the id; a tie goes to the higher id
+  const lateLowId = run(1, 7, {
+    event: "push",
+    createdAt: "2026-01-02T00:00:00Z",
+  });
+  const earlyHighId = run(9, 7, {
+    event: "push",
+    createdAt: "2026-01-01T00:00:00Z",
+  });
+  assert.deepEqual(latestRuns([lateLowId, earlyHighId]), [lateLowId]);
+  const a = run(3, 7, { event: "push", createdAt: "2026-01-01T00:00:00Z" });
+  const b = run(4, 7, { event: "push", createdAt: "2026-01-01T00:00:00Z" });
+  assert.deepEqual(latestRuns([a, b]), [b]);
+  // two events of one workflow are two checks
+  const push = run(5, 7, { event: "push", createdAt: "2026-01-01T00:00:00Z" });
+  const pr = run(6, 7, {
+    event: "pull_request",
+    createdAt: "2026-01-01T00:00:00Z",
+  });
+  assert.deepEqual(latestRuns([push, pr]), [push, pr]);
+  // a re-run attempt keeps its run id: the same run listed twice is one run
+  assert.deepEqual(
+    latestRuns([push, { ...push, conclusion: "failure" }]).length,
+    1,
+  );
+  // no workflow id: kept as is
+  const bare = run(8, undefined);
+  const bare2 = run(10, undefined);
+  assert.deepEqual(latestRuns([bare, bare2]), [bare, bare2]);
 });

@@ -57,7 +57,33 @@ export function parseRun(v) {
         status: text(v.status),
         conclusion: optional(v.conclusion),
         htmlUrl: text(v.html_url),
+        ...(typeof v.workflow_id === "number" && { workflowId: v.workflow_id }),
+        ...(typeof v.event === "string" && { event: v.event }),
+        ...(typeof v.created_at === "string" && { createdAt: v.created_at }),
     };
+}
+const newer = (a, b) => {
+    const ta = Date.parse(a.createdAt ?? "");
+    const tb = Date.parse(b.createdAt ?? "");
+    if (!Number.isNaN(ta) && !Number.isNaN(tb) && ta !== tb)
+        return ta > tb;
+    return a.id > b.id;
+};
+/** Only the newest run of each (workflow, event), as GitHub's checks show it: older runs are superseded. A run without a workflow id stays. */
+export function latestRuns(runs) {
+    const best = new Map();
+    const kept = [];
+    for (const run of runs) {
+        if (run.workflowId === undefined) {
+            kept.push(run);
+            continue;
+        }
+        const key = `${String(run.workflowId)}\0${run.event ?? ""}`;
+        const cur = best.get(key);
+        if (!cur || newer(run, cur))
+            best.set(key, run);
+    }
+    return [...kept, ...best.values()].sort((a, b) => a.id - b.id);
 }
 /** `GET actions/runs?head_sha=...`: the runs, oldest first. */
 export function parseRuns(body) {

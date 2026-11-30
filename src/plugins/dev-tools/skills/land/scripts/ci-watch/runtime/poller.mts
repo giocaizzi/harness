@@ -3,6 +3,7 @@ import {
   parseJobs,
   parseJson,
   parseRun,
+  latestRuns,
   parseRuns,
   splitResponse,
   type Job,
@@ -81,7 +82,7 @@ export function createPoller(call: Call, repo: Repo, source: Source): Poller {
       const runs = source.kind === "sha" ? parseRuns(json) : single && [single];
       if (!runs) return { ok: false, error: "unexpected response from gh api" };
       const views: RunView[] = [];
-      for (const run of runs) {
+      for (const run of latestRuns(runs)) {
         const jobs = await jobsOf(run, through);
         if (!Array.isArray(jobs)) return failure(jobs);
         views.push({ run, jobs });

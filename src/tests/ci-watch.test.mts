@@ -342,9 +342,10 @@ void describe("ci-watch.mjs", { concurrency: CONCURRENCY }, () => {
   );
 
   posixOnly(
-    "saved logs: a lax base directory and an existing log file are tightened",
+    "saved logs: a lax default base, the logs directory and an existing log file are tightened",
     async () => {
-      const base = join(mkdtempSync(join(tmpdir(), "ci-watch-lax-")), "state");
+      const state = mkdtempSync(join(tmpdir(), "ci-watch-lax-"));
+      const base = join(state, "harness", "ci-watch");
       const logs = join(base, "logs");
       mkdirSync(logs, { recursive: true });
       chmodSync(base, 0o755);
@@ -353,12 +354,50 @@ void describe("ci-watch.mjs", { concurrency: CONCURRENCY }, () => {
       writeFileSync(file, "stale and readable by others");
       chmodSync(file, 0o644);
       const r = await exec(failed, ["--run", "7"], {
-        HARNESS_CI_WATCH_DIR: base,
+        HARNESS_CI_WATCH_DIR: "",
+        XDG_STATE_HOME: state,
       });
       assert.equal(r.code, 3, r.err);
       const mode = (p: string): number => statSync(p).mode & 0o777;
       assert.deepEqual([base, logs, file].map(mode), [0o700, 0o700, 0o600]);
       assert.match(readFileSync(file, "utf8"), /##\[group\]Run tests/);
+    },
+  );
+
+  posixOnly(
+    "saved logs: a base the user named is never chmod-ed, its own logs directory is tightened",
+    async () => {
+      const base = join(mkdtempSync(join(tmpdir(), "ci-watch-own-")), "state");
+      const logs = join(base, "logs");
+      mkdirSync(logs, { recursive: true });
+      chmodSync(base, 0o755);
+      chmodSync(logs, 0o755);
+      const r = await exec(failed, ["--run", "7"], {
+        HARNESS_CI_WATCH_DIR: base,
+      });
+      assert.equal(r.code, 3, r.err);
+      const mode = (p: string): number => statSync(p).mode & 0o777;
+      assert.deepEqual([base, logs].map(mode), [0o755, 0o700]);
+      assert.ok(readdirSync(logs).some((f) => f.endsWith(".log")));
+    },
+  );
+
+  posixOnly(
+    "saved logs: a named base writable by group or others is refused, and left as it is",
+    async () => {
+      const base = join(mkdtempSync(join(tmpdir(), "ci-watch-w-")), "state");
+      mkdirSync(base);
+      chmodSync(base, 0o775);
+      const r = await exec(failed, ["--run", "7"], {
+        HARNESS_CI_WATCH_DIR: base,
+      });
+      assert.equal(r.code, 3, r.err);
+      assert.match(
+        r.out,
+        /--- full log: not saved \(.* is writable by group or others\) ---/,
+      );
+      assert.equal(statSync(base).mode & 0o777, 0o775);
+      assert.deepEqual(readdirSync(base), []);
     },
   );
 
@@ -606,7 +645,12 @@ void describe("ci-watch.mjs", { concurrency: CONCURRENCY }, () => {
     const labelled = await exec(succeeded, ["--pr"], {
       CI_WATCH_LABEL: "wait-pr",
     });
-    assert.match(labelled.err, /^usage: wait-pr <pr> \[--interval/);
+    assert.match(
+      labelled.err,
+      process.platform === "win32"
+        ? /^usage: wait-pr\.ps1 <pr> \[--interval/
+        : /^usage: wait-pr\.sh <pr> \[--interval/,
+    );
   });
 
   void test("gh missing from PATH exits 5", async () => {

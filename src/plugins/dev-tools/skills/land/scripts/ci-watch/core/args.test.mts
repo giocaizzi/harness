@@ -144,8 +144,15 @@ void test("--pr takes any token gh pr view takes: a number, a URL or a branch", 
 
 void test("wait-pr's usage line is its original one, any other label gets ci-watch's", () => {
   assert.equal(
-    usageLine("wait-pr"),
-    "usage: wait-pr <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]",
+    usageLine("wait-pr", "linux"),
+    "usage: wait-pr.sh <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]",
   );
-  assert.match(usageLine("ci-watch"), /^usage: ci-watch \[--pr <n> \| --run/);
+  assert.equal(
+    usageLine("wait-pr", "win32"),
+    "usage: wait-pr.ps1 <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]",
+  );
+  assert.match(
+    usageLine("ci-watch", "linux"),
+    /^usage: ci-watch \[--pr <n> \| --run/,
+  );
 });

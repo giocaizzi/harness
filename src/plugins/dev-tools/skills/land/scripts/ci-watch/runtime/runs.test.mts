@@ -386,39 +386,22 @@ void test("on GHES the repo's host comes from gh repo view and reaches gh api", 
   }
 });
 
-/** Strict xfail: passes while `body` still fails; once the bug is fixed it fails, so the marker gets removed. */
-function xfail(name: string, body: () => Promise<void>): void {
-  void test(`xfail: ${name}`, async () => {
-    try {
-      await body();
-    } catch {
-      return;
-    }
-    assert.fail("the bug is fixed: turn this xfail into a plain test");
+void test("commit mode: a run superseded by a newer run of the same workflow and event is not a failure", async () => {
+  // `runs?head_sha=` lists superseded runs too (a title edit re-runs a `pull_request` workflow on the same head and
+  // cancels the older run); gh pr checks and branch protection see only the newest run per check.
+  const titleRun = (
+    id: number,
+    conclusion: string,
+    created: string,
+  ): FakeRun => ({
+    ...wf(id, "completed", [], conclusion),
+    name: "PR title",
+    rest: { workflow_id: 2, event: "pull_request", created_at: created },
   });
-}
-
-xfail(
-  "commit mode: a run superseded by a newer run of the same workflow and event is not a failure",
-  async () => {
-    // `land` step 1 now watches a PR head with --commit. `runs?head_sha=` lists every run of the head, superseded
-    // ones included: editing a PR's title or marking it ready re-runs a `pull_request` workflow on the same head,
-    // and `concurrency: cancel-in-progress` cancels the older run (or the older one failed and the edit fixed it).
-    // gh pr checks and branch protection see only the newest run per check; commit mode exits 3 on the old one.
-    const titleRun = (
-      id: number,
-      conclusion: string,
-      created: string,
-    ): FakeRun => ({
-      ...wf(id, "completed", [], conclusion),
-      name: "PR title",
-      rest: { workflow_id: 2, event: "pull_request", created_at: created },
-    });
-    const { h } = setup([
-      titleRun(5, "cancelled", "2026-01-01T00:00:00Z"),
-      wf(6, "completed", [done(1)], "success"),
-      titleRun(8, "success", "2026-01-01T00:00:01Z"),
-    ]);
-    assert.equal(await go(h, config(commit)), 0);
-  },
-);
+  const { h } = setup([
+    titleRun(5, "cancelled", "2026-01-01T00:00:00Z"),
+    wf(6, "completed", [done(1)], "success"),
+    titleRun(8, "success", "2026-01-01T00:00:01Z"),
+  ]);
+  assert.equal(await go(h, config(commit)), 0);
+});
