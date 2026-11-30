@@ -2,7 +2,7 @@
 
 `ci-watch` waits for CI and prints what the jobs are doing: one line per job transition, a log tail when a job fails, and a verdict, with the deadline inside the command. It is a Node script in the `dev-tools` plugin, `plugins/dev-tools/skills/land/scripts/ci-watch.mjs`; usage (flags, defaults, environment) is in its header, which is the one place to read it. Skills name the script and the decision only (`land`, `pr-fix`, `ship`, `github-actions`, `subagent-orchestration`). `wait-pr.sh` and `wait-pr.ps1` are shims over `ci-watch --pr`, with the same exits and messages.
 
-The live per-step view in native UIs is deferred: [ISSUE_DEFERRED_VIEW](ISSUE_DEFERRED_VIEW). There is no hud view and no native tool.
+The live per-step view in native UIs is deferred: [issue 474](https://github.com/giocaizzi/harness/issues/474). There is no hud view and no native tool.
 
 ## Modes
 
