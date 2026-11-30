@@ -493,3 +493,54 @@ test('NO_COLOR keeps the reply plain with markdown on', async ($, on) => {
     await ui.unmount()
   }
 })
+
+// xfail (strict): a card is marked drawn once its tree is built, before the engine accepts it. A Bash output holding a
+// C1 control character (U+0085) passes rows() but the engine refuses the Text, so the engine row draws and the
+// ToolResult still draws nothing: the output is lost. Passes while the bug is there; XPASS once fixed.
+test('xfail: a card the engine refuses still leaves the call output on screen', async ($, on) => {
+  await setup($, on)
+  let fixed = false
+  try {
+    const call = await draw($, 'terminal', 'ToolUse', { ...BASH, output: { ...BASH_OUT, stdout: 'alpha\u0085x\nbeta' } })
+    const inCard = (await text(call, /alpha/)) !== undefined
+    await call.unmount()
+    const result = await draw($, 'terminal', 'ToolResult', { tool: 'Bash', output: BASH_OUT, isErrored: false })
+    const inResult = (await text(result, 'engine result Bash')) !== undefined
+    await result.unmount()
+    expect(inCard || inResult).toBe(true)
+    fixed = true
+  } catch {
+    console.log('xfail: a refused card leaves the ToolResult blank')
+  }
+  if (fixed) throw new Error('XPASS: a refused card no longer loses the output; make this a plain test')
+})
+
+// Every look feature off: each component the look takes over reaches the engine as before (the tool row keeps hud's
+// existing icon and time decoration, the group stays folded, the reply is the engine's markdown).
+const ALL_OFF = { toolCards: false, toolDetail: 'detailed', markdown: false, codeFrame: false, notices: false, spinner: 'tool' }
+test('with every look feature off each component draws as before', { options: ALL_OFF }, async ($, on) => {
+  const seen: { expanded?: boolean } = {}
+  await setup($, on, seen)
+  await ran($, 'tu1')
+  let ui = await draw($, 'terminal', 'ToolUse', BASH)
+  expect(await text(ui, 'engine row Bash')).toBeDefined()
+  expect(await text(ui, /1\.5s/)).toBeDefined()
+  await ui.unmount()
+  ui = await draw($, 'terminal', 'ToolResult', { tool: 'Bash', output: BASH_OUT, isErrored: false })
+  expect(await text(ui, 'engine result Bash')).toBeDefined()
+  await ui.unmount()
+  ui = await draw($, 'terminal', 'ToolGroup', GROUP)
+  expect(seen.expanded).toBe(false)
+  await ui.unmount()
+  ui = await reply($, REPLY)
+  expect(await ui.find({ type: 'Markdown', text: REPLY })).toBeDefined()
+  expect((await ui.findAll({ type: 'Text' })).length).toBe(0)
+  await ui.unmount()
+  ui = await notice($, 'terminal')
+  expect(await text(ui, 'engine notice Warning: x')).toBeDefined()
+  await ui.unmount()
+  const code = await block($, 'terminal', BLOCK)
+  if (!code) return
+  expect(await text(code, /╌/)).toBeUndefined()
+  await code.unmount()
+})

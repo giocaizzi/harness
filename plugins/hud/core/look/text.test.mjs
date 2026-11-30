@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cut, plain, rows, width } from "./text.mjs";
+import { clean, cut, plain, rows, width } from "./text.mjs";
 void test("plain and width join the spans", () => {
     const line = [{ text: "ab" }, { text: "漢", bold: true }];
     assert.equal(plain(line), "ab漢");
@@ -26,4 +26,13 @@ void test("rows strips escapes and control characters, expands tabs, drops trail
     const text = "\x1b[31mred\x1b[0m\n\ta\x07b\x1b]0;title\x07\n\n  \n";
     assert.deepEqual(rows(text), ["red", "  ab"]);
     assert.deepEqual(rows(""), []);
+});
+// xfail (strict): the engine refuses a Text holding a C1 control character (U+0080 to U+009F), but CONTROL stops at
+// U+007F, so a tool output with one (U+0085 NEL, U+009B CSI) passes `rows` and `clean` and the card is refused.
+// Fails once fixed: then drop the assert.throws.
+void test("xfail: rows and clean drop C1 control characters", () => {
+    assert.throws(() => {
+        assert.deepEqual(rows("a\u0085b\u009bc"), ["abc"]);
+        assert.equal(clean("a\u0085b"), "ab");
+    }, "XPASS: C1 controls are dropped; make this a plain test");
 });
