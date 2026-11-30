@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { glyphs } from "../look/glyphs.mjs";
 import { plain } from "../look/text.mjs";
 import { cellWidth } from "../markup.mjs";
-import { card, cardLines, collapse, compact, frame } from "./card.mjs";
+import { card, cardLines, cardRows, collapse, compact, frame, } from "./card.mjs";
 const cfg = {
     enabled: true,
     border: "round",
@@ -214,4 +214,15 @@ void test("cardLines golden for a Bash-like card at 20", () => {
         "┃ ok               ┃",
         "┗━━━ ⏱ 2.0s ━━━━━━━┛",
     ]);
+});
+void test("cardRows keeps the label's tones and draws edges in the card's tone", () => {
+    const d = {
+        ...described,
+        title: [{ text: "Bash", bold: true, tone: "claude" }],
+    };
+    const rows = cardRows(card(d, call("error"), cfg), frame("round"), 30);
+    const top = rows[0] ?? [];
+    assert.equal(plain(top).length, 30);
+    assert.deepEqual(top[1], { text: "Bash", bold: true, tone: "claude" });
+    assert.equal(top[0]?.tone, "error");
 });

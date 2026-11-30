@@ -1,6 +1,6 @@
 // The tool card render model: what a call shows as a framed card (or a compact unframed block), as plain Lines the
-// adapter draws. `cardLines` lays a card out as text at a fixed width; the adapter draws with flex boxes instead, so
-// this is the reference the golden tests read.
+// adapter draws. `cardRows` lays a card out as Lines at a fixed width, the one layout the adapter draws; `cardLines` is
+// its plain text, which the golden tests read.
 import { duration } from "../format/display.mjs";
 import { cut, plain, width } from "../look/text.mjs";
 import type {
@@ -167,35 +167,52 @@ export function compact(
   return out;
 }
 
-// An edge of the frame `width` cells wide: corner, hairline, the label, hairline to the far corner.
+// An edge of the frame `size` cells wide: corner, hairline, the label (keeping its own tones), hairline to the far
+// corner. Edges and borders take the card's tone.
 function edge(
   left: string,
   right: string,
   label: Line,
   f: Frame,
   size: number,
-): string {
-  if (!label.length) return left + f.h.repeat(Math.max(0, size - 2)) + right;
-  const text = plain(cut(label, Math.max(0, size - 8)));
-  const fill = Math.max(1, size - 7 - width([{ text }]));
-  return `${left}${f.h.repeat(3)} ${text} ${f.h.repeat(fill)}${right}`;
+  tone: Tone,
+): Line {
+  if (!label.length)
+    return [{ text: left + f.h.repeat(Math.max(0, size - 2)) + right, tone }];
+  const cutLabel = cut(label, Math.max(0, size - 8));
+  const fill = Math.max(1, size - 7 - width(cutLabel));
+  return [
+    { text: `${left}${f.h.repeat(3)} `, tone },
+    ...cutLabel,
+    { text: ` ${f.h.repeat(fill)}${right}`, tone },
+  ];
 }
 
-function body(line: Line, f: Frame, size: number): string {
+function body(line: Line, f: Frame, size: number, tone: Tone): Line {
   const inner = Math.max(0, size - 4);
-  const text = plain(cut(line, inner));
-  return `${f.v} ${text}${" ".repeat(inner - width([{ text }]))} ${f.v}`;
+  const text = cut(line, inner);
+  return [
+    { text: `${f.v} `, tone },
+    ...text,
+    { text: `${" ".repeat(inner - width(text))} ${f.v}`, tone },
+  ];
+}
+
+// The card as Lines, each exactly `size` cells wide.
+export function cardRows(c: Card, f: Frame, size: number): Line[] {
+  const out = [edge(f.tl, f.tr, c.top, f, size, c.tone)];
+  c.sections.forEach((s, i) => {
+    if (s.label !== undefined || i > 0) {
+      out.push(
+        edge(f.lt, f.rt, s.label ? [{ text: s.label }] : [], f, size, c.tone),
+      );
+    }
+    for (const row of s.rows) out.push(body(row, f, size, c.tone));
+  });
+  out.push(edge(f.bl, f.br, c.bottom, f, size, c.tone));
+  return out;
 }
 
 // The card laid out as text in `size` cells.
-export function cardLines(c: Card, f: Frame, size: number): string[] {
-  const out = [edge(f.tl, f.tr, c.top, f, size)];
-  c.sections.forEach((s, i) => {
-    if (s.label !== undefined || i > 0) {
-      out.push(edge(f.lt, f.rt, s.label ? [{ text: s.label }] : [], f, size));
-    }
-    for (const row of s.rows) out.push(body(row, f, size));
-  });
-  out.push(edge(f.bl, f.br, c.bottom, f, size));
-  return out;
-}
+export const cardLines = (c: Card, f: Frame, size: number): string[] =>
+  cardRows(c, f, size).map((l) => plain(l));

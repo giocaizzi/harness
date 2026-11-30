@@ -4,7 +4,14 @@ import { glyphs } from "../look/glyphs.mjs";
 import { plain } from "../look/text.mjs";
 import { cellWidth } from "../markup.mjs";
 import type { CallStatus, Described, Line, ToolCall } from "../look/types.mjs";
-import { card, cardLines, collapse, compact, frame } from "./card.mjs";
+import {
+  card,
+  cardLines,
+  cardRows,
+  collapse,
+  compact,
+  frame,
+} from "./card.mjs";
 import type { Border, CardSettings } from "./settings.mjs";
 
 const cfg: CardSettings = {
@@ -266,4 +273,16 @@ void test("cardLines golden for a Bash-like card at 20", () => {
       "┗━━━ ⏱ 2.0s ━━━━━━━┛",
     ],
   );
+});
+
+void test("cardRows keeps the label's tones and draws edges in the card's tone", () => {
+  const d: Described = {
+    ...described,
+    title: [{ text: "Bash", bold: true, tone: "claude" }],
+  };
+  const rows = cardRows(card(d, call("error"), cfg), frame("round"), 30);
+  const top = rows[0] ?? [];
+  assert.equal(plain(top).length, 30);
+  assert.deepEqual(top[1], { text: "Bash", bold: true, tone: "claude" });
+  assert.equal(top[0]?.tone, "error");
 });
