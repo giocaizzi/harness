@@ -41,7 +41,9 @@ export const CONCURRENCY = 4;
 // default branch's merge queue rule. stackAutoMerge: 'ok' | 'refused' (default) answers the includeStack
 // enablePullRequestAutoMerge mutation, logged as `arm-stack <n> <head> includeStack=<true|false>`; refused exits 1 with
 // the stacked-PR GraphQL error. protection: 'free-plan' | 'error' makes both branch-protection endpoints fail with
-// the Free-plan 403 or a server error. An armed PR reads an autoMergeRequest (null on a step with
+// the Free-plan 403 or a server error. garbleRules: <n> makes the default branch's rules endpoint print text that is not
+// JSON once PR <n> is armed. A PR's GraphQL url is on ghes.example, so a listener proves it takes the PR's own url, never
+// a github.com one built from the repo. An armed PR reads an autoMergeRequest (null on a step with
 // `armDropped: true`); `disablePullRequestAutoMerge` is logged as `disarm <n>` and clears it (disarm: 'refused' fails it).
 // events answers `gh event listen`: 'unsupported' prints a status line, then `unknown command`, and
 // exits 1; 'hang' prints the status line and never exits (it ignores --timeout); a number makes the first listen call print one CloudEvent after that many ms and exit 0 (later calls
@@ -107,6 +109,7 @@ if (sc.protection && argv[0] === 'api' && (argv[1] === 'repos/acme/app/branches/
 if (argv[0] === 'api' && argv[1] === 'repos/acme/app/branches/main') out({ name: 'main', protection: { required_status_checks: { contexts: sc.classic ?? [] } } })
 if (argv[0] === 'api' && argv[1].startsWith('repos/acme/app/rules/branches/')) {
   log('rules ' + argv[1].split('/').pop())
+  if (sc.garbleRules && existsSync(file + '.armed-' + sc.garbleRules)) { process.stdout.write('<html>bad gateway</html>\\n'); process.exit(0) }
   out([{ type: 'deletion' }, ...(sc.mergeQueue === false ? [] : [{ type: 'merge_queue' }]), { type: 'required_status_checks', parameters: { required_status_checks: sc.required.map((context) => ({ context, integration_id: 1 })) } }])
 }
 const asyncPath = argv[0] === 'api' && argv.map((a) => a.split('/')).find((p) => p.slice(0, 4).join('/') === 'repos/acme/app/pulls' && p[5] === 'merge-async')
@@ -183,7 +186,7 @@ if (argv[0] === 'api' && argv[1] === 'graphql') {
   ]
   const suites = [{ status: 'QUEUED', workflowRun: null }, ...Object.entries(s.runs ?? {}).map(([name, status]) => ({ status, workflowRun: { event: 'pull_request', workflow: { name } } })),
     ...(s.suites ?? []).map((x) => ({ status: x.status, conclusion: x.conclusion ?? null, workflowRun: { event: x.event ?? 'pull_request', workflow: { name: x.workflow } } }))]
-  out({ data: { repository: { pullRequest: { id: 'PR_' + n, url: 'https://github.com/acme/app/pull/' + n, autoMergeRequest: existsSync(file + '.armed-' + n) && !s.armDropped ? { enabledAt: '2026-01-01T00:00:00Z' } : null, state: s.state ?? 'OPEN', mergeStateStatus: s.merge ?? 'BLOCKED', headRefOid: 'head' + n, baseRefName: s.base ?? 'main',
+  out({ data: { repository: { pullRequest: { id: 'PR_' + n, url: 'https://ghes.example/acme/app/pull/' + n, autoMergeRequest: existsSync(file + '.armed-' + n) && !s.armDropped ? { enabledAt: '2026-01-01T00:00:00Z' } : null, state: s.state ?? 'OPEN', mergeStateStatus: s.merge ?? 'BLOCKED', headRefOid: 'head' + n, baseRefName: s.base ?? 'main',
     isInMergeQueue: queued, isMergeQueueEnabled: s.queue ?? true, mergeCommit: s.state === 'MERGED' ? { oid: 'sha' + n } : null,
     commits: { nodes: [{ commit: { checkSuites: { nodes: suites } } }] }, statusCheckRollup: { contexts: { nodes } } } } } })
 }
@@ -275,6 +278,7 @@ export interface Scenario {
   stackAutoMerge?: "ok" | "refused";
   disarm?: "refused";
   events?: "unsupported" | "hang" | number;
+  garbleRules?: number;
 }
 async function landMany(
   kind: string,
@@ -348,7 +352,7 @@ export function landManyTests(kind: string): void {
     assert.equal(listen.length, 1);
     assert.match(
       listen[0] ?? "",
-      /--resource https:\/\/github\.com\/acme\/app\/pull\/1 /,
+      /--resource https:\/\/ghes\.example\/acme\/app\/pull\/1 /,
     );
     assert.match(
       listen[0] ?? "",
@@ -1119,6 +1123,54 @@ export function landManyTests(kind: string): void {
       ["disarm 13"],
     );
     assert.match(r.out, /^PR 13: ERROR .+ \(auto-merge disarmed\)\n$/);
+  });
+
+  // ps1 only (the sh script has no `finally`; its TERM trap is tested below): a rules reply that is not JSON makes
+  // ConvertFrom-Json throw on the armed round, a terminating error that reaches the outer `finally`, which disarms the
+  // stack still armed.
+  if (kind === "ps1")
+    void test(`${kind} land-many: a terminating error disarms an armed stack in the finally`, async () => {
+      const r = await landMany(
+        kind,
+        {
+          stackAutoMerge: "ok",
+          garbleRules: 13,
+          stack: { 13: layer(2) },
+          prs: { 13: [upper] },
+        },
+        ["--interval", "1", "--timeout", "15", "13"],
+      );
+      assert.notEqual(r.code, 0, r.err);
+      assert.equal(r.out, "");
+      assert.deepEqual(
+        r.log.filter((l) => /^(arm-stack|disarm)/.test(l)),
+        ["arm-stack 13 head13 includeStack=true", "disarm 13"],
+      );
+      assert.match(
+        r.err,
+        /land-many: stack top 13 on exit \(auto-merge disarmed\)/,
+      );
+    });
+
+  // A PR whose first read failed has no url: it gets no listener (a `--resource -` listen fails and turns events off),
+  // and a round with nothing to listen on sleeps instead of spinning to the listener's hard limit.
+  void test(`${kind} land-many: a PR not read yet gets no listener, and the round still sleeps`, async () => {
+    const r = await landMany(kind, { prs: { 1: ["error", pending, merged] } });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.err, "");
+    assert.equal(r.out, "PR 1: MERGED sha1\n");
+    const listens = r.log.filter((l) => l.startsWith("listen "));
+    assert.ok(listens.length > 0);
+    for (const l of listens)
+      assert.match(
+        l,
+        /--resource https:\/\/ghes\.example\/acme\/app\/pull\/1 /,
+      );
+    assert.ok(
+      r.log.indexOf(listens[0] ?? "") >
+        r.log.indexOf("poll 1", r.log.indexOf("poll 1") + 1),
+      "listened before the first good read",
+    );
   });
 
   // A layer whose armed top layer, outside the batch, was closed is not CLOSED itself: it is open, so it fails with
