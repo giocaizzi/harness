@@ -227,6 +227,20 @@
       "required": false,
       "default": true
     },
+    "toolCardColors": {
+      "type": "boolean",
+      "title": "Tools: card colours",
+      "description": "OMP's palette on cards: finished frame in `inactive`, title in the accent, section labels (`Output`) in `permission`, output rows in `inactive`, a running card's fill in `selectionBg`. Off: the 0.17.0 colours.",
+      "required": false,
+      "default": true
+    },
+    "toolOutputColor": {
+      "type": "boolean",
+      "title": "Tools: output colour",
+      "description": "A command's own foreground colours and bold, dim, italic and underline in card output; every other escape sequence, backgrounds, inverse, conceal and blink are stripped. Off: plain output.",
+      "required": false,
+      "default": true
+    },
     "toolCardFailFrame": {
       "type": "string",
       "title": "Tools: failed card frame",
@@ -327,6 +341,13 @@
       "required": false,
       "default": true
     },
+    "codeFrameColor": {
+      "type": "boolean",
+      "title": "Reply: code frame colour",
+      "description": "Code frame hairlines in `inactive`, as OMP. Off: `subtle`, as 0.17.0.",
+      "required": false,
+      "default": true
+    },
     "codeFrameWidth": {
       "type": "number",
       "title": "Reply: code frame width",
@@ -340,6 +361,13 @@
       "type": "boolean",
       "title": "Reply: markdown styling",
       "description": "Headings, lists, quotes, rules and inline code coloured from the theme (OMP style): H1 underlined, H2 and H3 coloured, list markers and the quote bar in accent colours.",
+      "required": false,
+      "default": true
+    },
+    "markdownColors": {
+      "type": "boolean",
+      "title": "Reply: markdown colours",
+      "description": "Bold and italic in `remember` (pink) and link labels in `permission` (lavender), as OMP. Off: the 0.17.0 colours.",
       "required": false,
       "default": true
     },
