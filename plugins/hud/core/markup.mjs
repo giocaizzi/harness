@@ -29,7 +29,7 @@ const LINK = /\[((?:\\.|[^\]\\\n])*)\]\(([^)\s]*)\)/;
 const OTHER_SCHEME = /\]\((?!https?:|file:)[a-z][\w+.-]*:/i;
 const INLINE = new RegExp(`${MARK.source}|${LINK.source}|(\`+)([^\`]+?)\\5|\\*\\*(.+?)\\*\\*|(?<![\\w*])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![\\w*])`, "g");
 const CODE = { color: "#b4befe" };
-function spans(s, base = {}, href, out = []) {
+function spans(s, base = {}, href, out = [], codeStyle = CODE) {
     let at = 0;
     const plain = (t) => {
         if (t)
@@ -48,16 +48,16 @@ function spans(s, base = {}, href, out = []) {
             });
         }
         else if (linkUrl !== undefined && label !== undefined) {
-            spans(label, base, linkUrl, out);
+            spans(label, base, linkUrl, out, codeStyle);
         }
         else if (code !== undefined) {
-            out.push({ text: code, props: CODE, href });
+            out.push({ text: code, props: codeStyle, href });
         }
         else if (bold !== undefined) {
-            spans(bold, { ...base, bold: true }, href, out);
+            spans(bold, { ...base, bold: true }, href, out, codeStyle);
         }
         else if (italic !== undefined) {
-            spans(italic, { ...base, italic: true }, href, out);
+            spans(italic, { ...base, italic: true }, href, out, codeStyle);
         }
     }
     plain(s.slice(at));
@@ -86,7 +86,7 @@ function draw(rs, el, base = {}) {
     }
     return out.length ? out : [""];
 }
-export const inline = (s, el, base = {}) => draw(spans(s, base), el, base);
+export const inline = (s, el, base = {}, codeStyle = CODE) => draw(spans(s, base, undefined, [], codeStyle), el, base);
 function row(line, el) {
     const h = /^ {0,3}#{1,6}\s+(.*)$/.exec(line);
     if (h?.[1])
@@ -230,8 +230,8 @@ const startsTable = (rawLines, i) => isTable(rawLines[i] ?? "") ||
         SEPARATOR.test(rawLines[i + 1] ?? "") &&
         (rawLines[i + 1]?.includes("|") ?? false));
 const own = (l) => l.includes(OPEN) || OTHER_SCHEME.test(l);
-export function toTree(text, el, { first = false, columns = 0 } = {}) {
-    if (!text.includes(OPEN))
+export function toTree(text, el, { first = false, columns = 0, look, } = {}) {
+    if (!look && !text.includes(OPEN))
         return null;
     const rawLines = text.split("\n");
     const blocks = [];
@@ -249,15 +249,28 @@ export function toTree(text, el, { first = false, columns = 0 } = {}) {
         md = [];
     };
     let fence = null;
+    let held = [];
     for (let i = 0; i < rawLines.length; i++) {
         const l = rawLines[i] ?? "";
         const f = FENCE.exec(l)?.[1];
         if (fence || f) {
-            if (fence && f === fence)
+            const closing = fence !== null && f === fence;
+            if (closing)
                 fence = null;
             else if (!fence && f)
                 fence = f;
-            md.push(l);
+            held.push(l);
+            if (!fence) {
+                if (look?.fence) {
+                    flush();
+                    const info = (held[0] ?? "").trim().slice(3).trim();
+                    const lang = (info.split(/\s+/)[0] ?? "").toLowerCase();
+                    blocks.push(...look.fence(lang, held.slice(1, -1).join("\n")));
+                }
+                else
+                    md.push(...held);
+                held = [];
+            }
             continue;
         }
         if (startsTable(rawLines, i)) {
@@ -276,6 +289,16 @@ export function toTree(text, el, { first = false, columns = 0 } = {}) {
             i = j - 1;
             continue;
         }
+        if (look) {
+            flush();
+            if (!l.trim()) {
+                if (blocks.length)
+                    blocks.push(el.Text({ children: [" "] }));
+            }
+            else
+                blocks.push(look.row(l) ?? row(l, el));
+            continue;
+        }
         if (!own(l)) {
             if (!l.trim() && !md.length && blocks.length)
                 blocks.push(el.Text({ children: [" "] }));
@@ -286,6 +309,7 @@ export function toTree(text, el, { first = false, columns = 0 } = {}) {
         flush();
         blocks.push(row(l, el));
     }
+    md.push(...held);
     flush();
     return el.Box({
         flexDirection: "row",
