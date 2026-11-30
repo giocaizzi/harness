@@ -17,7 +17,7 @@ export function registerCodeFrame(on, options) {
   on('ui.render', { component: 'CodeBlock' }, async ($, e, next) => {
     if (e.surface !== 'terminal' || !cfg.enabled || !e.props.isClosed) return next(e)
     const { Box, Text } = $.ui.resolve(e)
-    const h = hairline(e.props.language, frameWidth(cfg.width, e.viewport?.columns), glyphSet(options) === 'none')
+    const h = hairline(e.props.language, frameWidth(cfg.width, e.viewport?.columns), glyphSet(options) === 'none', cfg.color ? 'inactive' : 'subtle')
     return Box({
       flexDirection: 'column',
       children: [drawLine(Text, h.top), await next(e), drawLine(Text, h.bottom)],

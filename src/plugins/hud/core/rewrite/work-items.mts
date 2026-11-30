@@ -23,6 +23,7 @@ function formatWorkItemToken(
   here: ForgeRepoInfo,
   facts: Facts,
   st: FeatureOptions | null,
+  refColour: boolean,
 ): string {
   if (!all) return "";
   if (ab && sigil !== "#") return all;
@@ -40,7 +41,7 @@ function formatWorkItemToken(
     !s && Boolean(st) && here.forge === "github" && ref.sigil === "#";
   return link(
     mark(
-      s ? s.state : kind,
+      s ? s.state : refColour ? "ref" : kind,
       unsure ? esc(all) : glyphed(icon, ft, esc(all)),
       colour,
     ),
@@ -54,10 +55,22 @@ export function rewriteWorkItems(
   here: ForgeRepoInfo | null,
   facts: Facts,
   st: FeatureOptions | null,
+  refColour = true,
 ): string {
   if (!here) return text;
   return pass(text, REF, (all, repo, ab, sigil, n) =>
-    formatWorkItemToken(all, repo, ab, sigil, n, ft, here, facts, st),
+    formatWorkItemToken(
+      all,
+      repo,
+      ab,
+      sigil,
+      n,
+      ft,
+      here,
+      facts,
+      st,
+      refColour,
+    ),
   );
 }
 

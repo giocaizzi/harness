@@ -6,6 +6,7 @@ import { clean } from '../core/look/text.mjs'
 export function spanText({ Text }, s) {
   const props = { children: [clean(s.text)] }
   if (s.tone) props.color = s.tone
+  if (s.fg) props.color = s.fg
   if (s.bg) props.backgroundColor = s.bg
   if (s.bold) props.bold = true
   if (s.dim) props.dimColor = true

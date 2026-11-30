@@ -1,6 +1,6 @@
 {
   "name": "hud",
-  "version": "0.17.0",
+  "version": "0.18.0",
   "description": "Heads-up display for Claude Code: token-weather band with PR, git and limit forecasts, turn footer, tool rows, spinner, OMP-style tool cards, concise tool rows, diff gutter, markdown and code frame styling, a Catppuccin Mocha theme, /weather, /subagents and /ctx panes (Claude mod), a two-line status line, and reply rewrites (links, paths, commits, states, pass/fail, secrets, URLs, times) in Claude Code, pi and OMP",
   "author": {
     "name": "giocaizzi",
@@ -85,6 +85,13 @@
         "no-colour",
         "plain"
       ]
+    },
+    "replyRefColour": {
+      "type": "boolean",
+      "title": "Reply: reference colours",
+      "description": "Work-item references and forge URLs coloured from the theme: by state when known (open green, merged purple, closed red, draft dim), else the link colour (permission, lavender); a PR, issue or work item is told apart by its glyph. Off: the 0.17.0 colours (an unknown state by kind: PR mauve, issue green, work item blue).",
+      "required": false,
+      "default": true
     },
     "replyPaths": {
       "type": "string",
@@ -214,7 +221,7 @@
     "toolCardRows": {
       "type": "number",
       "title": "Tools: card rows",
-      "description": "Output rows a card shows; the rest is counted in a dim row.",
+      "description": "Rows a card section shows. Bash and generic tool output and an Agent result keep their last rows (… N earlier lines above them); a command, an Edit or Write preview, Grep and Glob results and WebFetch and WebSearch results keep their first (… N more lines below).",
       "required": false,
       "default": 20,
       "min": 1,
@@ -224,6 +231,20 @@
       "type": "boolean",
       "title": "Tools: card fill",
       "description": "A card's background follows its state (running, done, failed), in the theme's message background colours.",
+      "required": false,
+      "default": true
+    },
+    "toolCardColors": {
+      "type": "boolean",
+      "title": "Tools: card colours",
+      "description": "OMP's palette on cards: finished frame in `inactive`, title in the accent, section labels (`Output`) in `permission`, output rows in `inactive`, a running card's fill in `userMessageBackgroundHover`. Off: the 0.17.0 colours.",
+      "required": false,
+      "default": true
+    },
+    "toolOutputColor": {
+      "type": "boolean",
+      "title": "Tools: output colour",
+      "description": "A command's own foreground colours and bold, dim, italic and underline in card output; every other escape sequence, backgrounds, inverse, conceal and blink are stripped. Off: plain output.",
       "required": false,
       "default": true
     },
@@ -327,6 +348,13 @@
       "required": false,
       "default": true
     },
+    "codeFrameColor": {
+      "type": "boolean",
+      "title": "Reply: code frame colour",
+      "description": "Code frame hairlines in `inactive`, as OMP. Off: `subtle`, as 0.17.0.",
+      "required": false,
+      "default": true
+    },
     "codeFrameWidth": {
       "type": "number",
       "title": "Reply: code frame width",
@@ -340,6 +368,13 @@
       "type": "boolean",
       "title": "Reply: markdown styling",
       "description": "Headings, lists, quotes, rules and inline code coloured from the theme (OMP style): H1 underlined, H2 and H3 coloured, list markers and the quote bar in accent colours.",
+      "required": false,
+      "default": true
+    },
+    "markdownColors": {
+      "type": "boolean",
+      "title": "Reply: markdown colours",
+      "description": "Bold and italic in `remember` (pink) and link labels in `permission` (lavender) and inline code in `permission`, as OMP. Off: the 0.17.0 colours (inline code `success` green).",
       "required": false,
       "default": true
     },

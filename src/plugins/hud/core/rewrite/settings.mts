@@ -20,6 +20,7 @@ export interface FeatureOptions {
 export interface SettingsOutput {
   glyphs: boolean;
   colour: boolean;
+  refColour: boolean;
   editor: string;
   editorUrl: string;
   timeFormat: string;
@@ -103,6 +104,7 @@ export function settings(
   return {
     glyphs: o.glyphs !== false,
     colour: o.colour !== false,
+    refColour: o.replyRefColour !== false,
     editor: typeof o.editor === "string" ? o.editor : "vscode",
     editorUrl: typeof o.editorUrl === "string" ? o.editorUrl : "",
     timeFormat: typeof o.timeFormat === "string" ? o.timeFormat : "both",

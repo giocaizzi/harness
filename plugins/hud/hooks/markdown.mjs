@@ -19,10 +19,10 @@ export function registerMarkdown(on, options) {
     const el = $.ui.resolve(e)
     const columns = e.viewport?.columns
     const frame = codeFrameSettings(options)
-    const look = { row: markdownRows(el, columns ?? 0) }
+    const look = { row: markdownRows(el, columns ?? 0, cfg.colors) }
     if (frame.enabled)
       look.fence = (lang, src) => {
-        const h = hairline(lang, frameWidth(frame.width, columns), glyphSet(options) === 'none')
+        const h = hairline(lang, frameWidth(frame.width, columns), glyphSet(options) === 'none', frame.color ? 'inactive' : 'subtle')
         return [drawLine(el.Text, h.top), el.Code({ source: src, language: lang || undefined }), drawLine(el.Text, h.bottom)]
       }
     return toTree(await replyText($, e), el, { first: e.props.isFirstOfReply, columns, look })

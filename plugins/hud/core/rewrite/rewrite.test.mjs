@@ -261,7 +261,7 @@ void test("URLs: bare, autolink and self-labelled links shortened, the target ke
         opts: only("replyUrls"),
     });
     assert.equal(unmark(raw), `[${GLYPH.github} x/y#12](https://github.com/x/y/pull/12)`);
-    assert.match(raw, /\uFDD0pr\uFDD1/);
+    assert.match(raw, /\uFDD0ref\uFDD1/);
     assert.match((await go("https://gitlab.com/g/p/-/issues/1", { opts: only("replyUrls") }))
         .text, new RegExp(GLYPH.gitlab));
     assert.match((await go("https://dev.azure.com/acme/web/_workitems/edit/7", {
@@ -295,7 +295,7 @@ void test("work-item references: links, with the state glyph and colour once it 
     });
     assert.match(done.raw, /\uFDD0completed\uFDD1\uf41d #7/); // purple, as GitHub draws an issue closed as completed
     assert.match(done.raw, /\uFDD0not_planned\uFDD1\uf52d #8/); // grey
-    assert.match(raw, /\uFDD0issue\uFDD1#6\uFDD2/); // unknown state: no glyph (it may be a pull request), the kind's colour
+    assert.match(raw, /\uFDD0ref\uFDD1#6\uFDD2/); // unknown state: no glyph (it may be a pull request), the neutral link colour
     // Without state lookups: the kind glyph; plain: the bare link, as links.mjs writes it.
     assert.equal((await go("#2", { opts: only("replyRefs"), states })).text, "[\uf41b #2](https://github.com/o/r/issues/2)");
     assert.equal((await go("#2", { opts: { ...only("replyRefs"), ...plain }, states })).text, "[#2](https://github.com/o/r/issues/2)");
@@ -591,4 +591,77 @@ void test("refsRule: names the session repository and how to write another one, 
     assert.match(refsRule(AZ, o) ?? "", /of acme\/web, .*its full URL/);
     assert.equal(refsRule(null, o), null);
     assert.equal(refsRule(GH, settings({ replyRefs: "off" })), null);
+});
+const styleOf = (raw, label) => new RegExp(`\uFDD0(\\w+)\uFDD1[^\uFDD2]*${label}\uFDD2`).exec(raw)?.[1];
+void test("replyRefColour: a reference keeps its state style, an unknown state is the neutral ref, off is the kind colour", async () => {
+    const states = {
+        "#1": { kind: "issue", state: "open" },
+        "#2": { kind: "pr", state: "merged" },
+        "#3": { kind: "issue", state: "closed" },
+        "#4": { kind: "pr", state: "draft" },
+        "#5": { kind: "issue", state: "completed" },
+        "#6": { kind: "issue", state: "not_planned" },
+    };
+    const want = [
+        "open",
+        "merged",
+        "closed",
+        "draft",
+        "completed",
+        "not_planned",
+    ];
+    for (const on of [true, false]) {
+        const { raw } = await go("#1 #2 #3 #4 #5 #6 #7", {
+            opts: only("replyRefs", { replyState: "on", replyRefColour: on }),
+            states,
+        });
+        want.forEach((st, i) => {
+            assert.equal(styleOf(raw, `#${String(i + 1)}`), st, `${st} ${String(on)}`);
+        });
+        assert.equal(styleOf(raw, "#7"), on ? "ref" : "issue", `unknown ${String(on)}`);
+    }
+    // The glyph and the text are one marked span, so they share the colour.
+    const { raw } = await go("#2", {
+        opts: only("replyRefs", { replyState: "on" }),
+        states,
+    });
+    assert.match(raw, /\uFDD0merged\uFDD1 #2\uFDD2/);
+    // Unknown-state kinds with the switch off: the pr and workitem hues of 0.17.0.
+    const off = await go("AB#7 !3", {
+        opts: only("replyRefs", { replyRefColour: false }),
+        ctx: { repo: AZ },
+    });
+    assert.equal(styleOf(off.raw, "AB#7"), "workitem");
+    assert.equal(styleOf(off.raw, "!3"), "pr");
+    const on = await go("AB#7 !3", {
+        opts: only("replyRefs"),
+        ctx: { repo: AZ },
+    });
+    assert.equal(styleOf(on.raw, "AB#7"), "ref");
+    assert.equal(styleOf(on.raw, "!3"), "ref");
+    // A non-boolean value counts as on; with no colour nothing is marked.
+    assert.equal(settings({ replyRefColour: "off" }).refColour, true);
+    assert.equal(settings({ replyRefColour: false }).refColour, false);
+    assert.equal(settings().refColour, true);
+    assert.doesNotMatch((await go("#7", { opts: only("replyRefs"), colour: false })).raw, /\uFDD0/);
+});
+void test("replyRefColour: forge URLs are ref except commits and plain pages", async () => {
+    const cases = [
+        ["https://github.com/x/y/pull/12", "ref", "pr"],
+        ["https://github.com/x/y/issues/12", "ref", "issue"],
+        ["https://dev.azure.com/acme/web/_workitems/edit/7", "ref", "workitem"],
+        ["https://github.com/x/y/commit/abcdef1234", "sha", "sha"],
+        ["https://example.com/docs/guide/v2/install/linux.html", "host", "host"],
+    ];
+    for (const [url, on, off] of cases) {
+        for (const [flag, want] of [
+            [true, on],
+            [false, off],
+        ]) {
+            const { raw } = await go(url, {
+                opts: only("replyUrls", { replyRefColour: flag }),
+            });
+            assert.match(raw, new RegExp(`^\\[\uFDD0${want}\uFDD1`), `${url} ${String(flag)}`);
+        }
+    }
 });

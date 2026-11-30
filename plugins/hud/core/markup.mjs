@@ -16,6 +16,7 @@ export const STYLE = {
     not_planned: { color: "inactive" },
     closed: { color: "error" },
     draft: { color: "inactive" },
+    ref: { color: "permission" },
     issue: { color: "#a6e3a1" },
     pr: { color: "#cba6f7" },
     workitem: { color: "#89b4fa" },
@@ -29,7 +30,9 @@ const LINK = /\[((?:\\.|[^\]\\\n])*)\]\(([^)\s]*)\)/;
 const OTHER_SCHEME = /\]\((?!https?:|file:)[a-z][\w+.-]*:/i;
 const INLINE = new RegExp(`${MARK.source}|${LINK.source}|(\`+)([^\`]+?)\\5|\\*\\*(.+?)\\*\\*|(?<![\\w*])\\*(?![\\s*])(.+?)(?<![\\s*])\\*(?![\\w*])`, "g");
 const CODE = { color: "#b4befe" };
-function spans(s, base = {}, href, out = [], codeStyle = CODE) {
+const PLAIN_LOOK = { code: CODE };
+const tinted = (base, extra) => extra && base.color === undefined ? { ...base, ...extra } : base;
+function spans(s, base = {}, href, out = [], look = PLAIN_LOOK) {
     let at = 0;
     const plain = (t) => {
         if (t)
@@ -48,16 +51,16 @@ function spans(s, base = {}, href, out = [], codeStyle = CODE) {
             });
         }
         else if (linkUrl !== undefined && label !== undefined) {
-            spans(label, base, linkUrl, out, codeStyle);
+            spans(label, tinted(base, look.link), linkUrl, out, look);
         }
         else if (code !== undefined) {
-            out.push({ text: code, props: codeStyle, href });
+            out.push({ text: code, props: look.code, href });
         }
         else if (bold !== undefined) {
-            spans(bold, { ...base, bold: true }, href, out, codeStyle);
+            spans(bold, { ...tinted(base, look.strong), bold: true }, href, out, look);
         }
         else if (italic !== undefined) {
-            spans(italic, { ...base, italic: true }, href, out, codeStyle);
+            spans(italic, { ...tinted(base, look.strong), italic: true }, href, out, look);
         }
     }
     plain(s.slice(at));
@@ -86,7 +89,7 @@ function draw(rs, el, base = {}) {
     }
     return out.length ? out : [""];
 }
-export const inline = (s, el, base = {}, codeStyle = CODE) => draw(spans(s, base, undefined, [], codeStyle), el, base);
+export const inline = (s, el, base = {}, look = PLAIN_LOOK) => draw(spans(s, base, undefined, [], look), el, base);
 function row(line, el) {
     const h = /^ {0,3}#{1,6}\s+(.*)$/.exec(line);
     if (h?.[1])

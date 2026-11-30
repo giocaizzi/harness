@@ -1,5 +1,6 @@
 // The card of any tool with no header of its own: its name, what its input asks (one dim row) and its output.
 import { isRecord } from "../look/record.mjs";
+import { colourRows } from "../look/sgr.mjs";
 import { rows } from "../look/text.mjs";
 // The input fields that say what a call is about, in the order they are tried.
 const INTENT_KEYS = [
@@ -32,15 +33,17 @@ function intentOf(input) {
     const text = json(input);
     return text.length > JSON_MAX ? `${text.slice(0, JSON_MAX - 1)}…` : text;
 }
-const toLines = (text, tone) => rows(text).map((t) => [tone ? { text: t, tone } : { text: t }]);
-function outputRows(output) {
+const toLines = (text, tone, colour = false) => colour
+    ? colourRows(text, tone)
+    : rows(text).map((t) => [tone ? { text: t, tone } : { text: t }]);
+function outputRows(output, colour) {
     if (typeof output === "string")
-        return toLines(output);
+        return toLines(output, undefined, colour);
     if (isRecord(output) &&
         (typeof output.stdout === "string" || typeof output.stderr === "string")) {
         return [
-            ...toLines(typeof output.stdout === "string" ? output.stdout : ""),
-            ...toLines(typeof output.stderr === "string" ? output.stderr : "", "error"),
+            ...toLines(typeof output.stdout === "string" ? output.stdout : "", undefined, colour),
+            ...toLines(typeof output.stderr === "string" ? output.stderr : "", "error", colour),
         ];
     }
     return toLines(json(output, 2));
@@ -54,7 +57,7 @@ export function generic(call, ctx) {
     if (call.output !== undefined) {
         sections.push({
             label: "Output",
-            rows: outputRows(call.output),
+            rows: outputRows(call.output, ctx.outputColor === true),
             keep: "tail",
         });
     }

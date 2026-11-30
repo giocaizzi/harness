@@ -21,13 +21,20 @@ export type Tone =
   | "diffAddedWord"
   | "diffRemovedWord"
   | "userMessageBackground"
+  | "userMessageBackgroundHover"
   | "bashMessageBackgroundColor"
   | "memoryBackgroundColor";
+
+// A colour a tool's own output asked for (`toolOutputColor`), never a theme key: `ansi256(n)` (the 16 ANSI colours as 0-15, so the terminal's palette draws them) or
+// `#rrggbb`, built by look/sgr.mts from validated numbers only.
+export type RawColor = `ansi256(${string})` | `#${string}`;
 
 // A run of text in one style; the adapter draws it as one Text.
 export interface Span {
   readonly text: string;
   readonly tone?: Tone;
+  // Drawn in place of `tone` when set.
+  readonly fg?: RawColor;
   readonly bg?: Tone;
   readonly bold?: boolean;
   readonly dim?: boolean;

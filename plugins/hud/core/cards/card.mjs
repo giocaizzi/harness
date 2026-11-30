@@ -64,18 +64,21 @@ export function collapse(rows, keep, max) {
     ];
     return [...rows.slice(0, max), marker];
 }
-const TONE = {
+// With `colors` the finished frame is `inactive` (the OMP palette), else `subtle`.
+const tones = (colors) => ({
     error: "error",
     interrupted: "warning",
     running: "claude",
-    ok: "subtle",
-};
-const FILL = {
-    running: "userMessageBackground",
+    ok: colors ? "inactive" : "subtle",
+});
+const fills = (colors) => ({
+    running: colors ? "userMessageBackgroundHover" : "userMessageBackground",
     ok: "bashMessageBackgroundColor",
     error: "memoryBackgroundColor",
     interrupted: "memoryBackgroundColor",
-};
+});
+// A line's spans with neither a tone nor a raw colour take `tone`; the others keep theirs.
+const tint = (line, tone) => line.map((sp) => sp.tone === undefined && sp.fg === undefined ? { ...sp, tone } : sp);
 // The title, then its stats after a space.
 const heading = (d) => d.stats.length ? [...d.title, { text: " " }, ...d.stats] : d.title;
 const STATUS_TONE = {
@@ -121,20 +124,28 @@ export function card(d, call, cfg, glyphs) {
     const mark = neutral && glyphs
         ? glyphs.status(call.status) || MARK_WORD[call.status]
         : "";
+    const heads = cfg.colors ? { ...d, title: tint(d.title, "claude") } : d;
     const top = mark
         ? [
             { text: mark, tone: STATUS_TONE[call.status] },
             { text: " " },
-            ...heading(d),
+            ...heading(heads),
         ]
-        : heading(d);
-    const sections = d.sections.map((s) => ({
-        ...(s.label === undefined ? {} : { label: s.label }),
-        rows: collapse(s.rows, s.keep, cfg.rows),
-    }));
+        : heading(heads);
+    const sections = d.sections.map((s) => {
+        const rows = collapse(s.rows, s.keep, cfg.rows);
+        return {
+            ...(s.label === undefined ? {} : { label: s.label }),
+            rows: cfg.colors && s.label !== undefined
+                ? rows.map((row) => tint(row, "inactive"))
+                : rows,
+        };
+    });
+    const TONE = tones(cfg.colors);
     return {
         tone: neutral ? TONE.ok : TONE[call.status],
-        ...(cfg.fill ? { fill: FILL[call.status] } : {}),
+        ...(cfg.fill ? { fill: fills(cfg.colors)[call.status] } : {}),
+        ...(cfg.colors ? { labelTone: "permission" } : {}),
         top,
         sections,
         bottom: timing(call, cfg),
@@ -181,7 +192,14 @@ export function cardRows(c, f, size) {
     const out = [edge(f.tl, f.tr, c.top, f, size, c.tone)];
     c.sections.forEach((s, i) => {
         if (s.label !== undefined || i > 0) {
-            out.push(edge(f.lt, f.rt, s.label ? [{ text: s.label }] : [], f, size, c.tone));
+            out.push(edge(f.lt, f.rt, s.label
+                ? [
+                    {
+                        text: s.label,
+                        ...(c.labelTone ? { tone: c.labelTone } : {}),
+                    },
+                ]
+                : [], f, size, c.tone));
         }
         for (const row of s.rows)
             out.push(body(row, f, size, c.tone));
