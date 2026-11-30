@@ -11,7 +11,8 @@ export function bash(call, glyph, ctx) {
         ...rest.map((t) => [{ text: t }]),
     ];
     if (ctx.commandMeta === true) {
-        const annotated = annotate(command);
+        // Annotated from the printable rows, so the card measures the text it draws.
+        const annotated = annotate(rows(command).join("\n"));
         if (annotated)
             head[0] = [...lead(glyph), ...annotated];
         const meta = exitMeta(call);
