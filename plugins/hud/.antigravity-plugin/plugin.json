@@ -90,7 +90,7 @@
     "replyRefColour": {
       "type": "boolean",
       "title": "Reply: reference colours",
-      "description": "Work-item references and forge URLs coloured from the theme: by state when known (open green, merged purple, closed red, draft dim), else the neutral link blue (suggestion); a PR, issue or work item is told apart by its glyph. Off: the 0.17.0 colours (an unknown state by kind: PR mauve, issue green, work item blue).",
+      "description": "Work-item references and forge URLs coloured from the theme: by state when known (open green, merged purple, closed red, draft dim), else the link colour (permission, lavender); a PR, issue or work item is told apart by its glyph. Off: the 0.17.0 colours (an unknown state by kind: PR mauve, issue green, work item blue).",
       "required": false,
       "default": true
     },
