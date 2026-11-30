@@ -166,6 +166,7 @@ export class FakeActions {
                 status: r.status,
                 conclusion: r.conclusion ?? null,
                 html_url: `https://github.com/acme/app/actions/runs/${String(r.id)}`,
+                ...r.rest,
             }
             : {};
     }

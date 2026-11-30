@@ -140,6 +140,8 @@ export interface FakeRun {
   status: string;
   conclusion?: string;
   jobs: FakeJob[];
+  /** Fields of the REST run sent as they are when set (`workflow_id`, `event`, `created_at`). */
+  rest?: Record<string, unknown>;
 }
 
 /** The Actions API of repo acme/app, answering from `runs` as the test left them. */
@@ -212,6 +214,7 @@ export class FakeActions {
           status: r.status,
           conclusion: r.conclusion ?? null,
           html_url: `https://github.com/acme/app/actions/runs/${String(r.id)}`,
+          ...r.rest,
         }
       : {};
   }
