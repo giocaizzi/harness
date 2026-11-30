@@ -110,3 +110,4 @@ const hungNote = (hung) => hung ? ` (${hung} did not return)` : "";
 export const verdictTimeout = (target, seconds, open, hung) => `CI for ${target}: timed out after ${String(seconds)}s, still running: ${labels(open) || "none"}${hungNote(hung)}`;
 export const prTimeout = (p) => `PR ${p.pr}: timed out after ${String(p.seconds)}s, state ${p.state || "unknown"}, mergeStateStatus ${p.merge || "unknown"}, pending required checks: ${p.pending || "none"}${hungNote(p.hung)}`;
 export const otherAppsNote = (count) => `note: forge-watch sees GitHub Actions runs only; ${String(count)} check suite${count === 1 ? "" : "s"} from other apps not covered`;
+export const reviewTimeout = (p) => `PR ${p.pr}: no new review in ${String(p.seconds)}s${hungNote(p.hung)}`;

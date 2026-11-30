@@ -186,3 +186,10 @@ export const prTimeout = (p: {
 
 export const otherAppsNote = (count: number): string =>
   `note: forge-watch sees GitHub Actions runs only; ${String(count)} check suite${count === 1 ? "" : "s"} from other apps not covered`;
+
+export const reviewTimeout = (p: {
+  pr: string;
+  seconds: number;
+  hung: string | undefined;
+}): string =>
+  `PR ${p.pr}: no new review in ${String(p.seconds)}s${hungNote(p.hung)}`;

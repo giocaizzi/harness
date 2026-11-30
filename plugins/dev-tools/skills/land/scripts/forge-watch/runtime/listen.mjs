@@ -8,10 +8,10 @@ export const PR_EVENTS = [
     "com.github.pull_request.check_suite.status.changed.v1",
 ].join(",");
 /**
- * Starts `gh event listen` on every resource with the same events and `--timeout <seconds>`, returns when the first
+ * Starts `gh event listen` on every resource with the same events (a PR's by default) and `--timeout <seconds>`, returns when the first
  * one exits, and stops the others (none outlives the call). A listener still running at `killAt` counts as hung.
  */
-export async function listenFirst(gh, resources, seconds, killAt) {
+export async function listenFirst(gh, resources, seconds, killAt, events = PR_EVENTS) {
     const stop = new AbortController();
     const listeners = resources.map((resource) => gh.run([
         "event",
@@ -19,7 +19,7 @@ export async function listenFirst(gh, resources, seconds, killAt) {
         "--resource",
         resource,
         "--event",
-        PR_EVENTS,
+        events,
         "--timeout",
         String(seconds),
     ], killAt, stop.signal));

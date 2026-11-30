@@ -3,6 +3,7 @@ import type { Config } from "../core/args.mjs";
 import { makeCall, makeExtra } from "./call.mjs";
 import type { Ctx, Deps } from "./ports.mjs";
 import { watchPr } from "./pr.mjs";
+import { watchReview } from "./review.mjs";
 import { watchRuns } from "./runs.mjs";
 
 /** Runs the watch the config asks for and returns its exit code; no gh call outlives it. */
@@ -18,9 +19,11 @@ export async function watch(deps: Deps, config: Config): Promise<number> {
   };
   try {
     const { target } = config;
-    return target.mode === "pr"
-      ? await watchPr(ctx, config, target.pr)
-      : await watchRuns(ctx, config, target);
+    if (target.mode === "pr") return await watchPr(ctx, config, target.pr);
+    if (target.mode === "review") {
+      return await watchReview(ctx, config, target.pr);
+    }
+    return await watchRuns(ctx, config, target);
   } finally {
     await deps.gh.stopAll();
   }

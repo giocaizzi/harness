@@ -32,6 +32,10 @@ if (sc.hang === kind) {
   setTimeout(() => {}, 60000)
 } else if (cmd === 'repo') {
   done(JSON.stringify({ nameWithOwner: 'acme/app', url: 'https://github.com/acme/app' }))
+} else if (kind === 'pr view' && args.includes('state,url,reviews')) {
+  const n = readFileSync(file + '.log', 'utf8').split('\\n').filter((l) => l.startsWith('pr view')).length
+  const steps = sc.reviewSteps ?? [[]]
+  done(JSON.stringify({ state: 'OPEN', url: 'https://github.com/acme/app/pull/12', reviews: steps[Math.min(n, steps.length) - 1] }))
 } else if (kind === 'pr view') {
   done(JSON.stringify({ state: 'OPEN', mergeStateStatus: 'BLOCKED', url: 'https://github.com/acme/app/pull/12', headRefOid: sc.head ?? '' }))
 } else if (kind === 'pr checks') {
@@ -149,9 +153,6 @@ function prepare(scenario, env = {}) {
             SHIM_SCENARIO: file,
             SHIM_NOEXEC: "",
             HARNESS_FORGE_WATCH_DIR: join(dir, "state"),
-            FORGE_WATCH_LABEL: "",
-            WAIT_PR_INTERVAL: "",
-            WAIT_PR_TIMEOUT: "",
             GH_REPO: "",
             ...env,
         },
@@ -372,7 +373,7 @@ void describe("forge-watch.mjs", { concurrency: CONCURRENCY }, () => {
         assert.equal(r.code, 0, r.err);
         assert.match(r.out, /note: forge-watch sees GitHub Actions runs only; 1 check suite from other apps not covered\nCI for commit/);
     });
-    void test("--pr: a failed required check prints the head's log tail, then wait-pr's lines", async () => {
+    void test("--pr: a failed required check prints the head's log tail, then the PR's lines", async () => {
         const r = await exec({
             ...failed,
             head: "a".repeat(40),
@@ -421,6 +422,34 @@ void describe("forge-watch.mjs", { concurrency: CONCURRENCY }, () => {
             assert.deepEqual(await survivors(r.file), []);
         });
     }
+    const old = {
+        id: "R1",
+        author: { login: "bob" },
+        state: "COMMENTED",
+        body: "old",
+    };
+    const fresh = (state, body) => ({
+        id: "R2",
+        author: { login: "alice" },
+        state,
+        body,
+    });
+    void test("--review: a new approval prints its line and body and exits 0", async () => {
+        const r = await exec({
+            reviewSteps: [
+                [old],
+                [old],
+                [old, fresh("APPROVED", "looks good\nship it")],
+            ],
+        }, ["--review", "12", "--interval", "1"]);
+        assert.equal(r.code, 0, r.err);
+        assert.equal(r.out, "PR 12: approved review by alice\n  looks good\n  ship it\n");
+    });
+    void test("--review: a review asking for changes exits 3", async () => {
+        const r = await exec({ reviewSteps: [[], [fresh("CHANGES_REQUESTED", "fix it")]] }, ["--review", "12", "--interval", "1"]);
+        assert.equal(r.code, 3, r.err);
+        assert.equal(r.out, "PR 12: changes requested review by alice\n  fix it\n");
+    });
     void test("a hung gh api in run mode is named in the timeout line", async () => {
         const r = await exec({ ...going, hang: "api" }, ["--run", "7", "--timeout", "1"], { SHIM_NOEXEC: "1" });
         assert.equal(r.code, 124, r.err);
@@ -458,12 +487,7 @@ void describe("forge-watch.mjs", { concurrency: CONCURRENCY }, () => {
             assert.equal(r.code, 2, args.join(" "));
             assert.match(r.err, /^usage: forge-watch \[--pr <n>/);
         }
-        const labelled = await exec(succeeded, ["--pr"], {
-            FORGE_WATCH_LABEL: "wait-pr",
-        });
-        assert.match(labelled.err, process.platform === "win32"
-            ? /^usage: wait-pr\.ps1 <pr> \[--interval/
-            : /^usage: wait-pr\.sh <pr> \[--interval/);
+        assert.equal((await exec(succeeded, ["--review"])).code, 2);
     });
     void test("gh missing from PATH exits 5", async () => {
         const empty = mkdtempSync(join(tmpdir(), "forge-watch-empty-"));

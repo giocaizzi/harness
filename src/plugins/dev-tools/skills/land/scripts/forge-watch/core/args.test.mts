@@ -2,10 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseArgs, usageLine, type Config } from "./args.mjs";
 
-const parse = (
-  argv: string[],
-  env: Record<string, string | undefined> = {},
-): Config | undefined => parseArgs(argv, env);
+const parse = (argv: string[]): Config | undefined => parseArgs(argv);
 
 void test("a PR target is the one positional, anywhere in argv", () => {
   const want = {
@@ -19,32 +16,31 @@ void test("a PR target is the one positional, anywhere in argv", () => {
   assert.deepEqual(parse(["12", "--interval", "5", "--pr"]), want);
 });
 
-void test("--pr takes its defaults from WAIT_PR_INTERVAL and WAIT_PR_TIMEOUT, a flag wins", () => {
-  const env = { WAIT_PR_INTERVAL: "7", WAIT_PR_TIMEOUT: "99" };
-  assert.deepEqual(parse(["--pr", "3"], env), {
+void test("--pr and --review default to 45 s and 5400 s, the other modes to 15 s", () => {
+  assert.deepEqual(parse(["--pr", "3"]), {
     target: { mode: "pr", pr: "3" },
-    interval: 7,
-    timeout: 99,
+    interval: 45,
+    timeout: 5400,
     tail: 15,
   });
-  assert.equal(parse(["--pr", "3", "--timeout", "8"], env)?.timeout, 8);
-  assert.equal(parse(["--pr", "3"], { WAIT_PR_INTERVAL: "" })?.interval, 45);
-  assert.equal(
-    parse(["--run", "3"], env)?.interval,
-    15,
-    "other modes ignore it",
-  );
+  assert.deepEqual(parse(["--review", "3"]), {
+    target: { mode: "review", pr: "3" },
+    interval: 45,
+    timeout: 5400,
+    tail: 15,
+  });
+  assert.equal(parse(["--run", "3"])?.interval, 15);
+  assert.equal(parse(["--commit"])?.interval, 15);
+  assert.equal(parse(["--review", "3", "--timeout", "8"])?.timeout, 8);
 });
 
-void test("an invalid WAIT_PR_* value is usage unless a flag overrides it", () => {
-  for (const bad of ["09", "5\n", "5\n6", "0", "3601", "x"]) {
-    assert.equal(parse(["--pr", "3"], { WAIT_PR_INTERVAL: bad }), undefined);
-  }
-  assert.equal(
-    parse(["--pr", "3", "--interval", "2"], { WAIT_PR_INTERVAL: "09" })
-      ?.interval,
-    2,
-  );
+void test("--review takes the same positional as --pr and needs one", () => {
+  assert.deepEqual(parse(["12", "--review"])?.target, {
+    mode: "review",
+    pr: "12",
+  });
+  assert.equal(parse(["--review"]), undefined);
+  assert.equal(parse(["--review", "--pr", "3"]), undefined);
 });
 
 void test("--run takes an id or a run URL, which picks the repo", () => {
@@ -142,17 +138,9 @@ void test("--pr takes any token gh pr view takes: a number, a URL or a branch", 
   }
 });
 
-void test("wait-pr's usage line is its original one, any other label gets forge-watch's", () => {
-  assert.equal(
-    usageLine("wait-pr", "linux"),
-    "usage: wait-pr.sh <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]",
-  );
-  assert.equal(
-    usageLine("wait-pr", "win32"),
-    "usage: wait-pr.ps1 <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]",
-  );
+void test("the usage line names the label and every mode", () => {
   assert.match(
-    usageLine("forge-watch", "linux"),
-    /^usage: forge-watch \[--pr <n> \| --run/,
+    usageLine("forge-watch"),
+    /^usage: forge-watch \[--pr <n> \| --review <n> \| --run/,
   );
 });

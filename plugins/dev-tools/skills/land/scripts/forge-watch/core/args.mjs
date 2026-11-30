@@ -2,9 +2,7 @@
 import { parseRunUrl } from "./model.mjs";
 /** An environment value that is set and not empty. */
 export const nonEmpty = (v) => v === undefined || v === "" ? undefined : v;
-export const usageLine = (label, platform) => label === "wait-pr"
-    ? `usage: wait-pr.${platform === "win32" ? "ps1" : "sh"} <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]`
-    : `usage: ${label} [--pr <n> | --run <id|url> | --commit [<sha|ref>]] [--interval <1-3600 s>] [--timeout <1-86400 s>] [--tail <1-200>]`;
+export const usageLine = (label) => `usage: ${label} [--pr <n> | --review <n> | --run <id|url> | --commit [<sha|ref>]] [--interval <1-3600 s>] [--timeout <1-86400 s>] [--tail <1-200>]`;
 /** A plain decimal integer from 1 to `max`: no sign, no leading zero, no whitespace. */
 function whole(value, max) {
     if (!/^[1-9][0-9]{0,4}$/.test(value))
@@ -14,6 +12,7 @@ function whole(value, max) {
 }
 const MODE_FLAGS = {
     "--pr": "pr",
+    "--review": "review",
     "--run": "run",
     "--commit": "commit",
 };
@@ -26,7 +25,7 @@ function scan(argv) {
     };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i] ?? "";
-        if (arg === "--pr" || arg === "--run" || arg === "--commit") {
+        if (arg in MODE_FLAGS) {
             if (raw.mode !== undefined)
                 return undefined;
             raw.mode = MODE_FLAGS[arg];
@@ -57,8 +56,8 @@ function target(raw) {
         return { mode, ref: positional };
     if (positional === undefined)
         return undefined;
-    // A PR is whatever `gh pr view` takes (a number, a URL, a branch), as wait-pr passed it.
-    if (mode === "pr")
+    // A PR is whatever `gh pr view` takes (a number, a URL, a branch).
+    if (mode === "pr" || mode === "review")
         return positional === "" ? undefined : { mode, pr: positional };
     if (/^[1-9][0-9]*$/.test(positional)) {
         return { mode, id: positional, repo: undefined };
@@ -67,21 +66,17 @@ function target(raw) {
     return url ? { mode, id: url.id, repo: url.repo } : undefined;
 }
 /**
- * The interval and timeout of a PR watch default to WAIT_PR_INTERVAL and WAIT_PR_TIMEOUT (a flag overrides them,
- * and a value that is set, non-empty and invalid is usage); the other modes poll every 15 s for up to 5400 s.
+ * A PR or review watch polls every 45 s, the other modes every 15 s; all stop after 5400 s unless a flag says
+ * otherwise (a value that is set and invalid is usage).
  */
-export function parseArgs(argv, env) {
+export function parseArgs(argv) {
     const raw = scan(argv);
     const t = raw && target(raw);
     if (!raw || !t)
         return undefined;
-    const fromEnv = (key, fallback) => {
-        const v = t.mode === "pr" ? env[key] : undefined;
-        return v === undefined || v === "" ? fallback : v;
-    };
     const interval = whole(raw.values.get("--interval") ??
-        fromEnv("WAIT_PR_INTERVAL", t.mode === "pr" ? "45" : "15"), 3600);
-    const timeout = whole(raw.values.get("--timeout") ?? fromEnv("WAIT_PR_TIMEOUT", "5400"), 86400);
+        (t.mode === "pr" || t.mode === "review" ? "45" : "15"), 3600);
+    const timeout = whole(raw.values.get("--timeout") ?? "5400", 86400);
     const tail = whole(raw.values.get("--tail") ?? "15", 200);
     return interval && timeout && tail
         ? { target: t, interval, timeout, tail }
