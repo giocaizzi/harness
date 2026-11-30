@@ -84,9 +84,8 @@ void test("a pending review is ignored", async () => {
     const h = setup({ views: [{}, { reviews: [fresh("PENDING")] }] });
     assert.equal(await go(h), 124);
 });
-// x-fail (review of #487): the baseline takes every id, PENDING ones too, so a review that was pending at the start
-// (only its author sees it: the same account as the waiter) and is submitted during the watch is never reported.
-void test("a review pending at the start and submitted during the watch ends it", { todo: "baseline must skip PENDING reviews" }, async () => {
+// A review pending at the start (only its author sees it: the same account as the waiter) keeps its id once submitted.
+void test("a review pending at the start and submitted during the watch ends it", async () => {
     const h = setup({
         views: [
             { reviews: [fresh("PENDING")] },

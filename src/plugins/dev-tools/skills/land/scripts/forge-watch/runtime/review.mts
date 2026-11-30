@@ -56,7 +56,10 @@ export async function watchReview(
           return 1;
         }
         if (baseline === undefined) {
-          baseline = new Set(view.reviews.map((r) => r.id));
+          // A pending review is a draft that may be submitted during the watch: it is not part of the baseline.
+          baseline = new Set(
+            view.reviews.filter((r) => r.state !== "PENDING").map((r) => r.id),
+          );
         } else {
           const found = newReview(view.reviews, baseline);
           if (found) {
