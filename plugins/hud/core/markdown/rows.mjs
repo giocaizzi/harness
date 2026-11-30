@@ -9,9 +9,10 @@ const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const RULE_MAX = 80;
 const CODE = { color: "success" };
 const PLAIN = { code: CODE };
-// With `colors`: bold and italic in `remember`, link labels in `permission`.
+// With `colors`: bold and italic in `remember`, link labels in `permission`, inline code in `permission`: Claude Code
+// draws inline code in #b1b9f9 whatever the theme (checked on 2.1.333), and `permission` is the theme key nearest it.
 const COLORED = {
-    code: CODE,
+    code: { color: "permission" },
     strong: { color: "remember" },
     link: { color: "permission" },
 };
