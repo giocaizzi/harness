@@ -161,7 +161,7 @@ Hook order: tool detail first, then cards, then the existing tool-row decoration
 - **Per-tool headers.** Bash, Read, Grep, Glob, Edit, MultiEdit, Write, NotebookEdit, Agent (Task), WebFetch and WebSearch have their own; any other tool (MCP and the rest) gets a generic one: the tool name, its input's intent, its output.
 - **Diff gutter.** Rows come from the Edit result's `structuredPatch`: new line numbers, `-` and `+` markers, leading spaces as dim `·`, backgrounds from the theme's diff keys, the changed words of a lone removed and added pair marked. Off: the engine's diff under a compact header.
 - **Markdown.** hud draws its own rows for headings, lists, quotes, rules and paragraphs; tables stay the engine's, and inline code is green from the theme. `isSummary` blocks are left alone. Known gap: rarer inline forms (strikethrough, images, HTML) show as written.
-- **Code frame.** A `CodeBlock` hook on the engine's path, keeping the engine's highlighting; the same hairline is drawn inside styled replies. The hairline is `╌` and falls back to `-` with `toolGlyphs: none`.
+- **Code frame.** A `CodeBlock` hook on the engine's path, keeping the engine's highlighting; the same hairline is drawn inside styled replies. The hairline is `╌` and falls back to `-` with `toolGlyphs: none`. The lowest Claude Code version with the `CodeBlock` render site is unverified (the changelog does not name it): it works on 2.1.332, while the 2.1.309 test kit that CI pins cannot mount `CodeBlock`, so there the CodeBlock tests log `skip:` and end early ([#478](https://github.com/giocaizzi/harness/issues/478)).
 - **Notices.** The `InfoNotice` hook tints by tone.
 - **Spinner.** The running tool's icon and verb, as before; `native` hands the word back to the engine.
 
