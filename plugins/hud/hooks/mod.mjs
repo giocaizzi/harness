@@ -7,19 +7,13 @@ import { registerContext } from './context.mjs'
 import { registerFooter } from './footer.mjs'
 import { linkRepo } from '../core/forge/links.mjs'
 import { toTree } from '../core/markup.mjs'
-import { glyphSet } from '../core/look/glyphs.mjs'
-import { hairline } from '../core/code/hairline.mjs'
-import { codeFrameSettings } from '../core/code/settings.mjs'
-import { markdownRows } from '../core/markdown/rows.mjs'
-import { markdownSettings } from '../core/markdown/settings.mjs'
-import { drawLine, frameWidth, registerCodeFrame } from './code-frame.mjs'
+import { registerCodeFrame } from './code-frame.mjs'
+import { registerMarkdown } from './markdown.mjs'
 import { registerCards, startCards } from './cards.mjs'
 import { registerNotices } from './notices.mjs'
 import { registerToolDetail, startToolDetail } from './tool-detail.mjs'
-import { createFacts } from '../core/rewrite/facts.mjs'
-import { fetchState } from '../adapters/forge-state.mjs'
 import { refsRule } from '../core/rewrite/work-items.mjs'
-import { rewrite } from '../core/rewrite/rewrite.mjs'
+import { configureReply, linkedRepo, replyText, resetFacts, runner, setLinkRepo } from './reply.mjs'
 import { settings } from '../core/rewrite/settings.mjs'
 import { registerTools } from './tools.mjs'
 import { ICON, TTL_MS, battery, clock, fullAt, glyph, tokens, when } from '../core/format/display.mjs'
@@ -37,8 +31,6 @@ const turns = atom({ plugin: 'hud', key: 'turns' }, [])
 const agents = atom({ plugin: 'hud', key: 'agents' }, [])
 const KEEP_TURNS = 200
 
-// The repository a reply's work-item references link to (links.mjs linkRepo); null: no remote or another forge.
-let linkTo = null
 // The branch's PR, unpushed work and uncommitted changes (the band says them).
 const repo = atom({ plugin: 'hud', key: 'repo' }, null)
 const REPO_REFRESH_MS = 60_000
@@ -80,27 +72,6 @@ async function contextPercent($) {
 
 // The branch's PR (with its checks) from the forge the origin remote names, unpushed work and uncommitted changes;
 // each part is null where git or the forge's CLI (gh, glab, az) cannot say.
-// argv's stdout, or null where it fails or is missing.
-const runner = ($, timeoutMs = 8000) => async (argv) => {
-  try {
-    const r = await $.process.run(argv, { timeoutMs })
-    return r.exitCode === 0 ? r.stdout : null
-  } catch {
-    return null // not a repository, or the tool is missing
-  }
-}
-
-// The reply rewrites' lookups (rewrite.mjs createFacts), cached for the session: files, commits, work-item states.
-const replyFacts = ($) =>
-  createFacts({
-    stat: async (p) => {
-      const s = await $.fs.stat(p).catch(() => null)
-      return s?.kind === 'file' || s?.kind === 'dir' ? s.kind : null
-    },
-    commit: async (sha) => (await runner($, 3000)(['git', 'cat-file', '-e', `${sha}^{commit}`])) !== null,
-    state: (r, ref) => fetchState(runner($, 8000), r, ref),
-  })
-
 async function refreshRepo($) {
   const run = runner($)
   const json = async (argv) => {
@@ -112,7 +83,7 @@ async function refreshRepo($) {
     }
   }
   const forge = forgeOf((await run(['git', 'remote', 'get-url', 'origin']))?.trim())
-  linkTo = await linkRepo(run)
+  setLinkRepo(await linkRepo(run))
   let pr = null
   if (forge === 'github') pr = githubPr(await json(['gh', 'pr', 'view', '--json', 'number,url,state,statusCheckRollup']))
   if (forge === 'gitlab') pr = gitlabMr(await json(['glab', 'mr', 'view', '--output', 'json']))
@@ -138,8 +109,7 @@ async function windows($) {
 }
 
 export function register(on, options = {}) {
-  let facts = null
-  let settling = false
+  configureReply(options)
   registerFooter(on)
   // The look features, each its own setting. Tool rows: the detail level first (outermost), then the cards, then
   // hud's tool row decoration, which draws when both pass the row on.
@@ -147,6 +117,8 @@ export function register(on, options = {}) {
   registerCards(on, options)
   registerTools(on, options)
   registerCodeFrame(on, options)
+  // Outer to the rewrite hook below: it draws the reply itself, or passes it on.
+  registerMarkdown(on, options)
   registerNotices(on, options)
   registerAgents(on)
   registerContext(on)
@@ -162,14 +134,14 @@ export function register(on, options = {}) {
     } catch {
       // settings unreadable: the API default
     }
-    facts = replyFacts($)
+    resetFacts($)
     await refreshRepo($)
     await $.command.register({ name: 'weather', description: 'Show the context and prompt-cache history in a pane' })
     await $.command.register({ name: 'subagents', description: 'Show the subagents of this session in a pane' })
     await $.command.register({ name: 'ctx', description: 'Show what fills the context window in a pane' })
     await $.command.register({ name: 'refresh-refs', description: 'Look up the issue and PR states, files and commits in replies again' })
     await startToolDetail($)
-    startCards($)
+    startCards($, options)
     tick?.cancel()
     repoTick?.cancel()
     repoTick = $.clock.every(REPO_REFRESH_MS, () => refreshRepo($))
@@ -294,33 +266,7 @@ export function register(on, options = {}) {
   // text. A rewrite never waits: what is not known yet (a file, a commit, a state) is drawn as written, then drawn
   // again once its lookup is in. Colour needs a tree of our own (markup.mjs), as markdown carries none.
   on('ui.render', { component: 'AssistantMessage' }, async ($, e, next) => {
-    const env = { NO_COLOR: await $.env.get('NO_COLOR') }
-    const o = settings(options, env, true)
-    facts ??= replyFacts($)
-    const cwd = await $.session.cwd().catch(() => null)
-    const ctx = { repo: linkTo, cwd, home: (await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE')), now: await $.clock.now() }
-    const text = rewrite(e.props.text, o, ctx, facts)
-    if (facts.pending && !settling) {
-      settling = true
-      void facts.settle(10_000).then(() => {
-        settling = false
-        $.ui.invalidate('ui.render')
-      })
-    }
-    // Markdown styling draws every line itself, so it also runs when the rewrites changed nothing; the expanded
-    // summary view (ctrl+o) keeps the engine's own.
-    if (e.surface === 'terminal' && markdownSettings(options).enabled && !e.props.isSummary) {
-      const el = $.ui.resolve(e)
-      const columns = e.viewport?.columns
-      const frame = codeFrameSettings(options)
-      const look = { row: markdownRows(el, columns ?? 0) }
-      if (frame.enabled)
-        look.fence = (lang, src) => {
-          const h = hairline(lang, frameWidth(frame.width, columns), glyphSet(options) === 'none')
-          return [drawLine(el.Text, h.top), el.Code({ source: src, language: lang || undefined }), drawLine(el.Text, h.bottom)]
-        }
-      return toTree(text, el, { first: e.props.isFirstOfReply, columns, look })
-    }
+    const text = await replyText($, e)
     if (text === e.props.text) return next(e)
     return toTree(text, $.ui.resolve(e), { first: e.props.isFirstOfReply, columns: e.viewport?.columns }) ?? next({ ...e, props: { ...e.props, text } })
   })
@@ -329,13 +275,13 @@ export function register(on, options = {}) {
   // sections, so a bare #N is never linked to the wrong repository.
   on('prompt.compose', async ($, e, next) => {
     const r = await next(e)
-    const text = refsRule(linkTo, settings(options, {}, true))
+    const text = refsRule(linkedRepo(), settings(options, {}, true))
     return text ? { sections: [...r.sections, { id: 'hud:refs', text, scope: 'session' }] } : r
   })
 
   // /refresh-refs: forget every lookup and redraw the replies, which ask again (rewrite.mjs createFacts).
   on('command.run', { command: 'refresh-refs' }, async ($) => {
-    facts = replyFacts($)
+    resetFacts($)
     $.ui.invalidate('ui.render')
     return { text: 'Reference states, files and commits will be looked up again as the replies redraw.' }
   })

@@ -223,7 +223,9 @@ function table(lines, el, room) {
     out.push(rule("└", "┴", "┘"));
     return out;
 }
-const FENCE = /^ {0,3}(```|~~~)/;
+// A fence opens with 3+ backticks or tildes and closes with a run of the same character at least as long (CommonMark).
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const closes = (open, run, rest) => run.startsWith(open.slice(0, 1)) && run.length >= open.length && !rest.trim();
 const isTable = (l) => /^\s*\|/.test(l);
 const startsTable = (rawLines, i) => isTable(rawLines[i] ?? "") ||
     (/(?<!\\)\|/.test(rawLines[i] ?? "") &&
@@ -252,18 +254,23 @@ export function toTree(text, el, { first = false, columns = 0, look, } = {}) {
     let held = [];
     for (let i = 0; i < rawLines.length; i++) {
         const l = rawLines[i] ?? "";
-        const f = FENCE.exec(l)?.[1];
+        const m = FENCE.exec(l);
+        const f = m?.[1];
         if (fence || f) {
-            const closing = fence !== null && f === fence;
-            if (closing)
-                fence = null;
-            else if (!fence && f)
+            if (fence !== null) {
+                if (f && closes(fence, f, m[2] ?? ""))
+                    fence = null;
+            }
+            else if (f)
                 fence = f;
             held.push(l);
             if (!fence) {
                 if (look?.fence) {
                     flush();
-                    const info = (held[0] ?? "").trim().slice(3).trim();
+                    const info = (held[0] ?? "")
+                        .trim()
+                        .replace(/^[`~]+/, "")
+                        .trim();
                     const lang = (info.split(/\s+/)[0] ?? "").toLowerCase();
                     blocks.push(...look.fence(lang, held.slice(1, -1).join("\n")));
                 }

@@ -20,7 +20,7 @@ Heads-up display: what the session costs and where the work stands, drawn by a C
 | `core/detail/*.mjs`, `hooks/tool-detail.mjs` | Tool detail: the `toolDetail` level, the concise one-row-per-call line, and the hook with the `/tools` session override. |
 | `core/headers/*.mjs` | Per-tool headers: title, stats and body for each built-in tool (`describe`); null for any other, which gets the generic one. |
 | `core/diff/*.mjs` | Diff gutter rows from an edit's hunks, with word changes marked. |
-| `core/markdown/*.mjs` | Markdown rows for headings, lists, quotes, rules and paragraphs; the `AssistantMessage` hook in `hooks/mod.mjs` uses them. |
+| `core/markdown/*.mjs` | Markdown rows for headings, lists, quotes, rules and paragraphs; the markdown hook in `hooks/markdown.mjs` uses them. |
 | `core/code/*.mjs`, `hooks/code-frame.mjs` | The hairline above and below fenced code, and the `CodeBlock` hook that draws it. |
 | `core/notice/*.mjs`, `hooks/notices.mjs` | The tone of a notice under the logo, and the `InfoNotice` hook. |
 | `core/spinner/settings.mjs` | The `spinner` setting (`tool` or `native`); the spinner itself stays in `hooks/tools.mjs`. |
@@ -160,7 +160,7 @@ Hook order: tool detail first, then cards, then the existing tool-row decoration
 - **Tool detail.** `/tools detailed|concise|hidden|reset` changes the level for the session only; `/tools` alone shows it. `hidden` keeps failed calls.
 - **Per-tool headers.** Bash, Read, Grep, Glob, Edit, MultiEdit, Write, NotebookEdit, Agent (Task), WebFetch and WebSearch have their own; any other tool (MCP and the rest) gets a generic one: the tool name, its input's intent, its output.
 - **Diff gutter.** Rows come from the Edit result's `structuredPatch`: new line numbers, `-` and `+` markers, leading spaces as dim `·`, backgrounds from the theme's diff keys, the changed words of a lone removed and added pair marked. Off: the engine's diff under a compact header.
-- **Markdown.** hud draws its own rows for headings, lists, quotes, rules and paragraphs; tables stay the engine's, and inline code is green from the theme. `isSummary` blocks are left alone. Known gap: rarer inline forms (strikethrough, images, HTML) show as written.
+- **Markdown.** hud draws its own rows for headings, lists, quotes, rules and paragraphs; tables stay the engine's, and inline code is green from the theme. `isSummary` blocks are left alone, and the look stands down under `colour: false` or `NO_COLOR`, where the reply stays plain markdown for the engine. Known gap: rarer inline forms (strikethrough, images, HTML) show as written, and each source line is its own row, so hard-wrapped paragraphs do not reflow and 4-space indented code (or a fence indented more than 3 spaces) is drawn as text rows. A fence closes only with a run of the same character at least as long as its opening.
 - **Code frame.** A `CodeBlock` hook on the engine's path, keeping the engine's highlighting; the same hairline is drawn inside styled replies. The hairline is `╌` and falls back to `-` with `toolGlyphs: none`. The lowest Claude Code version with the `CodeBlock` render site is unverified (the changelog does not name it): it works on 2.1.332, while the 2.1.309 test kit that CI pins cannot mount `CodeBlock`, so there the CodeBlock tests log `skip:` and end early ([#478](https://github.com/giocaizzi/harness/issues/478)).
 - **Notices.** The `InfoNotice` hook tints by tone.
 - **Spinner.** The running tool's icon and verb, as before; `native` hands the word back to the engine.
