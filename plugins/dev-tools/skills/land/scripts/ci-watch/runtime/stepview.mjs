@@ -36,8 +36,9 @@ export function stepViewOf(ctx, current, url, head, out) {
         return undefined;
     return current?.head === head ? current : new StepView(ctx, head, repo, out);
 }
+const DEFAULT_STEP = { slowS: STEP_SLOW_S };
 /** Awaits `waiting`; with step views, polls each head's runs on the step schedule meanwhile. */
-export async function during(ctx, waiting, views) {
+export async function during(ctx, waiting, views, step = DEFAULT_STEP) {
     if (views.length === 0)
         return waiting;
     const state = { over: false };
@@ -50,7 +51,7 @@ export async function during(ctx, waiting, views) {
     const follow = async (s) => {
         while (!isOver()) {
             if (s.polled) {
-                const delay = pollDelayMs(ctx.clock.now() - ctx.start, STEP_SLOW_S, s.poller.lowQuota);
+                const delay = pollDelayMs(ctx.clock.now() - ctx.start, step.slowS, s.poller.lowQuota);
                 await Promise.race([
                     waiting.catch(end),
                     ctx.clock.sleep(delay, stop.signal),
@@ -58,7 +59,7 @@ export async function during(ctx, waiting, views) {
                 if (isOver())
                     break;
             }
-            await s.poll();
+            await s.poll(step.call);
         }
     };
     try {
@@ -70,10 +71,10 @@ export async function during(ctx, waiting, views) {
     return waiting;
 }
 /** Sleeps `ms`, polling the step views meanwhile. */
-export async function sleepThrough(ctx, ms, views) {
+export async function sleepThrough(ctx, ms, views, step = DEFAULT_STEP) {
     const stop = new AbortController();
     try {
-        await during(ctx, ctx.clock.sleep(ms, stop.signal), views);
+        await during(ctx, ctx.clock.sleep(ms, stop.signal), views, step);
     }
     finally {
         stop.abort();

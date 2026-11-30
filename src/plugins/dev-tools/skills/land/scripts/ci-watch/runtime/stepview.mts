@@ -49,11 +49,21 @@ export function stepViewOf(
   return current?.head === head ? current : new StepView(ctx, head, repo, out);
 }
 
+/** How a watch follows its step views: the gap after the first minute, and the call a poll goes through. */
+export interface StepOptions {
+  slowS: number;
+  /** Replaces the deadline-bound call: a limited one lets a hung poll skip, never hold the wait. */
+  call?: Call;
+}
+
+const DEFAULT_STEP: StepOptions = { slowS: STEP_SLOW_S };
+
 /** Awaits `waiting`; with step views, polls each head's runs on the step schedule meanwhile. */
 export async function during<T>(
   ctx: Ctx,
   waiting: Promise<T>,
   views: readonly StepView[],
+  step: StepOptions = DEFAULT_STEP,
 ): Promise<T> {
   if (views.length === 0) return waiting;
   const state = { over: false };
@@ -68,7 +78,7 @@ export async function during<T>(
       if (s.polled) {
         const delay = pollDelayMs(
           ctx.clock.now() - ctx.start,
-          STEP_SLOW_S,
+          step.slowS,
           s.poller.lowQuota,
         );
         await Promise.race([
@@ -77,7 +87,7 @@ export async function during<T>(
         ]);
         if (isOver()) break;
       }
-      await s.poll();
+      await s.poll(step.call);
     }
   };
   try {
@@ -93,10 +103,11 @@ export async function sleepThrough(
   ctx: Ctx,
   ms: number,
   views: readonly StepView[],
+  step: StepOptions = DEFAULT_STEP,
 ): Promise<void> {
   const stop = new AbortController();
   try {
-    await during(ctx, ctx.clock.sleep(ms, stop.signal), views);
+    await during(ctx, ctx.clock.sleep(ms, stop.signal), views, step);
   } finally {
     stop.abort();
   }

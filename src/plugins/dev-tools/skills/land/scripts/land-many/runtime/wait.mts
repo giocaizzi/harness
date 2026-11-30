@@ -1,14 +1,25 @@
 // The wait between rounds: the first event on any PR still open, or the interval, whichever is first. While a PR's
 // required checks are pending, its head's runs are polled and their job lines printed meanwhile.
+import { makeLimited, STEP_LIMIT_MS } from "../../ci-watch/runtime/call.mjs";
 import { listenFirst } from "../../ci-watch/runtime/listen.mjs";
 import {
   during,
   sleepThrough,
   stepViewOf,
+  type StepOptions,
   type StepView,
 } from "../../ci-watch/runtime/stepview.mjs";
 import { unavailableLine } from "../core/lines.mjs";
 import type { Land } from "./state.mjs";
+
+/** land-many's step-view gap after the first minute: every pending PR polls on its own, so slower than ci-watch --pr's 15 s. */
+const STEP_SLOW_S = 30;
+
+/** A step-view poll never holds a round: its calls have their own 15 s limit, and a hung one skips that poll. */
+const stepOptions = (land: Land): StepOptions => ({
+  slowS: STEP_SLOW_S,
+  call: makeLimited(land.ctx, STEP_LIMIT_MS),
+});
 
 /** The listener's own limit past its --timeout: the longest a `gh event listen` may run. */
 const LISTEN_GRACE_S = 5;
@@ -49,6 +60,7 @@ export async function waitRound(land: Land, seconds: number): Promise<void> {
       land.ctx,
       listenFirst(land.ctx.gh, urls, seconds, killAt),
       views,
+      stepOptions(land),
     );
     if (r.kind === "woke") return;
     land.events = false;
@@ -59,5 +71,5 @@ export async function waitRound(land: Land, seconds: number): Promise<void> {
     err(unavailableLine(why, land.config.interval));
   }
   const rest = seconds * 1000 - (clock.now() - t0);
-  if (rest > 0) await sleepThrough(land.ctx, rest, views);
+  if (rest > 0) await sleepThrough(land.ctx, rest, views, stepOptions(land));
 }

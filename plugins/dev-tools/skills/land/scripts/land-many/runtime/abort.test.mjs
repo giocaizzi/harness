@@ -1,4 +1,4 @@
-// Review x-failures (todo until fixed): a stack armed by a call still in flight when the run is aborted, and a
+// A stack armed by a call still in flight when the run is aborted, and a
 // merge-async `pending` reply without a uuid.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -71,9 +71,7 @@ const ticks = async (n) => {
         });
     }
 };
-void test("a signal while the stack's arming call is in flight still disarms the stack once that call armed it", {
-    todo: "xfail: abort() skips an entry whose enablePullRequestAutoMerge is in flight (sarm 1); the call then arms the stack and the run exits leaving it armed; the sh reference had the same race, and it makes the sh TERM tests flaky under load",
-}, async () => {
+void test("a signal while the stack's arming call is in flight still disarms the stack once that call armed it", async () => {
     const h = harness(routeWith({ delay: 2000 }, { code: 64 }));
     const land = new LandMany(h.deps, config);
     void land.run();
@@ -90,9 +88,7 @@ void test("a signal while the stack's arming call is in flight still disarms the
     assert.equal(h.gh.matching("disablePullRequestAutoMerge").length, 1, "the stack armed by the in-flight call was left armed");
     assert.ok(h.err.some((l) => l.startsWith("land-many: stack top 11 on exit")), h.err.join("\n"));
 });
-void test("a merge-async `pending` reply without a uuid requests again rather than polling `merge-async/-`", {
-    todo: "xfail: the sh reference kept uuid '-' as none; asyncResult stores '-' and the next round polls merge-async/-, striking the PR",
-}, async () => {
+void test("a merge-async `pending` reply without a uuid requests again rather than polling `merge-async/-`", async () => {
     const h = harness(routeWith({ code: 1, stderr: "refused" }, { stdout: '{"status":"pending"}' }));
     const land = new LandMany(h.deps, { ...config, timeout: 120 });
     await drive(h.clock, land.run());

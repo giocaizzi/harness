@@ -13,8 +13,9 @@ export async function asyncResult(land, e, v, r) {
     const at = `${v.state} ${v.merge}`;
     switch (action.kind) {
         case "pending":
-            e.uuid = action.uuid;
-            e.last = `${at}, merge-async pending ${action.uuid}`;
+            // A pending reply without a uuid (parsed as "-") is requested again on a later round, never polled.
+            e.uuid = action.uuid === "-" ? undefined : action.uuid;
+            e.last = `${at}, merge-async pending${e.uuid === undefined ? "" : ` ${e.uuid}`}`;
             break;
         case "enqueued":
             e.uuid = undefined;

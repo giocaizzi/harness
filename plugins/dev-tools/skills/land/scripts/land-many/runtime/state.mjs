@@ -28,8 +28,6 @@ export class Land {
     status = 0;
     left;
     events = true;
-    /** A signal ended the run: no call goes out any more (the run is being torn down). */
-    halted = false;
     constructor(ctx, config, 
     /** `<owner>/<name>` of the repo. */
     slug, 

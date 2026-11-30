@@ -65,8 +65,6 @@ export class Land {
   status = 0;
   left: number;
   events = true;
-  /** A signal ended the run: no call goes out any more (the run is being torn down). */
-  halted = false;
 
   constructor(
     readonly ctx: Ctx,

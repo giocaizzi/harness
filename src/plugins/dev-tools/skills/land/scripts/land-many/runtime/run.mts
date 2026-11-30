@@ -1,7 +1,7 @@
 // One land-many run from its first read to its exit code, over injected gh, clock and output.
 import { isRecord, parseJson, text } from "../../ci-watch/core/model.mjs";
 import { Hung, makeCall } from "../../ci-watch/runtime/call.mjs";
-import type { Call, Ctx, Deps } from "../../ci-watch/runtime/ports.mjs";
+import type { Call, Ctx, Deps, Gh } from "../../ci-watch/runtime/ports.mjs";
 import { requiredChecks } from "../../ci-watch/runtime/prchecks.mjs";
 import type { Config } from "../core/args.mjs";
 import { exitLine, timeoutWhat } from "../core/lines.mjs";
@@ -31,9 +31,15 @@ const never = (): Promise<never> =>
     // a halted run never makes another call
   });
 
+/** The longest a signal waits for the calls already in flight (an arming or a merge request) before it disarms. */
+const ABORT_WAIT_MS = 10_000;
+
 export class LandMany {
   private land: Land | undefined;
+  /** A signal ended the run: no call and no gh process starts any more. */
   private halted = false;
+  /** The loop's calls still running: a signal waits for them, as one may be arming a stack. */
+  private readonly inflight = new Set<Promise<unknown>>();
   private readonly start: number;
   private readonly deadline: number;
   /** A gh call that never throws: one killed past its limit is a failure, which strikes like any other. */
@@ -69,11 +75,26 @@ export class LandMany {
       deps.err(`${deps.label}: gh repo view failed`);
       return 1;
     }
-    const call: Ctx["call"] = async (label, args) =>
-      this.halted ? never() : this.safe(label, args);
+    const call: Ctx["call"] = (label, args) => {
+      if (this.halted) return never();
+      const p = this.safe(label, args);
+      const done = (): void => {
+        this.inflight.delete(p);
+      };
+      this.inflight.add(p);
+      p.then(done, done);
+      return p;
+    };
+    // The listeners and the step views start through gh itself: gated like the calls.
+    const gh: Gh = {
+      run: (args, killAt, signal) =>
+        this.halted ? never() : deps.gh.run(args, killAt, signal),
+      stopAll: () => deps.gh.stopAll(),
+    };
     // land-many's calls never end the run on a hang (a hang is a strike), so the after-outcome calls use the same one.
     const ctx: Ctx = {
       ...deps,
+      gh,
       start: this.start,
       deadline: this.deadline,
       call,
@@ -98,13 +119,21 @@ export class LandMany {
   }
 
   /**
-   * Ends the run's calls and disarms every stack still armed for a PR not done, so it cannot land after the run
-   * ended: one stderr line each.
+   * Ends the run's calls and disarms every stack armed for a PR not done, so it cannot land after the run ended:
+   * one stderr line each. A call already in flight is waited for (at most 10 s), as it may be arming a stack.
    */
   async abort(): Promise<void> {
     this.halted = true;
     const land = this.land;
     if (!land) return;
+    if (this.inflight.size > 0) {
+      const stop = new AbortController();
+      await Promise.race([
+        Promise.allSettled([...this.inflight]),
+        this.deps.clock.sleep(ABORT_WAIT_MS, stop.signal),
+      ]);
+      stop.abort();
+    }
     for (const e of land.entries) {
       if (e.done || e.sarm !== 2) continue;
       this.deps.err(exitLine(e.tgt, await land.disarm(e, this.safe)));

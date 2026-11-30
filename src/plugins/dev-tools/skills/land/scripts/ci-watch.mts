@@ -28,6 +28,7 @@
 import { createGh } from "./ci-watch/adapters/gh.mjs";
 import { localGit } from "./ci-watch/adapters/git.mjs";
 import { systemClock } from "./ci-watch/adapters/clock.mjs";
+import { flushOutput } from "./ci-watch/adapters/flush.mjs";
 import { createLogs } from "./ci-watch/adapters/logs.mjs";
 import { nonEmpty, parseArgs, usageLine } from "./ci-watch/core/args.mjs";
 import { watch } from "./ci-watch/runtime/watch.mjs";
@@ -43,21 +44,6 @@ if (!config) {
   process.stderr.write(`${label}: gh not found on PATH\n`);
   process.exitCode = 5;
 } else {
-  // Stdout to a pipe is asynchronous: wait for the pending writes (at most 1 s) before exiting on a signal.
-  const flush = (): Promise<unknown> =>
-    Promise.race([
-      Promise.all(
-        [process.stdout, process.stderr].map(
-          (s) =>
-            new Promise<void>((resolve) => {
-              s.write("", () => {
-                resolve();
-              });
-            }),
-        ),
-      ),
-      new Promise((resolve) => setTimeout(resolve, 1000)),
-    ]);
   // A signal stops every running gh tree and flushes the output before the watch ends.
   for (const [signal, code] of [
     ["SIGTERM", 143],
@@ -67,7 +53,7 @@ if (!config) {
     process.on(signal, () => {
       void gh
         .stopAll()
-        .then(flush)
+        .then(flushOutput)
         .then(() => process.exit(code));
     });
   }
