@@ -1,15 +1,15 @@
-// Shared by tests/wait-pr-sh.test.mjs and tests/wait-pr-ps1.test.mjs: the tests of
-// plugins/dev-tools/skills/land/scripts/wait-pr.{sh,ps1} against a scripted `gh` on PATH. The .sh runs on
-// macOS/Linux, the .ps1 on Windows (CI's windows-scripts job), like the scripts themselves. Each test spawns
-// its own script, gh shim and temp dir, so a file runs them concurrently (`CONCURRENCY`).
-import { test } from "node:test";
+// Tests for `forge-watch.mjs --pr` (plugins/dev-tools/skills/land/scripts/forge-watch.mjs) against a scripted `gh`
+// on PATH (`gh` as an sh wrapper, `gh.cmd` on Windows): every way a PR wait ends, the listen between polls, a hung
+// gh killed with its children, and bad arguments. Each test spawns its own gh shim and temp dir, so they run
+// concurrently (`CONCURRENCY`).
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync, } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-const scripts = fileURLToPath(new URL("../plugins/dev-tools/skills/land/scripts/", import.meta.url));
+const script = fileURLToPath(new URL("../plugins/dev-tools/skills/land/scripts/forge-watch.mjs", import.meta.url));
 // The shim: each `gh pr view` takes the next step (the last one repeats); `gh pr checks` answers from the same step.
 // A step is { view: {state, mergeStateStatus} | 'error' | 'hang' | 'stubborn', checks?: [{name, bucket, link}] | 'hang' | 'stubborn',
 // delay?: ms before answering, event?: 'unsupported' | ms }; no checks means none reported, 'stubborn' hangs and ignores SIGTERM.
@@ -58,22 +58,15 @@ process.exit(64)
 }, step.delay ?? 0)
 }
 `;
-const bin = mkdtempSync(join(tmpdir(), "wait-pr-bin-"));
+const bin = mkdtempSync(join(tmpdir(), "forge-watch-pr-bin-"));
 writeFileSync(join(bin, "shim.mjs"), shim);
 // SHIM_NOEXEC keeps the shell as gh's process, with node as its child, like a wrapper that forks.
 writeFileSync(join(bin, "gh"), `#!/bin/sh\nif [ -n "$SHIM_NOEXEC" ]; then node "$(dirname "$0")/shim.mjs" "$@"; else exec node "$(dirname "$0")/shim.mjs" "$@"; fi\n`);
 chmodSync(join(bin, "gh"), 0o755);
 writeFileSync(join(bin, "gh.cmd"), '@node "%~dp0shim.mjs" %*\r\n');
-export const win = process.platform === "win32";
+const win = process.platform === "win32";
 // Tests at once per file: most of each one is waiting on a 1-3 s deadline and its 5 s grace, not CPU.
-export const CONCURRENCY = 4;
-const runners = {
-    sh: (args) => ["bash", [join(scripts, "wait-pr.sh"), ...args]],
-    ps1: (args) => [
-        "pwsh",
-        ["-NoProfile", "-File", join(scripts, "wait-pr.ps1"), ...args],
-    ],
-};
+const CONCURRENCY = 4;
 const open = (mergeStateStatus = "BLOCKED", checks) => ({
     view: { state: "OPEN", mergeStateStatus },
     checks,
@@ -83,25 +76,22 @@ const check = (name, bucket) => ({
     bucket,
     link: `https://ci.example/${name.replace(/ /g, "-")}`,
 });
-export function setup(kind, steps, args = [], extraEnv = {}) {
-    const dir = mkdtempSync(join(tmpdir(), "wait-pr-"));
+function setup(steps, args = [], extraEnv = {}) {
+    const dir = mkdtempSync(join(tmpdir(), "forge-watch-pr-"));
     const file = join(dir, "steps.json");
     writeFileSync(file, JSON.stringify(steps));
-    const runner = runners[kind];
-    assert.ok(runner, `unknown runner ${kind}`);
-    const [exe, argv] = runner(["12", ...args]);
+    const exe = process.execPath;
+    const argv = [script, "--pr", "12", ...args];
     const env = {
         ...process.env,
         PATH: bin + delimiter + (process.env.PATH ?? ""),
         SHIM_STEPS: file,
         SHIM_NOEXEC: "",
-        WAIT_PR_INTERVAL: "",
-        WAIT_PR_TIMEOUT: "",
         ...extraEnv,
     };
     return { file, exe, argv, env };
 }
-export const pids = (file) => existsSync(file + ".pids")
+const pids = (file) => existsSync(file + ".pids")
     ? readFileSync(file + ".pids", "utf8")
         .trim()
         .split(/\s+/)
@@ -119,7 +109,7 @@ const alive = (pid) => {
 };
 // The gh calls' pids still running a moment after the script ended (a killed orphan needs time to be reaped,
 // longer on a loaded runner).
-export async function survivors(file) {
+async function survivors(file) {
     for (let i = 0; i < 50; i++) {
         if (pids(file).filter(alive).length === 0)
             return [];
@@ -127,9 +117,9 @@ export async function survivors(file) {
     }
     return pids(file).filter(alive);
 }
-// Spawns the script with its gh shim and returns the outcome, stderr, stdout and the gh subcommands called.
-export function run(kind, steps, args = ["--interval", "1"], extraEnv = {}) {
-    const { file, exe, argv, env } = setup(kind, steps, args, extraEnv);
+// Spawns forge-watch --pr with its gh shim and returns the outcome, stderr, stdout and the gh subcommands called.
+function run(steps, args = ["--interval", "1"], extraEnv = {}) {
+    const { file, exe, argv, env } = setup(steps, args, extraEnv);
     return new Promise((resolve) => {
         const started = Date.now();
         const child = spawn(exe, argv, { env, timeout: 30000 });
@@ -160,26 +150,25 @@ export function run(kind, steps, args = ["--interval", "1"], extraEnv = {}) {
         });
     });
 }
-// Tests shared by wait-pr.sh and wait-pr.ps1.
-export function commonTests(kind) {
-    void test(`${kind}: merged exits 0 after the open polls`, async () => {
-        const r = await run(kind, [
+void describe("forge-watch --pr", { concurrency: CONCURRENCY }, () => {
+    void test(`merged exits 0 after the open polls`, async () => {
+        const r = await run([
             open("BLOCKED", [check("check", "pending")]),
             { view: { state: "MERGED", mergeStateStatus: "UNKNOWN" } },
         ]);
         assert.equal(r.code, 0, r.err);
         assert.match(r.out, /PR 12 merged/);
     });
-    void test(`${kind}: closed without merging exits 1`, async () => {
-        const r = await run(kind, [
+    void test(`closed without merging exits 1`, async () => {
+        const r = await run([
             open(),
             { view: { state: "CLOSED", mergeStateStatus: "UNKNOWN" } },
         ]);
         assert.equal(r.code, 1, r.err);
         assert.match(r.out, /closed without merging/);
     });
-    void test(`${kind}: a failed required check exits 3 with its name and link`, async () => {
-        const r = await run(kind, [
+    void test(`a failed required check exits 3 with its name and link`, async () => {
+        const r = await run([
             open("BLOCKED", [
                 check("lint", "pass"),
                 check("e2e tests", "fail"),
@@ -189,16 +178,16 @@ export function commonTests(kind) {
         assert.equal(r.code, 3, r.err);
         assert.match(r.out, /required check failed\n {2}e2e tests https:\/\/ci\.example\/e2e-tests\n$/);
     });
-    void test(`${kind}: a cancelled required check exits 3`, async () => {
-        const r = await run(kind, [open("BLOCKED", [check("check", "cancel")])]);
+    void test(`a cancelled required check exits 3`, async () => {
+        const r = await run([open("BLOCKED", [check("check", "cancel")])]);
         assert.equal(r.code, 3, r.err);
         assert.match(r.out, /check https:\/\/ci\.example\/check/);
     });
-    void test(`${kind}: BEHIND and DIRTY exit 4`, async () => {
-        const behind = await run(kind, [open("BEHIND", [check("check", "pass")])]);
+    void test(`BEHIND and DIRTY exit 4`, async () => {
+        const behind = await run([open("BEHIND", [check("check", "pass")])]);
         assert.equal(behind.code, 4, behind.err);
         assert.match(behind.out, /behind its base/);
-        const dirty = await run(kind, [open("DIRTY")]);
+        const dirty = await run([open("DIRTY")]);
         assert.equal(dirty.code, 4, dirty.err);
         assert.match(dirty.out, /merge conflict/);
     });
@@ -211,8 +200,8 @@ export function commonTests(kind) {
         ["", blocked],
         [" and a gh that takes 0.3 s", { ...blocked, delay: 300 }],
     ]) {
-        void test(`${kind}: no outcome${name} exits 124 at the timeout, naming no call, one call pair per poll, a listen between`, async () => {
-            const r = await run(kind, [step], ["--interval", "1", "--timeout", "3"]);
+        void test(`no outcome${name} exits 124 at the timeout, naming no call, one call pair per poll, a listen between`, async () => {
+            const r = await run([step], ["--interval", "1", "--timeout", "3"]);
             assert.equal(r.code, 124, r.err);
             assert.match(r.out, /^PR 12: timed out after 3s, state OPEN, mergeStateStatus BLOCKED, pending required checks: check,Validate PR title\n$/);
             assert.match(kinds(r), /^view,checks(,listen,view,checks)*$/);
@@ -222,8 +211,8 @@ export function commonTests(kind) {
         ["gh pr view", { view: "hang" }],
         ["gh pr checks", open("BLOCKED", "hang")],
     ]) {
-        void test(`${kind}: a hung ${what} is killed after the deadline and named`, async () => {
-            const r = await run(kind, [step], ["--interval", "1", "--timeout", "1"]);
+        void test(`a hung ${what} is killed after the deadline and named`, async () => {
+            const r = await run([step], ["--interval", "1", "--timeout", "1"]);
             assert.equal(r.code, 124, r.err);
             assert.match(r.out, new RegExp(`timed out after 1s, .*\\(${what} did not return\\)\n$`));
             assert.ok(r.secs < 15, `took ${String(r.secs)}s`);
@@ -233,8 +222,8 @@ export function commonTests(kind) {
         view: { state: "MERGED", mergeStateStatus: "UNKNOWN" },
     };
     const arg = (call, flag) => call.split(" ")[call.split(" ").indexOf(flag) + 1];
-    void test(`${kind}: an event wakes the wait long before the interval`, async () => {
-        const r = await run(kind, [{ ...open("BLOCKED", [check("check", "pending")]), event: 300 }, merged], ["--interval", "60", "--timeout", "120"]);
+    void test(`an event wakes the wait long before the interval`, async () => {
+        const r = await run([{ ...open("BLOCKED", [check("check", "pending")]), event: 300 }, merged], ["--interval", "60", "--timeout", "120"]);
         assert.equal(r.code, 0, r.err);
         assert.ok(r.secs < 20, `took ${String(r.secs)}s`);
         assert.equal(r.err, "");
@@ -244,8 +233,8 @@ export function commonTests(kind) {
         assert.equal(arg(listen[0] ?? "", "--timeout"), "60");
         assert.match(arg(listen[0] ?? "", "--event") ?? "", /^com\.github\.pull_request\.state\.changed\.v1,.*check_suite\.status\.changed\.v1$/);
     });
-    void test(`${kind}: the listen timeout is bounded by the remaining deadline`, async () => {
-        const r = await run(kind, [open()], ["--interval", "60", "--timeout", "2"]);
+    void test(`the listen timeout is bounded by the remaining deadline`, async () => {
+        const r = await run([open()], ["--interval", "60", "--timeout", "2"]);
         assert.equal(r.code, 124, r.err);
         assert.ok(r.secs < 15, `took ${String(r.secs)}s`);
         const listen = r.calls.filter((c) => c.startsWith("listen "));
@@ -253,20 +242,16 @@ export function commonTests(kind) {
         for (const c of listen)
             assert.ok(Number(arg(c, "--timeout")) <= 2, c);
     });
-    void test(`${kind}: an unavailable gh event listen is noted once and the wait polls on`, async () => {
-        const r = await run(kind, [
-            { ...open(), event: "unsupported" },
-            open(),
-            merged,
-        ]);
+    void test(`an unavailable gh event listen is noted once and the wait polls on`, async () => {
+        const r = await run([{ ...open(), event: "unsupported" }, open(), merged]);
         assert.equal(r.code, 0, r.err);
-        assert.equal(r.err.trim(), 'wait-pr: gh event listen unavailable (unknown command "event" for "gh"), polling every 1s');
+        assert.equal(r.err.trim(), 'forge-watch: gh event listen unavailable (unknown command "event" for "gh"), polling every 1s');
         assert.equal(kinds(r)
             .split(",")
             .filter((k) => k === "listen").length, 1);
     });
-    void test(`${kind}: a hung gh that forks and ignores SIGTERM is killed with its children`, async () => {
-        const r = await run(kind, [{ view: "stubborn" }], ["--interval", "1", "--timeout", "1"], {
+    void test(`a hung gh that forks and ignores SIGTERM is killed with its children`, async () => {
+        const r = await run([{ view: "stubborn" }], ["--interval", "1", "--timeout", "1"], {
             SHIM_NOEXEC: "1",
         });
         assert.equal(r.code, 124, r.err);
@@ -274,26 +259,14 @@ export function commonTests(kind) {
         assert.ok(r.secs < 15, `took ${String(r.secs)}s`);
         assert.deepEqual(await survivors(r.file), []);
     });
-    void test(`${kind}: without flags the script enforces its own deadline (WAIT_PR_TIMEOUT, default 5400 s)`, async () => {
-        const r = await run(kind, [open()], [], {
-            WAIT_PR_TIMEOUT: "1",
-            WAIT_PR_INTERVAL: "1",
-        });
-        assert.equal(r.code, 124, r.err);
-        assert.match(r.out, /timed out after 1s/);
-        const src = readFileSync(join(scripts, `wait-pr.${kind}`), "utf8");
-        assert.match(src, kind === "sh"
-            ? /timeout=\$\{WAIT_PR_TIMEOUT:-5400\}/
-            : /\$env:WAIT_PR_TIMEOUT \} else \{ '5400' \}/);
-    });
-    void test(`${kind}: gh failing 3 polls in a row exits 5 with its error`, async () => {
-        const r = await run(kind, [{ view: "error" }]);
+    void test(`gh failing 3 polls in a row exits 5 with its error`, async () => {
+        const r = await run([{ view: "error" }]);
         assert.equal(r.code, 5);
         assert.match(r.err, /failed 3 times in a row/);
         assert.match(r.err, /Could not resolve/);
     });
-    void test(`${kind}: a transient gh error and a PR without checks keep waiting`, async () => {
-        const r = await run(kind, [
+    void test(`a transient gh error and a PR without checks keep waiting`, async () => {
+        const r = await run([
             { view: "error" },
             open("BLOCKED"),
             { view: "error" },
@@ -301,9 +274,9 @@ export function commonTests(kind) {
         ]);
         assert.equal(r.code, 0, r.err);
     });
-    void test(`${kind}: bad arguments exit 2`, async () => {
-        assert.equal((await run(kind, [open()], ["--interval"])).code, 2);
-        assert.equal((await run(kind, [open()], ["--timeout", "soon"])).code, 2);
+    void test(`bad arguments exit 2`, async () => {
+        assert.equal((await run([open()], ["--interval"])).code, 2);
+        assert.equal((await run([open()], ["--timeout", "soon"])).code, 2);
         for (const bad of [
             "09",
             "08",
@@ -315,14 +288,37 @@ export function commonTests(kind) {
             "99999999999999999999",
             "86401",
         ]) {
-            assert.equal((await run(kind, [open()], ["--timeout", bad])).code, 2, `--timeout '${bad}'`);
+            assert.equal((await run([open()], ["--timeout", bad])).code, 2, `--timeout '${bad}'`);
         }
         for (const bad of ["08", "", "0", "3601"]) {
-            assert.equal((await run(kind, [open()], ["--interval", bad, "--timeout", "5"])).code, 2, `--interval '${bad}'`);
+            assert.equal((await run([open()], ["--interval", bad, "--timeout", "5"])).code, 2, `--interval '${bad}'`);
         }
-        for (const bad of ["09", "5\n", "5\n6"]) {
-            assert.equal((await run(kind, [open()], [], { WAIT_PR_TIMEOUT: bad })).code, 2, `WAIT_PR_TIMEOUT=${JSON.stringify(bad)}`);
-        }
-        assert.equal((await run(kind, [open()], ["13"])).code, 2);
+        assert.equal((await run([open()], ["13"])).code, 2);
     });
-}
+    // A signal reaches the watch between polls or while it waits on gh; Windows has no SIGTERM.
+    const terminated = async (steps, args, ready, what) => {
+        const { file, exe, argv, env } = setup(steps, args, { SHIM_NOEXEC: "1" });
+        const child = spawn(exe, argv, { env, stdio: "ignore" });
+        const exited = new Promise((resolve) => {
+            child.on("exit", (code, signal) => {
+                resolve(code ?? signal);
+            });
+        });
+        for (let i = 0; i < 100 && !ready(file); i++) {
+            await new Promise((r) => setTimeout(r, 100));
+        }
+        assert.ok(ready(file), what);
+        child.kill("SIGTERM");
+        assert.equal(await exited, 143);
+        assert.deepEqual(await survivors(file), []);
+    };
+    if (!win)
+        void test("SIGTERM ends the wait and the running gh call with it", async () => {
+            await terminated([{ view: "stubborn" }], ["--interval", "1", "--timeout", "60"], (file) => pids(file).length > 0, "gh never started");
+        });
+    if (!win)
+        void test("SIGTERM during a listen call leaves no survivor", async () => {
+            await terminated([{ view: { state: "OPEN", mergeStateStatus: "BLOCKED" } }], ["--interval", "60", "--timeout", "120"], (file) => existsSync(file + ".log") &&
+                readFileSync(file + ".log", "utf8").includes("listen "), "gh event listen never started");
+        });
+});
