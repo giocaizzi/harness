@@ -16,6 +16,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -257,6 +258,12 @@ const HARNESSES: Record<string, HarnessOps> = {
         sh("copilot", ["plugin", "install", `${name}@giocaizzi-harness`], {
           env,
         });
+      // Copilot (1.0.117 measured, not 1.0.103) loads plugin hooks only in a trusted folder: trust the run's temp
+      // root, which holds every cwd. config.json holds `trustedFolders`; the rest of it Copilot writes again.
+      writeFileSync(
+        join(home, "config.json"),
+        JSON.stringify({ trustedFolders: [realpathSync(dirname(home))] }),
+      );
       return env;
     },
     run(
@@ -903,6 +910,20 @@ async function single(name: string): Promise<boolean> {
   if (!has(name)) {
     console.log(
       `${process.env.E2E_REQUIRE ? "✗" : "-"} ${name}: CLI not installed`,
+    );
+    return Boolean(process.env.E2E_REQUIRE);
+  }
+  // opencode 2 is a new plugin API (a `shell` tool, no `run --command`): only the mesh plugin speaks it yet, the guard,
+  // sounds and hud plugins and these checks target opencode 1 until #456 ports them.
+  const major =
+    name === "opencode"
+      ? /(\d+)\.\d+\.\d+/.exec(
+          sh("opencode", ["--version"], { allowFail: true }).stdout,
+        )?.[1]
+      : undefined;
+  if (major && Number(major) >= 2) {
+    console.log(
+      `${process.env.E2E_REQUIRE ? "✗" : "-"} ${name}: opencode ${major}.x is not supported yet (#456); run opencode 1 (CI pins it)`,
     );
     return Boolean(process.env.E2E_REQUIRE);
   }

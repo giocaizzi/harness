@@ -9,7 +9,7 @@
 // oh-my-pi (omp, driven by omp.mts) is installed through its marketplace and also gets the proofs only a native host can
 // give (guard, hud and sounds on omp's own events and renderer), on a throwaway home and a PTY of its own.
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync, } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync, } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -181,6 +181,9 @@ const HARNESSES = {
                 sh("copilot", ["plugin", "install", `${name}@giocaizzi-harness`], {
                     env,
                 });
+            // Copilot (1.0.117 measured, not 1.0.103) loads plugin hooks only in a trusted folder: trust the run's temp
+            // root, which holds every cwd. config.json holds `trustedFolders`; the rest of it Copilot writes again.
+            writeFileSync(join(home, "config.json"), JSON.stringify({ trustedFolders: [realpathSync(dirname(home))] }));
             return env;
         },
         run(env, cwd, port, prompt = ["run the command"]) {
@@ -630,6 +633,15 @@ async function parallel(names) {
 async function single(name) {
     if (!has(name)) {
         console.log(`${process.env.E2E_REQUIRE ? "✗" : "-"} ${name}: CLI not installed`);
+        return Boolean(process.env.E2E_REQUIRE);
+    }
+    // opencode 2 is a new plugin API (a `shell` tool, no `run --command`): only the mesh plugin speaks it yet, the guard,
+    // sounds and hud plugins and these checks target opencode 1 until #456 ports them.
+    const major = name === "opencode"
+        ? /(\d+)\.\d+\.\d+/.exec(sh("opencode", ["--version"], { allowFail: true }).stdout)?.[1]
+        : undefined;
+    if (major && Number(major) >= 2) {
+        console.log(`${process.env.E2E_REQUIRE ? "✗" : "-"} ${name}: opencode ${major}.x is not supported yet (#456); run opencode 1 (CI pins it)`);
         return Boolean(process.env.E2E_REQUIRE);
     }
     const failures = await check(name);
