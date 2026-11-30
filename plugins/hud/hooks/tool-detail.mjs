@@ -1,6 +1,6 @@
 // Tool detail: show tool calls grouped (the engine's own rows and groups, no cards), detailed (the cards, or the
 // engine's rows), concise (one row per call) or hidden, from the `toolDetail` setting or, for this session, `/tools`. Terminal only; any failure draws the engine's own row.
-import { atom, read, update } from 'claude-code'
+import { atom, read } from 'claude-code'
 import { generic } from '../core/cards/generic.mjs'
 import { conciseLine } from '../core/detail/concise.mjs'
 import { detailSettings, parseLevel, passesRows } from '../core/detail/settings.mjs'
@@ -10,10 +10,9 @@ import { headerSettings } from '../core/headers/settings.mjs'
 import { glyphSet, glyphs } from '../core/look/glyphs.mjs'
 import { callStatus, spanText } from './look-ui.mjs'
 import { focusView } from './view-mode.mjs'
+import { levelOf, sessionLevel, setSessionLevel } from './detail-level.mjs'
 
-// The `/tools` override of this session (null: the setting); how long each call took and when it started, by
-// tool_use_id (tools.mjs writes the last two).
-const toolDetail = atom({ plugin: 'hud', key: 'toolDetail' }, null)
+// How long each call took and when it started, by tool_use_id (tools.mjs writes them).
 const calls = atom({ plugin: 'hud', key: 'calls' }, {})
 const starts = atom({ plugin: 'hud', key: 'starts' }, {})
 
@@ -21,10 +20,6 @@ const USAGE = 'Usage: /tools grouped|detailed|concise|hidden|reset'
 
 const clockOf = (ms) => (ms == null ? '' : new Date(ms).toLocaleTimeString('en-GB', { hour12: false }))
 
-// The level now: this session's /tools override, else the setting. The cards read it too (cards.mjs).
-export async function levelOf($, options) {
-  return parseLevel(await read($, toolDetail)) ?? detailSettings(options).level
-}
 
 async function conciseRow($, e, options) {
   const { Text } = $.ui.resolve(e)
@@ -84,12 +79,12 @@ export function registerToolDetail(on, options = {}) {
   on('command.run', { command: 'tools' }, async ($, e) => {
     const arg = String(e.args ?? '').trim().toLowerCase()
     if (!arg) {
-      const session = parseLevel(await read($, toolDetail))
+      const session = await sessionLevel($)
       return { text: `Tool rows: ${session ?? detailSettings(options).level} (${session ? 'this session' : 'setting'}). ${USAGE}` }
     }
     const level = parseLevel(arg)
     if (!level && arg !== 'reset') return { text: USAGE }
-    await update($, toolDetail, () => level)
+    await setSessionLevel($, level)
     $.ui.invalidate('ui.render')
     return { text: level ? `Tool rows: ${level} for this session.` : `Tool rows: ${detailSettings(options).level} (setting).` }
   }).catch(($, e, next) => next(e))

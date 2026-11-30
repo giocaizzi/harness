@@ -13,7 +13,7 @@ import { diffSettings } from "../core/diff/settings.mjs";
 import { glyphSet, glyphs } from "../core/look/glyphs.mjs";
 import { fit } from "../core/look/text.mjs";
 import { cardsDrawn } from "../core/detail/settings.mjs";
-import { levelOf } from "./tool-detail.mjs";
+import { levelOf } from "./detail-level.mjs";
 import { focusView } from "./view-mode.mjs";
 
 // Elapsed ms of finished calls, when each call started (epoch ms) and the tool running now; tools.mjs writes them.
