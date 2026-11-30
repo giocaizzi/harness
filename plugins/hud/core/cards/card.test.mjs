@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { glyphs } from "../look/glyphs.mjs";
 import { plain } from "../look/text.mjs";
+import { cellWidth } from "../markup.mjs";
 import { card, cardLines, collapse, compact, frame } from "./card.mjs";
 const cfg = {
     enabled: true,
@@ -152,4 +153,65 @@ void test("cardLines cuts a long label", () => {
     };
     const out = cardLines(card(d, call("ok"), cfg), frame("single"), 20);
     assert.deepEqual(out, ["┌─── a very long… ─┐", "└──────────────────┘"]);
+});
+const BORDERS = ["round", "single", "bold", "double"];
+const WIDTHS = [20, 40, 80, 150];
+const wideCard = (label, longRow) => ({
+    framed: true,
+    title: [{ text: label, bold: true }],
+    intent: "search",
+    stats: [],
+    sections: [
+        { rows: lines("🔍 find 日本語 here", longRow), keep: "head" },
+        { label: "Out 🔍 日本", rows: lines("日本語🔍", "plain"), keep: "head" },
+    ],
+});
+for (const border of BORDERS) {
+    for (const size of WIDTHS) {
+        void test(`cardLines ${border} at ${String(size)}: exact width and frame glyphs`, () => {
+            const f = frame(border);
+            const rows = cardLines(card(wideCard("🔍 日本語 title", "x".repeat(300)), call("ok", 1500), cfg), f, size);
+            for (const row of rows)
+                assert.equal(cellWidth(row), size, row);
+            const [top, ...rest] = rows;
+            const bottom = rest.pop() ?? "";
+            assert.ok(top?.startsWith(f.tl) && top.endsWith(f.tr));
+            assert.ok(bottom.startsWith(f.bl) && bottom.endsWith(f.br));
+            for (const row of rest) {
+                if (row.startsWith(f.lt))
+                    assert.ok(row.endsWith(f.rt), row);
+                else
+                    assert.ok(row.startsWith(`${f.v} `) && row.endsWith(` ${f.v}`), row);
+            }
+            assert.ok(rest.some((r) => r.startsWith(f.lt)));
+        });
+        void test(`cardLines ${border} at ${String(size)}: a long label is cut and keeps the corners`, () => {
+            const f = frame(border);
+            const label = "日本語🔍 ".repeat(60);
+            const [top] = cardLines(card(wideCard(label, "x"), call("ok"), cfg), f, size);
+            assert.equal(cellWidth(top ?? ""), size);
+            assert.ok(top?.startsWith(f.tl) && top.endsWith(f.tr));
+            assert.match(top ?? "", new RegExp(`… ${f.h}+${f.tr}$`, "u"));
+        });
+    }
+}
+void test("cardLines golden for a Bash-like card at 20", () => {
+    const d = {
+        framed: true,
+        title: [{ text: "Bash", bold: true }],
+        intent: "list",
+        stats: [],
+        sections: [
+            { rows: lines("ls -la /very/long/path"), keep: "head" },
+            { label: "Output", rows: lines("日本 🔍", "ok"), keep: "tail" },
+        ],
+    };
+    assert.deepEqual(cardLines(card(d, call("ok", 2000), cfg), frame("bold"), 20), [
+        "┏━━━ Bash ━━━━━━━━━┓",
+        "┃ ls -la /very/lo… ┃",
+        "┣━━━ Output ━━━━━━━┫",
+        "┃ 日本 🔍          ┃",
+        "┃ ok               ┃",
+        "┗━━━ ⏱ 2.0s ━━━━━━━┛",
+    ]);
 });
