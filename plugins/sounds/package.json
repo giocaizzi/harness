@@ -1,6 +1,5 @@
 {
   "name": "@giocaizzi-harness/sounds",
-  "version": "0.7.0",
   "private": true,
   "omp": {
     "extensions": [

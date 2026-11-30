@@ -1,1 +1,1 @@
-{ "modules": ["./mod.mjs"] }
+{ "hooks": {}, "modules": ["./mod.mjs"] }

@@ -153,7 +153,7 @@ make check   # manifests, generated files, skills, README sync, harness parity, 
 make e2e     # Copilot CLI, Codex, opencode, pi, OMP against a scripted model; no login needed
 ```
 
-`make e2e` skips a CLI that is not on `PATH`; `E2E_REQUIRE=1` makes a missing CLI fail. `make e2e E2E_HARNESSES=omp` runs only OMP. OMP uses the native 19.2.1 executable from the [official release](https://github.com/can1357/oh-my-pi/releases/tag/v19.2.1), not the npm package (which also needs Bun). CI pins its checksum on each OS. To run the four npm CLIs without a global install, let `npx` fetch them into its cache and put them on `PATH` for one run:
+`make e2e` skips a CLI that is not on `PATH`, and opencode 2, whose plugin API the guard, sounds and hud plugins do not speak yet ([#456](https://github.com/giocaizzi/harness/issues/456)); `E2E_REQUIRE=1` makes either fail. CI runs the exact versions in `E2E_CLIS` (`.github/workflows/ci.yml`). `make e2e E2E_HARNESSES=omp` runs only OMP. OMP uses the native 19.2.1 executable from the [official release](https://github.com/can1357/oh-my-pi/releases/tag/v19.2.1), not the npm package (which also needs Bun). CI pins its checksum on each OS. To run the four npm CLIs without a global install, let `npx` fetch them into its cache and put them on `PATH` for one run:
 
 ```bash
 npx -y -p @github/copilot -p @openai/codex -p opencode-ai -p @earendil-works/pi-coding-agent -c "make e2e"

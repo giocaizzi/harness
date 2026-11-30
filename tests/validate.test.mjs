@@ -66,8 +66,21 @@ void test("ompPackageErrors: missing manifest, wrong name, absent or escaping ex
     assert.match(errors[0] ?? "", /^plugins\/guard\/package\.json: missing/);
     assert.ok(errors.some((e) => e.includes("plugins/hud/package.json: name must be")));
     assert.ok(errors.some((e) => e.includes('must be "private": true')));
+    assert.ok(!errors.some((e) => e.includes('"version"')));
     assert.ok(errors.some((e) => e.includes("missing.mjs does not exist")));
     assert.ok(errors.some((e) => e.includes("leaves the plugin directory")));
+});
+void test("ompPackageErrors: a version fails, since OMP reads the marketplace entry's and it would drift", () => {
+    const root = mkdtempSync(join(tmpdir(), "validate-omp-"));
+    writeOmp(root, "guard", {
+        name: "@giocaizzi-harness/guard",
+        private: true,
+        version: "2.1.0",
+        omp: { extensions: ["./hooks/omp.mjs"] },
+    }, "hooks/omp.mjs");
+    assert.deepEqual(ompPackageErrors(root, ["guard"]), [
+        'plugins/guard/package.json: must not carry a "version" (OMP reads the marketplace entry\'s)',
+    ]);
 });
 const writeText = (root, rel, text) => {
     const file = join(root, rel);

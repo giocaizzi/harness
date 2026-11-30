@@ -28,8 +28,9 @@
 # top layer) and ends the entry as for a normal PR: MERGED, CLOSED, DIRTY, FAILED on a failing check against the
 # default branch's required checks; a top layer still open with no autoMergeRequest (GitHub dropped the arming) goes
 # back to the merge-async request on that round. The other batch layers that top covers end when it does. An armed
-# stack whose entry ends FAILED, DIRTY or TIMEOUT is disarmed first (disablePullRequestAutoMerge on the top layer, once; the
-# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal). Any refusal is
+# stack whose entry ends FAILED, DIRTY, ERROR or TIMEOUT is disarmed first (disablePullRequestAutoMerge on the top layer, once; the
+# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal), and one still armed when the script exits on HUP, INT or TERM is disarmed too (stderr: `land-many: stack top <n> on exit` and that suffix). An armed top layer outside the batch that
+# was CLOSED ends its layer `FAILED its stack's top layer <n> ended first (CLOSED)`, as in the batch. Any refusal is
 # remembered, never retried for that PR, and the merge-async request goes out as above.
 # One line per PR, as soon as it ends:
 #   PR <n>: MERGED <sha> | CLOSED | DIRTY | BEHIND | STACKED <base> | FAILED <why> | ERROR <gh error> | TIMEOUT <state>
@@ -79,7 +80,16 @@ stop_listeners() {
   done
 }
 cleanup() { stop_listeners; rm -rf "$tmp"; }
-trap cleanup EXIT; trap 'exit 130' INT; trap 'exit 143' TERM
+# on_signal <code>: disarm every stack still armed for an entry not done, so it cannot land after the script ended.
+on_signal() {
+  local i
+  for ((i = 0; i < n; i++)); do
+    [ "${done_[i]:-1}" = 0 ] && [ "${sarm[i]:-0}" = 2 ] || continue
+    echo "land-many: stack top ${tgt[i]} on exit$(disarm "$i")" >&2
+  done
+  exit "$1"
+}
+trap cleanup EXIT; trap 'on_signal 129' HUP; trap 'on_signal 130' INT; trap 'on_signal 143' TERM
 api_version=2026-03-10 # the REST version whose docs define merge-async
 
 # shellcheck disable=SC2016 # GraphQL variables, not shell ones
@@ -158,7 +168,7 @@ disarm() {
 # finish <i> <what>: print the entry's line, disarming an armed stack when it did not merge or close.
 finish() {
   local suffix=
-  if [ "${sarm[$1]}" = 2 ]; then case $2 in FAILED* | DIRTY* | TIMEOUT*) suffix=$(disarm "$1") ;; esac; fi
+  if [ "${sarm[$1]}" = 2 ]; then case $2 in FAILED* | DIRTY* | TIMEOUT* | ERROR*) suffix=$(disarm "$1") ;; esac; fi
   echo "PR ${prs[$1]}: $2$suffix"; res[$1]=$2 done_[$1]=1 left=$((left - 1)); case $2 in MERGED*) ;; *) status=1 ;; esac
 }
 # expected <i>: true when gh refused because a required check is not reported yet; the PR then waits like a pending one.
@@ -291,7 +301,11 @@ while :; do
       fi
       req=$(required "$default") || { strike "$i"; continue; }
       v=$(verdict "$t_rollup" "$req")
-      if [ "$t_state" = CLOSED ]; then finish "$i" "CLOSED"; continue; fi
+      if [ "$t_state" = CLOSED ]; then
+        if [ "${tgt[i]}" = "$pr" ]; then finish "$i" "CLOSED"
+        else sarm[i]=1; finish "$i" "FAILED its stack's top layer ${tgt[i]} ended first (CLOSED)"; fi
+        continue
+      fi
       if [ "$t_state" = OPEN ]; then
         [ "$t_merge" != DIRTY ] || { finish "$i" "DIRTY"; continue; }
         case $v in fail*) finish "$i" "FAILED check ${v#fail }"; continue ;; esac
@@ -345,6 +359,7 @@ while :; do
       gh api graphql -f query='mutation($id:ID!,$head:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$head}){mergeQueueEntry{position}}}' \
         -f id="$id" -f head="$head" >/dev/null 2>"$tmp/err" || { if stack_refused; then merge_async "$i"; else expected "$i" || strike "$i"; fi; continue; }
       enq[i]=$((enq[i] + 1)) last[i]="$state $merge, queued"
+    elif [ "${stacked[i]}" = 1 ]; then merge_async "$i"; continue
     elif [ "${armed[i]}" = 0 ]; then
       if ! gh pr merge "$pr" --auto --squash --match-head-commit "$head" >/dev/null 2>"$tmp/err"; then
         if stack_refused; then merge_async "$i"; continue; fi

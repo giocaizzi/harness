@@ -1,6 +1,5 @@
 {
   "name": "@giocaizzi-harness/guard",
-  "version": "2.1.0",
   "private": true,
   "description": "The guard for Oh My Pi: the command and edit rules on OMP's native tool_call, tool_result, input and session_stop events.",
   "omp": {

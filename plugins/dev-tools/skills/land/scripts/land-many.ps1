@@ -27,8 +27,9 @@
 # top layer) and ends the entry as for a normal PR: MERGED, CLOSED, DIRTY, FAILED on a failing check against the
 # default branch's required checks; a top layer still open with no autoMergeRequest (GitHub dropped the arming) goes
 # back to the merge-async request on that round. The other batch layers that top covers end when it does. An armed
-# stack whose entry ends FAILED, DIRTY or TIMEOUT is disarmed first (disablePullRequestAutoMerge on the top layer, once; the
-# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal). Any refusal is
+# stack whose entry ends FAILED, DIRTY, ERROR or TIMEOUT is disarmed first (disablePullRequestAutoMerge on the top layer, once; the
+# line says `(auto-merge disarmed)`, or `(auto-merge still armed: <gh error>)`, never fatal), and one still armed when the script exits early (Ctrl+C, a terminating error) is disarmed too. An armed top layer outside the batch that
+# was CLOSED ends its layer `FAILED its stack's top layer <n> ended first (CLOSED)`, as in the batch. Any refusal is
 # remembered, never retried for that PR, and the merge-async request goes out as above.
 # One line per PR, as soon as it ends:
 #   PR <n>: MERGED <sha> | CLOSED | DIRTY | BEHIND | STACKED <base> | FAILED <why> | ERROR <gh error> | TIMEOUT <state>
@@ -217,7 +218,7 @@ function Invoke-Disarm([int]$I) {
 # Print the entry's line, disarming an armed stack when it did not merge or close.
 function Complete-Pr([int]$I, [string]$What) {
     $suffix = ''
-    if ($script:sarm[$I] -eq 2 -and $What -cmatch '^(FAILED|DIRTY|TIMEOUT)') { $suffix = Invoke-Disarm $I }
+    if ($script:sarm[$I] -eq 2 -and $What -cmatch '^(FAILED|DIRTY|TIMEOUT|ERROR)') { $suffix = Invoke-Disarm $I }
     "PR $($prs[$I]): $What$suffix"
     $script:res[$I] = $What
     $script:done[$I] = 1; $script:left--
@@ -324,7 +325,11 @@ try {
                     if (-not $t) { Add-Strike $i; continue }
                 }
                 if ($null -eq (Get-Required $default)) { Add-Strike $i; continue }
-                if ($t.state -ceq 'CLOSED') { Complete-Pr $i 'CLOSED'; continue }
+                if ($t.state -ceq 'CLOSED') {
+                    if ($tgt[$i] -ceq $pr) { Complete-Pr $i 'CLOSED' }
+                    else { $sarm[$i] = 1; Complete-Pr $i "FAILED its stack's top layer $($tgt[$i]) ended first (CLOSED)" }
+                    continue
+                }
                 if ($t.state -ceq 'OPEN') {
                     if ($t.mergeStateStatus -ceq 'DIRTY') { Complete-Pr $i 'DIRTY'; continue }
                     $tf = @(Get-Rollup $t | Where-Object { $_.s -ceq 'fail' } | ForEach-Object { "$($_.name) $($_.link)" })
@@ -387,6 +392,7 @@ try {
                     continue
                 }
                 $enq[$i]++; $last[$i] = "$($p.state) $($p.mergeStateStatus), queued"
+            } elseif ($stacked[$i]) { Request-MergeAsync $i $p; continue
             } elseif ($armed[$i] -ceq '0') {
                 if ($null -eq (Invoke-Gh @('pr', 'merge', $pr, '--auto', '--squash', '--match-head-commit', $p.headRefOid))) {
                     if (Test-Stacked) { Request-MergeAsync $i $p; continue }
@@ -413,6 +419,10 @@ try {
         Wait-Round ([Math]::Min($interval, $waitLeft))
     }
 } finally {
+    # An exit on Ctrl+C leaves entries not done: disarm every stack still armed for them, so it cannot land after the script ended.
+    for ($i = 0; $i -lt $n; $i++) {
+        if (-not $done[$i] -and $sarm[$i] -eq 2) { [Console]::Error.WriteLine("land-many: stack top $($tgt[$i]) on exit$(Invoke-Disarm $i)") }
+    }
     Close-Listener
     Remove-Item -Force -ErrorAction SilentlyContinue $errFile
 }

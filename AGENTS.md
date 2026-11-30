@@ -94,7 +94,7 @@ The other harnesses read the same sources differently (details in [docs/compatib
 | `src/**/*.mts` | Authored | TypeScript sources; matching emitted `.mjs` paths outside `src/` are tracked and generated. `make validate` checks their synchronization without writing them. |
 | `plugins/<plugin>/hooks/`, `core/` | Mixed | JSON and unmigrated scripts are authored; `.mjs` files with matching `src/` sources are generated. External-host JavaScript wrappers remain authored. See [docs/guard.md](docs/guard.md). |
 | `package.json` | Authored | pi package: `pi.skills` and `pi.extensions`. |
-| `plugins/{guard,hud,mesh,sounds}/package.json` | Authored | OMP: `name` `@giocaizzi-harness/<plugin>`, `private`, `omp.extensions` naming existing files inside the plugin. |
+| `plugins/{guard,hud,mesh,sounds}/package.json` | Authored | OMP: `name` `@giocaizzi-harness/<plugin>`, `private`, `omp.extensions` naming existing files inside the plugin; no `version` (OMP installs under the marketplace entry's). |
 | `plugins/<plugin>/hooks/pi.mjs`, `plugins/dev-tools/pi/subagent.mjs` | Authored until migrated | pi extensions; edit matching `src/` sources once migrated. Tests live beside runtime files (`make test` globs `plugins/*/pi/*.test.mjs` too). |
 | `.claude-plugin/marketplace.json` | Authored | One entry per plugin; versions must match per-plugin `plugin.json`. |
 
@@ -144,7 +144,7 @@ If `make validate` fails, check the common drift points first:
 `plugins/guard/hooks/hooks.json` is read by all three harnesses: Claude Code natively, Copilot CLI and VS Code as Claude-format (PascalCase events, `tool_name`/`tool_input` payload, `hookSpecificOutput.permissionDecision`). Architecture, decisions and the install/verify runbook: [docs/guard.md](docs/guard.md).
 
 - `make test` runs `node --test` over every `plugins/**/*.test.mjs` (Node 22+), then `claude plugin test` for every plugin with `tests/*.test.ts` (the Claude mod). Add a test with every rule change.
-- `hooks.json` may hold both `hooks` (command hooks, both harnesses) and `modules` (a Claude Code mod, which Copilot CLI and VS Code ignore). A mod module imports `claude-code`, so keep its logic in a pure sibling file node can test (`weather.mjs`), and keep functions that take `$` declared at the top level (`claude plugin validate` rejects `$` passed to a closure).
+- `hooks.json` may hold both `hooks` (command hooks, both harnesses) and `modules` (a Claude Code mod, which Copilot CLI and VS Code ignore). `hooks` is always an object (`{}` in a mods-only file): Copilot CLI rejects the file without one. A mod module imports `claude-code`, so keep its logic in a pure sibling file node can test (`weather.mjs`), and keep functions that take `$` declared at the top level (`claude plugin validate` rejects `$` passed to a closure).
 - A hook script must never exit non-zero by accident: Copilot denies a `PreToolUse` whose hook fails. Fail open for reminders; the risky-command ask fails closed on purpose.
 - Use `${CLAUDE_PLUGIN_ROOT}` in commands and `CLAUDE_PLUGIN_DATA` for state: both CLIs set them; VS Code sets only `CLAUDE_PLUGIN_ROOT`, so read `CLAUDE_PLUGIN_DATA` with a fallback.
 - VS Code ignores `matcher`: every hook of an event runs, so each script checks `tool_name` itself. One `command` field runs under bash and PowerShell, so keep it to `node "<path>" <args>`.
