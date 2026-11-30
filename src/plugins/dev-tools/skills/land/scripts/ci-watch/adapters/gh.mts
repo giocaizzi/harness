@@ -60,6 +60,8 @@ const pause = (ms: number): Promise<void> =>
 
 class GhProcesses implements Gh {
   private readonly running = new Set<ChildProcess>();
+  /** Set by stopAll: no gh call starts after it, so none can outlive the exit it precedes. */
+  private halted = false;
 
   constructor(
     private readonly bin: string,
@@ -90,6 +92,8 @@ class GhProcesses implements Gh {
     killAt: number,
     signal?: AbortSignal,
   ): Promise<GhResult> {
+    // After stopAll the process is exiting: a call the loop still makes never starts and never settles.
+    if (this.halted) return new Promise<GhResult>(() => undefined);
     return new Promise((resolve) => {
       const [file, argv, options] = this.command(args);
       const child = spawn(file, argv, options);
@@ -171,6 +175,7 @@ class GhProcesses implements Gh {
   }
 
   async stopAll(): Promise<void> {
+    this.halted = true;
     await Promise.all([...this.running].map((c) => this.stop(c)));
   }
 }
