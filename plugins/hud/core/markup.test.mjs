@@ -215,3 +215,14 @@ void test("toTree with a look: a null row falls back to today's row", () => {
 void test("toTree: without marks and without a look there is no tree", () => {
     assert.equal(toTree("# plain\n- x", el), null);
 });
+// xfail (strict): a four-backtick fence holding a three-backtick one (a markdown example with code in it) is closed
+// at the inner fence, so the frame gets the language "`md" and the inner code is drawn as rows. CommonMark closes a
+// fence only with a run at least as long as the opening one. Fails once fixed: then drop the assert.throws.
+void test("xfail: a four-backtick fence keeps the three-backtick fence inside it", () => {
+    assert.throws(() => {
+        const t = toTree("````md\n```ts\nx\n```\n````", el, {
+            look: look(),
+        });
+        assert.equal(draw(t), "  fence(md|```ts\nx\n```)");
+    }, "XPASS: the nested fence is fixed; make this a plain test");
+});

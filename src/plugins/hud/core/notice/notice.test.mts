@@ -45,3 +45,14 @@ void test("the command follows in the suggestion tone, one slash only", () => {
   assert.deepEqual(a, b);
   assert.deepEqual(a[2], { text: " /resume", tone: "suggestion" });
 });
+
+// xfail (strict): ERROR matches "error" anywhere, so a notice that reports no errors is drawn as a bold red error.
+// Fails once fixed: then drop the assert.throws.
+void test("xfail: a notice saying there are no errors is not labelled an error", () => {
+  assert.throws(() => {
+    assert.equal(
+      plain(noticeLine("No errors found", null)),
+      "※ No errors found",
+    );
+  }, "XPASS: the notice tone is fixed; make this a plain test");
+});

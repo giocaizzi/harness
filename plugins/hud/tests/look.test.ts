@@ -23,9 +23,9 @@ const READ = {
 }
 
 // A session in /repo, and an engine that draws a recognisable row for every component the look features take over.
-async function setup($, on, seen: { expanded?: boolean; during?: () => Promise<void> } = {}) {
+async function setup($, on, seen: { expanded?: boolean; during?: () => Promise<void>; env?: Record<string, string> } = {}) {
   const clock = mock.clock(on)
-  mock.env(on, {})
+  mock.env(on, seen.env ?? {})
   on('session.cwd', () => ({ value: '/repo' }))
   on('session.start', () => ({ cwd: '/repo' }))
   on('command.register', () => ({ value: undefined }))
@@ -361,7 +361,7 @@ test('toolGlyphs: none draws the hairlines with -', { options: { toolGlyphs: 'no
   await ui.unmount()
 })
 
-test('an open CodeBlock is passed on, and so is a closed one with codeFrame: false', async ($, on) => {
+test('an open CodeBlock is passed on', async ($, on) => {
   await setup($, on)
   const ui = await block($, 'terminal', { ...BLOCK, source: '', isClosed: false })
   if (!ui) return
@@ -429,4 +429,72 @@ test('the spinner names the running tool by default', async ($, on) => {
 
 test("spinner: 'native' leaves the engine's message while a tool runs", { options: { spinner: 'native' } }, async ($, on) => {
   expect(await spinnerWhileRunning($, on)).toEqual({ named: false, engine: true })
+})
+
+// x-failing tests: each body asserts the fixed behaviour. The kit has no test.failing, so xfail passes while the body
+// fails and fails (XPASS) once it passes: then turn it into a plain test.
+async function xfail(reason: string, body: () => Promise<void>) {
+  try {
+    await body()
+  } catch {
+    console.log(`xfail: ${reason}`)
+    return
+  }
+  throw new Error(`XPASS: ${reason}; make it a plain test`)
+}
+
+test('xfail: when the engine refuses a card, the call output still shows', async ($, on) => {
+  await setup($, on)
+  await xfail('the ToolResult is blank even when the ToolUse card fell back to the engine row', async () => {
+    // A title with an escape character: the engine refuses the card's tree and draws its own row.
+    const call = await draw($, 'terminal', 'ToolUse', { ...BASH, input: { command: 'ls', description: 'List \x1b[1m src' } })
+    const inCard = (await text(call, 'alpha')) !== undefined
+    await call.unmount()
+    const result = await draw($, 'terminal', 'ToolResult', { tool: 'Bash', output: BASH_OUT, isErrored: false })
+    const inResult = (await text(result, 'engine result Bash')) !== undefined
+    await result.unmount()
+    expect(inCard || inResult).toBe(true)
+  })
+})
+
+test("xfail: toolDetail 'hidden' keeps a tool group that holds a failed call", { options: { toolDetail: 'hidden' } }, async ($, on) => {
+  await setup($, on)
+  await xfail('a calls-only group is drawn as nothing, failed calls included', async () => {
+    const failed = { ...GROUP, calls: [{ ...GROUP.calls[0], isErrored: true }] }
+    const ui = await draw($, 'terminal', 'ToolGroup', failed)
+    const drawn = (await text(ui, 'engine group')) !== undefined
+    await ui.unmount()
+    expect(drawn).toBe(true)
+  })
+})
+
+// The documented monochrome switches (docs/hud.md, Reply rewrites): colour false or NO_COLOR hand the engine plain
+// markdown. The default markdown look draws its own coloured rows instead.
+const monochrome = async (ui) => {
+  expect(await ui.find({ type: 'Markdown', text: /Title/ })).toBeDefined()
+  expect((await ui.findAll({ type: 'Text' })).filter((t) => t.props.color !== undefined)).toEqual([])
+}
+
+test('xfail: colour false keeps the reply plain with markdown on', { options: { colour: false } }, async ($, on) => {
+  await setup($, on)
+  await xfail('the markdown look colours the reply under colour: false', async () => {
+    const ui = await reply($, REPLY)
+    try {
+      await monochrome(ui)
+    } finally {
+      await ui.unmount()
+    }
+  })
+})
+
+test('xfail: NO_COLOR keeps the reply plain with markdown on', async ($, on) => {
+  await setup($, on, { env: { NO_COLOR: '1' } })
+  await xfail('the markdown look colours the reply under NO_COLOR', async () => {
+    const ui = await reply($, REPLY)
+    try {
+      await monochrome(ui)
+    } finally {
+      await ui.unmount()
+    }
+  })
 })
