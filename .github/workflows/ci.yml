@@ -159,11 +159,11 @@ jobs:
         run: |
           node --test --test-reporter=tap tests/land-many.test.mjs | tee tap.txt
           if ! grep -qx '# tests 55' tap.txt || ! grep -qx '# pass 55' tap.txt; then echo "::error::expected 55 land-many tests to pass"; exit 1; fi
-      # forge-watch end to end against a scripted gh.cmd; the 3 POSIX-only tests are not registered here.
+      # forge-watch end to end against a scripted gh.cmd; the 7 POSIX-only tests are not registered here.
       - shell: bash
         run: |
           node --test --test-reporter=tap tests/forge-watch.test.mjs | tee tap.txt
-          if ! grep -qx '# tests 16' tap.txt || ! grep -qx '# pass 16' tap.txt; then echo "::error::expected 16 forge-watch tests to pass"; exit 1; fi
+          if ! grep -qx '# tests 18' tap.txt || ! grep -qx '# pass 18' tap.txt; then echo "::error::expected 18 forge-watch tests to pass"; exit 1; fi
       - shell: bash
         run: |
           node --test --test-reporter=tap tests/land-scripts-ps1.test.mjs | tee tap.txt
