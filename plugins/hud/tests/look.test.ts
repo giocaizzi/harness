@@ -725,3 +725,26 @@ test('toolOutputColor draws a command\'s own colours in the card', async ($, on)
   expect(await colourOf(ui, /^blue$/)).toBe('#89b4fa')
   await ui.unmount()
 })
+
+// The monochrome switches (colour false, NO_COLOR) strip a command's own colours; the card keeps its theme tones.
+const COLOURED = '\x1b[31mred\x1b[0m \x1b[38;5;208morange\x1b[0m \x1b[38;2;137;180;250mblue\x1b[0m'
+const noRawColour = async ($) => {
+  await ran($, 'tu1')
+  const ui = await draw($, 'terminal', 'ToolUse', { ...BASH, output: { ...BASH_OUT, stdout: COLOURED } })
+  expect(await text(ui, /engine row/)).toBeUndefined()
+  for (const word of [/^red$/, /^orange$/, /^blue$/]) {
+    const c = await colourOf(ui, word)
+    expect(c === undefined || !/^(ansi256\(|#)/.test(c)).toBe(true)
+  }
+  await ui.unmount()
+}
+
+test('toolOutputColor stands down with colour false', { options: { colour: false } }, async ($, on) => {
+  await setup($, on)
+  await noRawColour($)
+})
+
+test('toolOutputColor stands down under NO_COLOR', async ($, on) => {
+  await setup($, on, { env: { NO_COLOR: '1' } })
+  await noRawColour($)
+})
