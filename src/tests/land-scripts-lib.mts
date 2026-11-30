@@ -1102,6 +1102,123 @@ export function landManyTests(kind: string): void {
     );
   });
 
+  // An armed stack that ends ERROR (three failed reads in a row) is disarmed, like one that ends FAILED, DIRTY or TIMEOUT.
+  void test(`${kind} land-many: an armed stack that ends ERROR is disarmed`, async () => {
+    const r = await landMany(
+      kind,
+      {
+        stackAutoMerge: "ok",
+        stack: { 13: layer(2) },
+        prs: { 13: [upper, "error"] },
+      },
+      ["--interval", "1", "--timeout", "15", "13"],
+    );
+    assert.equal(r.code, 1, r.err);
+    assert.deepEqual(
+      r.log.filter((l) => l.startsWith("disarm")),
+      ["disarm 13"],
+    );
+    assert.match(r.out, /^PR 13: ERROR .+ \(auto-merge disarmed\)\n$/);
+  });
+
+  // A layer whose armed top layer, outside the batch, was closed is not CLOSED itself: it is open, so it fails with
+  // the in-batch wording, and there is nothing left to disarm.
+  void test(`${kind} land-many: a layer whose armed top layer closed fails naming the top layer`, async () => {
+    const r = await landMany(
+      kind,
+      {
+        stackAutoMerge: "ok",
+        stack: { 12: layer(1), 13: layer(2) },
+        prs: { 12: [upper], 13: [upper, { ...upper, state: "CLOSED" }] },
+      },
+      ["--interval", "1", "--timeout", "15", "12"],
+    );
+    assert.equal(r.code, 1, r.err);
+    assert.equal(
+      r.out,
+      "PR 12: FAILED its stack's top layer 13 ended first (CLOSED)\n",
+    );
+    assert.deepEqual(
+      r.log.filter((l) => l.startsWith("disarm")),
+      [],
+    );
+  });
+
+  // A PR on the default branch, without a merge queue, that gh refuses as part of a stack arms itself; once GitHub
+  // drops that arming, its merge is requested again.
+  void test(`${kind} land-many: a self-armed stack without a queue whose arming dropped goes back to merge-async`, async () => {
+    const noQueue: ScenarioStep = { ...green, queue: false };
+    const r = await landMany(
+      kind,
+      {
+        stackAutoMerge: "ok",
+        stacked: [11],
+        async: { 11: ["merged"] },
+        prs: { 11: [noQueue, { ...noQueue, armDropped: true }] },
+      },
+      ["--interval", "1", "--timeout", "15", "11"],
+    );
+    assert.equal(r.code, 0, r.err);
+    assert.equal(r.log.filter((l) => l.startsWith("merge-async ")).length, 1);
+    assert.equal(r.out, "PR 11: MERGED sha11\n");
+  });
+
+  // sh only (the .ps1 disarms in its `finally`, which a signal cannot be sent to portably): TERM disarms the armed stack.
+  if (kind === "sh")
+    void test(`${kind} land-many: TERM disarms an armed stack not done yet`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "land-many-"));
+      const file = join(dir, "scenario.json");
+      writeFileSync(
+        file,
+        JSON.stringify({
+          required: ["check"],
+          stackAutoMerge: "ok",
+          stack: { 13: layer(2) },
+          prs: { 13: [upper] },
+        }),
+      );
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        PATH: bin + delimiter + (process.env.PATH ?? ""),
+        SHIM_SCENARIO: file,
+        LAND_MANY_INTERVAL: "",
+        LAND_MANY_TIMEOUT: "",
+        LAND_MANY_REQUEUES: "",
+      };
+      const [exe, argv] = runner(kind, "land-many", [
+        "--interval",
+        "1",
+        "--timeout",
+        "60",
+        "13",
+      ]);
+      const child = spawn(exe, argv, { env });
+      let stderr = "";
+      child.stderr.on("data", (d: Buffer) => {
+        stderr += d.toString("utf8");
+      });
+      const closed = new Promise<number | null>((resolve) => {
+        child.on("close", (code) => {
+          resolve(code);
+        });
+      });
+      const logged = (): string =>
+        existsSync(file + ".log") ? readFileSync(file + ".log", "utf8") : "";
+      for (let i = 0; i < 100 && !logged().includes("arm-stack"); i++)
+        await new Promise((r) => setTimeout(r, 100));
+      assert.match(logged(), /arm-stack 13 /);
+      child.kill("SIGTERM");
+      assert.equal(await closed, 143, stderr);
+      assert.deepEqual(
+        logged()
+          .trim()
+          .split("\n")
+          .filter((l) => l.startsWith("disarm")),
+        ["disarm 13"],
+      );
+      assert.match(stderr, /land-many: disarmed 13 on exit/);
+    });
+
   void test(`${kind} land-many: a PR gh refuses as part of a stack arms itself with includeStack, no merge-async`, async () => {
     const r = await landMany(kind, {
       stackAutoMerge: "ok",
