@@ -88,8 +88,23 @@ test('a finished Bash call is a framed card on the terminal and the engine row o
   }
 })
 
-test('with cards on the ToolResult draws nothing on the terminal; the engine draws it on the desktop', async ($, on) => {
+test('a card is drawn at the width of its row, edge to edge', async ($, on) => {
   await setup($, on)
+  const ui = await $.ui.mount({
+    plugin: 'hud', surface: 'terminal', component: 'ToolUse', requestId: 'tu1', viewport: { columns: 40, rows: 24 },
+    props: { tool_use_id: 'tu1', ...BASH },
+  } as never)
+  const first = (await ui.findAll({ type: 'Text' }))[0]
+  const line = String(first?.text)
+  expect(line.startsWith('╭───')).toBe(true)
+  expect(line.endsWith('╮')).toBe(true)
+  expect(line.length).toBe(40)
+  await ui.unmount()
+})
+
+test('with cards on the ToolResult of a drawn card draws nothing on the terminal; the engine draws it on the desktop', async ($, on) => {
+  await setup($, on)
+  await (await draw($, 'terminal', 'ToolUse', BASH)).unmount()
   for (const surface of SURFACES) {
     const ui = await draw($, surface, 'ToolResult', { tool: 'Bash', output: BASH_OUT, isErrored: false })
     if (surface === 'terminal') await blank(ui)
@@ -443,18 +458,16 @@ async function xfail(reason: string, body: () => Promise<void>) {
   throw new Error(`XPASS: ${reason}; make it a plain test`)
 }
 
-test('xfail: when the engine refuses a card, the call output still shows', async ($, on) => {
+test('when no card was drawn for a call, its output still shows', async ($, on) => {
   await setup($, on)
-  await xfail('the ToolResult is blank even when the ToolUse card fell back to the engine row', async () => {
-    // A title with an escape character: the engine refuses the card's tree and draws its own row.
-    const call = await draw($, 'terminal', 'ToolUse', { ...BASH, input: { command: 'ls', description: 'List \x1b[1m src' } })
-    const inCard = (await text(call, 'alpha')) !== undefined
-    await call.unmount()
-    const result = await draw($, 'terminal', 'ToolResult', { tool: 'Bash', output: BASH_OUT, isErrored: false })
-    const inResult = (await text(result, 'engine result Bash')) !== undefined
-    await result.unmount()
-    expect(inCard || inResult).toBe(true)
-  })
+  // A title with an escape character: the card draws it cleaned, and the call output shows in one place at least.
+  const call = await draw($, 'terminal', 'ToolUse', { ...BASH, input: { command: 'ls', description: 'List \x1b[1m src' } })
+  const inCard = (await text(call, 'alpha')) !== undefined
+  await call.unmount()
+  const result = await draw($, 'terminal', 'ToolResult', { tool: 'Bash', output: BASH_OUT, isErrored: false }, 'tu-other')
+  expect(await text(result, 'engine result Bash')).toBeDefined()
+  await result.unmount()
+  expect(inCard).toBe(true)
 })
 
 test("xfail: toolDetail 'hidden' keeps a tool group that holds a failed call", { options: { toolDetail: 'hidden' } }, async ($, on) => {
