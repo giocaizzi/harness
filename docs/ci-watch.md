@@ -12,7 +12,7 @@ The live per-step view in native UIs is deferred: [issue 474](https://github.com
 | `--run <id\|url>` | one workflow run | the run succeeding, a run or job failing (fail-fast), timeout |
 | `--commit [<sha\|ref>]` | every workflow run of a commit (HEAD when omitted) | all runs succeeding (confirmed on one more poll), a failure, no run after 90 s, timeout |
 
-Commit mode sees Actions runs only; the final block says so when the commit has check suites from other apps.
+Superseded runs (an older run of the same workflow and event) are ignored, as GitHub's checks do. Commit mode sees Actions runs only; the final block says so when the commit has check suites from other apps.
 
 ## Exit codes
 
@@ -62,7 +62,7 @@ Layer rules are those of the other TypeScript plugins (AGENTS.md, Code layout).
 
 ## Logs
 
-A failed job's log is saved to `<base>/logs/<run id>-<job id>.log`, the path printed after the tail. The base is `HARNESS_CI_WATCH_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/harness/ci-watch` (Windows: `%LOCALAPPDATA%\harness\ci-watch`). Directories are created 0700 and files 0600 (mode ignored on Windows). On POSIX the script refuses to save, and prints `full log: not saved (<why>)`, when the base is a symlink or not owned by the current user; an existing base or logs directory the user owns with group or other permission bits is set to 0700, and an existing log file is rewritten and set to 0600. Before each save, `*.log` files in the logs directory older than 7 days are deleted (regular files the user owns only, never through a symlink).
+A failed job's log is saved to `<base>/logs/<run id>-<job id>.log`, the path printed after the tail. The base is `HARNESS_CI_WATCH_DIR`, else `${XDG_STATE_HOME:-~/.local/state}/harness/ci-watch` (Windows: `%LOCALAPPDATA%\harness\ci-watch`). Directories are created 0700 and files 0600 (mode ignored on Windows). On POSIX the script refuses to save, and prints `full log: not saved (<why>)`, when the base is a symlink or not owned by the current user; an existing logs directory, and a default base, the user owns with group or other permission bits is set to 0700, and an existing log file is rewritten and set to 0600. A base named by `HARNESS_CI_WATCH_DIR` is never chmod-ed: when it is writable by group or others the save is refused with `not saved (<base> is writable by group or others)`. Before each save, `*.log` files in the logs directory older than 7 days are deleted (regular files the user owns only, never through a symlink).
 
 ## API cost
 

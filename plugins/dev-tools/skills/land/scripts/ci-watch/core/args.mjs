@@ -2,8 +2,8 @@
 import { parseRunUrl } from "./model.mjs";
 /** An environment value that is set and not empty. */
 export const nonEmpty = (v) => v === undefined || v === "" ? undefined : v;
-export const usageLine = (label) => label === "wait-pr"
-    ? `usage: wait-pr <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]`
+export const usageLine = (label, platform) => label === "wait-pr"
+    ? `usage: wait-pr.${platform === "win32" ? "ps1" : "sh"} <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]`
     : `usage: ${label} [--pr <n> | --run <id|url> | --commit [<sha|ref>]] [--interval <1-3600 s>] [--timeout <1-86400 s>] [--tail <1-200>]`;
 /** A plain decimal integer from 1 to `max`: no sign, no leading zero, no whitespace. */
 function whole(value, max) {

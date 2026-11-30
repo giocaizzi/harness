@@ -1,5 +1,5 @@
 // One poll of the Actions API: the runs of a commit (or one run) and the jobs of each, as RunViews.
-import { parseJobs, parseJson, parseRun, parseRuns, splitResponse, } from "../core/model.mjs";
+import { parseJobs, parseJson, parseRun, latestRuns, parseRuns, splitResponse, } from "../core/model.mjs";
 import { quotaLow } from "../core/schedule.mjs";
 import { apiArgs } from "./ports.mjs";
 const failure = (r) => ({
@@ -55,7 +55,7 @@ export function createPoller(call, repo, source) {
             if (!runs)
                 return { ok: false, error: "unexpected response from gh api" };
             const views = [];
-            for (const run of runs) {
+            for (const run of latestRuns(runs)) {
                 const jobs = await jobsOf(run, through);
                 if (!Array.isArray(jobs))
                     return failure(jobs);

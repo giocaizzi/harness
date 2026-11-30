@@ -1,6 +1,7 @@
 // Saves the full log of a failed job where the agent can read it as data: <base>/logs/<run id>-<job id>.log,
 // directories 0700 and files 0600 (an existing one is tightened). A base directory that is a symlink, or that
-// someone else owns, is not trusted. Logs older than 7 days are deleted before a save.
+// someone else owns, is not trusted; one named by HARNESS_CI_WATCH_DIR is never chmod-ed, and refused when group- or
+// other-writable. Logs older than 7 days are deleted before a save.
 import {
   chmodSync,
   closeSync,
@@ -38,13 +39,22 @@ export function baseDir(
 }
 
 /** Why a directory cannot be trusted, or undefined (POSIX only: Windows has no uid or mode to check). */
-function untrusted(dir: string, platform: NodeJS.Platform): string | undefined {
+function untrusted(
+  dir: string,
+  platform: NodeJS.Platform,
+  mine: boolean,
+): string | undefined {
   const st = lstatSync(dir);
   if (st.isSymbolicLink()) return `${dir} is a symlink`;
   if (!st.isDirectory()) return `${dir} is not a directory`;
   if (platform !== "win32") {
     if (st.uid !== process.getuid?.()) return `${dir} is owned by another user`;
-    if ((st.mode & 0o077) !== 0) chmodSync(dir, 0o700);
+    // The engine's own directories are tightened; a base the user named is never chmod-ed, only refused when writable by others.
+    if (mine) {
+      if ((st.mode & 0o077) !== 0) chmodSync(dir, 0o700);
+    } else if ((st.mode & 0o022) !== 0) {
+      return `${dir} is writable by group or others`;
+    }
   }
   return undefined;
 }
@@ -73,13 +83,14 @@ export function createLogs(
   platform: NodeJS.Platform,
 ): LogSink {
   const base = baseDir(env, platform);
+  const named = Boolean(env.HARNESS_CI_WATCH_DIR);
   return {
     save(runId, jobId, text): Promise<SavedLog> {
       try {
         const logs = join(base, "logs");
         for (const dir of [base, logs]) {
           mkdirSync(dir, { recursive: true, mode: 0o700 });
-          const why = untrusted(dir, platform);
+          const why = untrusted(dir, platform, dir === logs || !named);
           if (why) return Promise.resolve({ why });
         }
         prune(logs, platform, Date.now());

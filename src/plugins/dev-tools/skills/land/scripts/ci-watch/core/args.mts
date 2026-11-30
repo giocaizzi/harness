@@ -22,9 +22,9 @@ export const nonEmpty = (v: string | undefined): string | undefined =>
 
 type Env = Readonly<Record<string, string | undefined>>;
 
-export const usageLine = (label: string): string =>
+export const usageLine = (label: string, platform: NodeJS.Platform): string =>
   label === "wait-pr"
-    ? `usage: wait-pr <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]`
+    ? `usage: wait-pr.${platform === "win32" ? "ps1" : "sh"} <pr> [--interval <1-3600 s>] [--timeout <1-86400 s>]`
     : `usage: ${label} [--pr <n> | --run <id|url> | --commit [<sha|ref>]] [--interval <1-3600 s>] [--timeout <1-86400 s>] [--tail <1-200>]`;
 
 /** A plain decimal integer from 1 to `max`: no sign, no leading zero, no whitespace. */

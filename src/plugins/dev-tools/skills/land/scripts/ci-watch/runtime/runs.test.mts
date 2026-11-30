@@ -385,3 +385,23 @@ void test("on GHES the repo's host comes from gh repo view and reaches gh api", 
     ]);
   }
 });
+
+void test("commit mode: a run superseded by a newer run of the same workflow and event is not a failure", async () => {
+  // `runs?head_sha=` lists superseded runs too (a title edit re-runs a `pull_request` workflow on the same head and
+  // cancels the older run); gh pr checks and branch protection see only the newest run per check.
+  const titleRun = (
+    id: number,
+    conclusion: string,
+    created: string,
+  ): FakeRun => ({
+    ...wf(id, "completed", [], conclusion),
+    name: "PR title",
+    rest: { workflow_id: 2, event: "pull_request", created_at: created },
+  });
+  const { h } = setup([
+    titleRun(5, "cancelled", "2026-01-01T00:00:00Z"),
+    wf(6, "completed", [done(1)], "success"),
+    titleRun(8, "success", "2026-01-01T00:00:01Z"),
+  ]);
+  assert.equal(await go(h, config(commit)), 0);
+});
