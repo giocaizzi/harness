@@ -8,16 +8,6 @@ import type { Line, RawColor, Span, Tone } from "./types.mjs";
 
 const MAX_PARAMS = 32;
 const MAX_DIGITS = 3;
-const NAMES = [
-  "black",
-  "red",
-  "green",
-  "yellow",
-  "blue",
-  "magenta",
-  "cyan",
-  "white",
-];
 
 interface Style {
   fg?: RawColor;
@@ -83,9 +73,9 @@ function apply(style: Style, params: readonly string[]): void {
     } else if (code === 23) style.italic = false;
     else if (code === 24) style.underline = false;
     else if (code >= 30 && code <= 37)
-      style.fg = `ansi:${NAMES[code - 30] ?? ""}`;
+      style.fg = `ansi256(${String(code - 30)})`;
     else if (code >= 90 && code <= 97)
-      style.fg = `ansi:${NAMES[code - 90] ?? ""}Bright`;
+      style.fg = `ansi256(${String(code - 90 + 8)})`;
     else if (code === 39) delete style.fg;
   }
 }

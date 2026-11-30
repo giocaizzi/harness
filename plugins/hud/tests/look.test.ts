@@ -713,3 +713,15 @@ test('with every look feature off each component draws as before', { options: AL
   expect(await text(code, /╌/)).toBeUndefined()
   await code.unmount()
 })
+
+test('toolOutputColor draws a command\'s own colours in the card', async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  const stdout = '\x1b[31mred\x1b[0m \x1b[38;5;208morange\x1b[0m \x1b[38;2;137;180;250mblue\x1b[0m'
+  const ui = await draw($, 'terminal', 'ToolUse', { ...BASH, output: { ...BASH_OUT, stdout } })
+  expect(await text(ui, /engine row/)).toBeUndefined()
+  expect(await colourOf(ui, /^red$/)).toBe('ansi256(1)')
+  expect(await colourOf(ui, /^orange$/)).toBe('ansi256(208)')
+  expect(await colourOf(ui, /^blue$/)).toBe('#89b4fa')
+  await ui.unmount()
+})

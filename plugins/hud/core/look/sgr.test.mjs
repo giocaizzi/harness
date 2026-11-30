@@ -5,9 +5,9 @@ import { plain, rows } from "./text.mjs";
 const E = "\x1b";
 const one = (text, tone) => colourRows(text, tone)[0] ?? [];
 void test("16, bright, 256 and truecolour foregrounds are kept", () => {
-    assert.deepEqual(one(`${E}[31mr`), [{ text: "r", fg: "ansi:red" }]);
-    assert.deepEqual(one(`${E}[97mw`), [{ text: "w", fg: "ansi:whiteBright" }]);
-    assert.deepEqual(one(`${E}[90mg`), [{ text: "g", fg: "ansi:blackBright" }]);
+    assert.deepEqual(one(`${E}[31mr`), [{ text: "r", fg: "ansi256(1)" }]);
+    assert.deepEqual(one(`${E}[97mw`), [{ text: "w", fg: "ansi256(15)" }]);
+    assert.deepEqual(one(`${E}[90mg`), [{ text: "g", fg: "ansi256(8)" }]);
     assert.deepEqual(one(`${E}[38;5;208mo`), [{ text: "o", fg: "ansi256(208)" }]);
     assert.deepEqual(one(`${E}[38;2;137;180;250mb`), [
         { text: "b", fg: "#89b4fa" },
@@ -26,23 +26,23 @@ void test("attributes and their partial resets", () => {
         { text: "c" },
     ]);
     assert.deepEqual(one(`${E}[31;1ma${E}[39mb${E}[0mc${E}[1;31md${E}[me`), [
-        { text: "a", fg: "ansi:red", bold: true },
+        { text: "a", fg: "ansi256(1)", bold: true },
         { text: "b", bold: true },
         { text: "c" },
-        { text: "d", fg: "ansi:red", bold: true },
+        { text: "d", fg: "ansi256(1)", bold: true },
         { text: "e" },
     ]);
 });
 void test("nested colours replace each other and adjacent equal runs merge", () => {
     assert.deepEqual(one(`${E}[31ma${E}[31mb${E}[32mc`), [
-        { text: "ab", fg: "ansi:red" },
-        { text: "c", fg: "ansi:green" },
+        { text: "ab", fg: "ansi256(1)" },
+        { text: "c", fg: "ansi256(2)" },
     ]);
 });
 void test("the tone is the base for text with no foreground", () => {
     assert.deepEqual(one(`a${E}[31mb${E}[0mc`, "error"), [
         { text: "a", tone: "error" },
-        { text: "b", fg: "ansi:red" },
+        { text: "b", fg: "ansi256(1)" },
         { text: "c", tone: "error" },
     ]);
 });
@@ -71,9 +71,9 @@ for (const [name, params] of dropped) {
 }
 void test("a foreground after a dropped background in one sequence applies", () => {
     assert.deepEqual(one(`${E}[48;2;1;2;3;31mx`), [
-        { text: "x", fg: "ansi:red" },
+        { text: "x", fg: "ansi256(1)" },
     ]);
-    assert.deepEqual(one(`${E}[48;5;9;32mx`), [{ text: "x", fg: "ansi:green" }]);
+    assert.deepEqual(one(`${E}[48;5;9;32mx`), [{ text: "x", fg: "ansi256(2)" }]);
     assert.deepEqual(one(`${E}[41;1mx`), [{ text: "x", bold: true }]);
 });
 void test("a malformed 38 is ignored and ends its sequence", () => {
@@ -87,7 +87,9 @@ void test("a malformed 38 is ignored and ends its sequence", () => {
 void test("cursor moves, erases and private modes are dropped", () => {
     for (const seq of ["[2K", "[1A", "[?25l", "[H", "[2J", "[3;4H", "[?1049h"])
         assert.deepEqual(one(`a${E}${seq}b`), [{ text: "ab" }], seq);
-    assert.deepEqual(one(`${E}[31ma${E}[2Kb`), [{ text: "ab", fg: "ansi:red" }]);
+    assert.deepEqual(one(`${E}[31ma${E}[2Kb`), [
+        { text: "ab", fg: "ansi256(1)" },
+    ]);
 });
 void test("sequences with private markers, intermediates or colons are no SGR", () => {
     const seqs = [
@@ -101,7 +103,7 @@ void test("sequences with private markers, intermediates or colons are no SGR", 
         "[38:5:9m",
     ];
     for (const seq of seqs)
-        assert.deepEqual(one(`${E}[31m${E}${seq}x`), [{ text: "x", fg: "ansi:red" }], seq);
+        assert.deepEqual(one(`${E}[31m${E}${seq}x`), [{ text: "x", fg: "ansi256(1)" }], seq);
 });
 void test("OSC sequences with BEL or ST terminators are dropped", () => {
     assert.deepEqual(one(`${E}]8;;http://x\x07link${E}]8;;\x07`), [
@@ -138,12 +140,12 @@ void test("more than 32 parameters, or one over 3 digits, ignores the sequence",
     assert.deepEqual(one(`${E}[38;2;999;0;0mx`), [{ text: "x" }]);
     assert.deepEqual(one(`${E}[0000031mx`), [{ text: "x" }]);
     assert.deepEqual(one(`${E}[1000mx`), [{ text: "x" }]);
-    assert.deepEqual(one(`${E}[031mx`), [{ text: "x", fg: "ansi:red" }]);
+    assert.deepEqual(one(`${E}[031mx`), [{ text: "x", fg: "ansi256(1)" }]);
 });
 void test("style carries across newlines but each row is explicit", () => {
     assert.deepEqual(colourRows(`${E}[31ma\nb${E}[0m\nc`), [
-        [{ text: "a", fg: "ansi:red" }],
-        [{ text: "b", fg: "ansi:red" }],
+        [{ text: "a", fg: "ansi256(1)" }],
+        [{ text: "b", fg: "ansi256(1)" }],
         [{ text: "c" }],
     ]);
 });

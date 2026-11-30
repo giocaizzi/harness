@@ -46,12 +46,12 @@ void test("outputColor colours stdout, and stderr over the error tone; absent ke
     const rowsOf = (c) => describe(call, c)?.sections.at(1)?.rows ?? [];
     const on = rowsOf({ ...ctx, outputColor: true });
     assert.deepEqual(on.at(0), [
-        { text: "red", fg: "ansi:red" },
+        { text: "red", fg: "ansi256(1)" },
         { text: " ok" },
     ]);
     assert.deepEqual(on.at(1), [
         { text: "bad ", tone: "error" },
-        { text: "warn", fg: "ansi:yellow" },
+        { text: "warn", fg: "ansi256(3)" },
     ]);
     assert.deepEqual(rowsOf(ctx), [
         [{ text: "red ok" }],

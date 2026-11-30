@@ -25,9 +25,9 @@ export type Tone =
   | "bashMessageBackgroundColor"
   | "memoryBackgroundColor";
 
-// A colour a tool's own output asked for (`toolOutputColor`), never a theme key: `ansi:red`, `ansi256(n)` or
+// A colour a tool's own output asked for (`toolOutputColor`), never a theme key: `ansi256(n)` (the 16 ANSI colours as 0-15, so the terminal's palette draws them) or
 // `#rrggbb`, built by look/sgr.mts from validated numbers only.
-export type RawColor = `ansi:${string}` | `ansi256(${string})` | `#${string}`;
+export type RawColor = `ansi256(${string})` | `#${string}`;
 
 // A run of text in one style; the adapter draws it as one Text.
 export interface Span {

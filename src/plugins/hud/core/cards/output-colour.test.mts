@@ -48,8 +48,8 @@ for (const size of [80, 150]) {
       l.flatMap((s) => (s.fg === undefined ? [] : [[s.text, s.fg]])),
     );
     assert.deepEqual(fgs, [
-      ["red ", "ansi:red"],
-      ["bold green ", "ansi:green"],
+      ["red ", "ansi256(1)"],
+      ["bold green ", "ansi256(2)"],
       ["orange ", "ansi256(208)"],
       ["blue", "#89b4fa"],
     ]);
@@ -84,7 +84,7 @@ void test("colour survives the cut without leaking", () => {
   assert.ok((kept[0] ?? []).every((s) => s.fg === undefined));
   assert.deepEqual(
     (kept[1] ?? []).map((s) => [s.text, s.fg]),
-    [["C", "ansi:red"]],
+    [["C", "ansi256(1)"]],
   );
   const reset = draw(`${E}[31mA\nB${E}[0m\nC`);
   assert.deepEqual(
