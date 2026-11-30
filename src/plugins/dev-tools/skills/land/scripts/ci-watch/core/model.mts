@@ -50,15 +50,15 @@ export interface Check {
   link: string;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> =>
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-const text = (v: unknown): string => (typeof v === "string" ? v : "");
+export const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
 const optional = (v: unknown): string | undefined =>
   typeof v === "string" && v !== "" ? v : undefined;
 
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+export const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 /** Milliseconds since the epoch; Go's zero time (0001-01-01) and anything unparsable is undefined. */
 function time(v: unknown): number | undefined {
@@ -66,6 +66,16 @@ function time(v: unknown): number | undefined {
   const t = Date.parse(v);
   return Number.isNaN(t) ? undefined : t;
 }
+
+/** The first line of a text (`head -n 1`), empty for an empty text. */
+export const firstLine = (s: string): string => s.split(/\r?\n/, 1)[0] ?? "";
+
+/** The last non-empty line of a text, or undefined when there is none. */
+export const lastLine = (s: string): string | undefined =>
+  s
+    .split(/\r?\n/)
+    .filter((l) => l !== "")
+    .at(-1);
 
 export function parseJson(raw: string): unknown {
   try {

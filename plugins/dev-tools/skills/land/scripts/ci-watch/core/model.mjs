@@ -1,9 +1,9 @@
 // The shapes ci-watch works on, and the readers that turn `gh` output (unknown until read here) into them.
 // Pure: no I/O. A reader returns undefined for a shape it does not recognise.
-const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-const text = (v) => (typeof v === "string" ? v : "");
+export const isRecord = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+export const text = (v) => (typeof v === "string" ? v : "");
 const optional = (v) => typeof v === "string" && v !== "" ? v : undefined;
-const list = (v) => (Array.isArray(v) ? v : []);
+export const list = (v) => (Array.isArray(v) ? v : []);
 /** Milliseconds since the epoch; Go's zero time (0001-01-01) and anything unparsable is undefined. */
 function time(v) {
     if (typeof v !== "string" || v.startsWith("0001-"))
@@ -11,6 +11,13 @@ function time(v) {
     const t = Date.parse(v);
     return Number.isNaN(t) ? undefined : t;
 }
+/** The first line of a text (`head -n 1`), empty for an empty text. */
+export const firstLine = (s) => s.split(/\r?\n/, 1)[0] ?? "";
+/** The last non-empty line of a text, or undefined when there is none. */
+export const lastLine = (s) => s
+    .split(/\r?\n/)
+    .filter((l) => l !== "")
+    .at(-1);
 export function parseJson(raw) {
     try {
         return JSON.parse(raw);

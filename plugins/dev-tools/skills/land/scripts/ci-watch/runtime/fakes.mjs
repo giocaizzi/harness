@@ -61,11 +61,11 @@ export class FakeGh {
         this.clock = clock;
         this.route = route;
     }
-    async run(args, killAt) {
+    async run(args, killAt, signal) {
         this.calls.push({ at: this.clock.now(), args: [...args] });
         const reply = this.route([...args], this.calls.length);
         if (reply.hang) {
-            await this.clock.sleep(killAt - this.clock.now());
+            await this.clock.sleep(killAt - this.clock.now(), signal);
             return { kind: "hung" };
         }
         if (reply.delay)

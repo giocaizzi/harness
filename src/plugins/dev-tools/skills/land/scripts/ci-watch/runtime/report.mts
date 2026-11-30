@@ -58,7 +58,7 @@ export async function failureSections(
       "--allow-escape-sequences",
       path,
     ]);
-    if (res.code !== 0 && /unknown flag/.test(res.stderr))
+    if (res.code !== 0 && res.stderr.includes("unknown flag"))
       res = await ctx.call("gh api", [...apiArgs(repo), path]);
     const name = sanitize(job.name, 120);
     if (res.code !== 0) {

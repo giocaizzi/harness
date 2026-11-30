@@ -1,38 +1,19 @@
 // `--pr`: wait on a PR until it ends, whichever way it ends (wait-pr's contract), with a step view of the head's runs.
 import type { Config } from "../core/args.mjs";
-import {
-  parseChecks,
-  parsePrView,
-  repoFromPrUrl,
-  type Repo,
-  type RunView,
-} from "../core/model.mjs";
+import { parseChecks, parsePrView } from "../core/model.mjs";
 import { assess } from "../core/outcome.mjs";
 import { finalBlock, prTimeout, sanitize } from "../core/render.mjs";
-import { FAIL_FAST_WAIT_MS, pollDelayMs } from "../core/schedule.mjs";
-import { Hung } from "./call.mjs";
-import { createPoller, type Poller } from "./poller.mjs";
+import { FAIL_FAST_WAIT_MS } from "../core/schedule.mjs";
+import { Hung, killAtOf } from "./call.mjs";
+import { listenFirst } from "./listen.mjs";
 import type { Ctx } from "./ports.mjs";
-import { Live, failureSections } from "./report.mjs";
-
-const EVENTS = [
-  "com.github.pull_request.state.changed.v1",
-  "com.github.pull_request.head.changed.v1",
-  "com.github.pull_request.merge_conflict.v1",
-  "com.github.pull_request.check_suite.status.changed.v1",
-].join(",");
-
-/** The runs of the PR's head commit, polled while the PR waits on its checks. */
-interface StepView {
-  head: string;
-  repo: Repo;
-  poller: Poller;
-  live: Live;
-  polled: boolean;
-  last: RunView[] | undefined;
-}
-
-const STEP_SLOW_S = 15;
+import { failureSections } from "./report.mjs";
+import {
+  during,
+  sleepThrough,
+  stepViewOf,
+  type StepView,
+} from "./stepview.mjs";
 
 export async function watchPr(
   ctx: Ctx,
@@ -51,82 +32,15 @@ export async function watchPr(
 
   /** The step view of the current head, when the view gave a head and a repo. */
   function stepViewFor(): StepView | undefined {
-    const repo = repoFromPrUrl(url);
-    if (!repo || head === "") return undefined;
-    if (step?.head !== head) {
-      step = {
-        head,
-        repo,
-        poller: createPoller(call, repo, { kind: "sha", sha: head }),
-        live: new Live(ctx),
-        polled: false,
-        last: undefined,
-      };
-    }
-    return step;
-  }
-
-  /** One step-view poll: its gh errors never count and never print, they skip the poll. */
-  async function pollStep(s: StepView): Promise<void> {
-    const r = await s.poller.poll();
-    s.polled = true;
-    if (r.ok) {
-      s.last = r.views;
-      s.live.show(r.views);
-    }
-  }
-
-  /** Awaits `waiting`; with a step view, polls the head's runs on the step schedule meanwhile. */
-  async function during<T>(
-    waiting: Promise<T>,
-    s: StepView | undefined,
-  ): Promise<T> {
-    if (!s) return waiting;
-    const state = { over: false };
-    const end = (): void => {
-      state.over = true;
-    };
-    const isOver = (): boolean => state.over;
-    void waiting.then(end, end);
-    const stop = new AbortController();
-    try {
-      while (!isOver()) {
-        if (s.polled) {
-          const delay = pollDelayMs(
-            clock.now() - ctx.start,
-            STEP_SLOW_S,
-            s.poller.lowQuota,
-          );
-          await Promise.race([
-            waiting.catch(end),
-            clock.sleep(delay, stop.signal),
-          ]);
-          if (isOver()) break;
-        }
-        await pollStep(s);
-      }
-    } finally {
-      stop.abort();
-    }
-    return waiting;
-  }
-
-  async function sleepThrough(
-    ms: number,
-    s: StepView | undefined,
-  ): Promise<void> {
-    const stop = new AbortController();
-    try {
-      await during(clock.sleep(ms, stop.signal), s);
-    } finally {
-      stop.abort();
-    }
+    const s = stepViewOf(ctx, step, url, head);
+    if (s) step = s;
+    return s;
   }
 
   /** The head's runs as the failure left them: the log tails of what failed, before wait-pr's lines. */
   async function showFailure(s: StepView): Promise<void> {
     await clock.sleep(FAIL_FAST_WAIT_MS);
-    await pollStep(s);
+    await s.poll();
     if (!s.last) return;
     const overall = assess(s.last);
     const sections =
@@ -216,32 +130,26 @@ export async function watchPr(
       const watching = pending === "" ? undefined : stepViewFor();
       if (events && url !== "") {
         // An event (0) or its timeout (8) just means: read again. Its stdout is not needed.
+        const seconds = Math.min(config.interval, left);
         const r = await during(
-          call("gh event listen", [
-            "event",
-            "listen",
-            "--resource",
-            url,
-            "--timeout",
-            String(Math.min(config.interval, left)),
-            "--event",
-            EVENTS,
-          ]),
-          watching,
+          ctx,
+          listenFirst(ctx.gh, [url], seconds, killAtOf(clock, ctx.deadline)),
+          watching ? [watching] : [],
         );
-        if (r.code === 0 || r.code === 8) continue;
+        if (r.kind === "hung") throw new Hung("gh event listen");
+        if (r.kind === "woke") continue;
         events = false;
-        const why = r.stderr
-          .split(/\r?\n/)
-          .filter((l) => l !== "")
-          .at(-1);
         err(
-          `${label}: gh event listen unavailable (${why ?? `exit ${String(r.code)}`}), polling every ${String(config.interval)}s`,
+          `${label}: gh event listen unavailable (${r.why ?? `exit ${String(r.code)}`}), polling every ${String(config.interval)}s`,
         );
         left = secondsLeft();
         if (left <= 0) return timedOut(undefined);
       }
-      await sleepThrough(Math.min(config.interval, left) * 1000, watching);
+      await sleepThrough(
+        ctx,
+        Math.min(config.interval, left) * 1000,
+        watching ? [watching] : [],
+      );
     }
   } catch (e) {
     if (e instanceof Hung) return timedOut(e.call);
