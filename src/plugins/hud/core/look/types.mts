@@ -50,6 +50,35 @@ export interface ToolCall {
   readonly startedAt: number | null;
 }
 
+// One hunk of an edit, as Claude Code's Edit result carries it (`structuredPatch`).
+export interface Hunk {
+  readonly oldStart: number;
+  readonly oldLines: number;
+  readonly newStart: number;
+  readonly newLines: number;
+  readonly lines: readonly string[];
+}
+
+// A block of a card's body; `keep` says which end stays when it is collapsed (the tail of a command's output, the
+// head of a file).
+export interface Section {
+  readonly label?: string;
+  readonly rows: readonly Line[];
+  readonly keep: "head" | "tail";
+}
+
+// What a tool call shows, from the tool headers feature (or the generic fallback): drawn as a framed card or a
+// compact block, or as one concise row from `intent`.
+export interface Described {
+  readonly framed: boolean;
+  readonly title: Line;
+  readonly intent: string;
+  readonly stats: Line;
+  readonly sections: readonly Section[];
+  readonly patch?: readonly Hunk[];
+  readonly path?: string;
+}
+
 // The glyphs of one glyph set (look/glyphs.mts): a tool's icon and a call status's mark.
 export interface Glyphs {
   readonly tool: (name: string) => string;
