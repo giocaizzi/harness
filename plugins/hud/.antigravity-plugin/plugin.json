@@ -222,7 +222,7 @@
     "toolCardRows": {
       "type": "number",
       "title": "Tools: card rows",
-      "description": "Rows a card section shows: output and results keep their last rows (\u2026 N earlier lines above them), a command or an Edit or Write preview its first (\u2026 N more lines below).",
+      "description": "Rows a card section shows. Bash and generic tool output and an Agent result keep their last rows (\u2026 N earlier lines above them); a command, an Edit or Write preview, Grep and Glob results and WebFetch and WebSearch results keep their first (\u2026 N more lines below).",
       "required": false,
       "default": 20,
       "min": 1,
@@ -375,7 +375,7 @@
     "markdownColors": {
       "type": "boolean",
       "title": "Reply: markdown colours",
-      "description": "Bold and italic in `remember` (pink) and link labels in `permission` (lavender), as OMP. Off: the 0.17.0 colours.",
+      "description": "Bold and italic in `remember` (pink) and link labels in `permission` (lavender) and inline code in `permission`, as OMP. Off: the 0.17.0 colours (inline code `success` green).",
       "required": false,
       "default": true
     },

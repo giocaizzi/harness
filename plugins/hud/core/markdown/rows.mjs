@@ -1,5 +1,5 @@
 // The reply's markdown drawn the OMP way: headings, list items, quotes and rules in the theme's accent colours,
-// inline code in `success`. Pure: it takes markup's element builders and draws one source line per call (tables and
+// inline code in `permission` with `colors`, `success` without. Pure: it takes markup's element builders and draws one source line per call (tables and
 // fences are markup's and the adapter's).
 import { inline } from "../markup.mjs";
 const HEADING = /^ {0,3}(#{1,6})\s+(.*)$/;
@@ -10,7 +10,7 @@ const RULE_MAX = 80;
 const CODE = { color: "success" };
 const PLAIN = { code: CODE };
 // With `colors`: bold and italic in `remember`, link labels in `permission`, inline code in `permission`: Claude Code
-// draws inline code in #b1b9f9 whatever the theme (checked on 2.1.333), and `permission` is the theme key nearest it.
+// draws inline code with the theme's `permission` key (#b1b9f9 on its built-in dark theme), so this matches it exactly.
 const COLORED = {
     code: { color: "permission" },
     strong: { color: "remember" },
