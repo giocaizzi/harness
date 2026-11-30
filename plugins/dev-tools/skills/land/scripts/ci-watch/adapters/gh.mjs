@@ -72,7 +72,7 @@ class GhProcesses {
             { stdio, windowsHide: true, windowsVerbatimArguments: true },
         ];
     }
-    run(args, killAt) {
+    run(args, killAt, signal) {
         // After stopAll the process is exiting: a call the loop still makes never starts and never settles.
         if (this.halted)
             return new Promise(() => undefined);
@@ -89,15 +89,23 @@ class GhProcesses {
                     return;
                 settled = true;
                 clearTimeout(timer);
+                signal?.removeEventListener("abort", kill);
                 this.running.delete(child);
                 resolve(result);
             };
-            const timer = setTimeout(() => {
+            const kill = () => {
+                if (settled || killed)
+                    return;
                 killed = true;
                 void this.stop(child).then(() => {
                     finish({ kind: "hung" });
                 });
-            }, Math.max(0, killAt - Date.now()));
+            };
+            const timer = setTimeout(kill, Math.max(0, killAt - Date.now()));
+            if (signal?.aborted)
+                kill();
+            else
+                signal?.addEventListener("abort", kill, { once: true });
             child.stdout?.setEncoding("utf8").on("data", (d) => {
                 stdout += d;
             });

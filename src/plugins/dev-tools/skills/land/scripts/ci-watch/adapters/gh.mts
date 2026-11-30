@@ -87,7 +87,11 @@ class GhProcesses implements Gh {
     ];
   }
 
-  run(args: readonly string[], killAt: number): Promise<GhResult> {
+  run(
+    args: readonly string[],
+    killAt: number,
+    signal?: AbortSignal,
+  ): Promise<GhResult> {
     // After stopAll the process is exiting: a call the loop still makes never starts and never settles.
     if (this.halted) return new Promise<GhResult>(() => undefined);
     return new Promise((resolve) => {
@@ -102,18 +106,20 @@ class GhProcesses implements Gh {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        signal?.removeEventListener("abort", kill);
         this.running.delete(child);
         resolve(result);
       };
-      const timer = setTimeout(
-        () => {
-          killed = true;
-          void this.stop(child).then(() => {
-            finish({ kind: "hung" });
-          });
-        },
-        Math.max(0, killAt - Date.now()),
-      );
+      const kill = (): void => {
+        if (settled || killed) return;
+        killed = true;
+        void this.stop(child).then(() => {
+          finish({ kind: "hung" });
+        });
+      };
+      const timer = setTimeout(kill, Math.max(0, killAt - Date.now()));
+      if (signal?.aborted) kill();
+      else signal?.addEventListener("abort", kill, { once: true });
       child.stdout?.setEncoding("utf8").on("data", (d: string) => {
         stdout += d;
       });

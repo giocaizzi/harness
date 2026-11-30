@@ -7,6 +7,7 @@ const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const plugins = ["guard", "hud", "mesh", "sounds", "dev-tools"] as const;
 const at = (path: string): string => `src/plugins/${path}`;
 const ciWatch = "dev-tools/skills/land/scripts/ci-watch";
+const landMany = "dev-tools/skills/land/scripts/land-many";
 
 // Architecture rules (docs/wip/separation-of-concerns.md). Direction only goes down:
 // hooks (entries) -> adapters -> runtime/handlers -> runtime/services -> core (pure).
@@ -99,6 +100,26 @@ const layerZones = [
     at(`${ciWatch}/adapters`),
     at(`${ciWatch}.mts`),
     "adapters never import the entry file. Put the shared code in runtime/ or adapters/.",
+  ),
+  zone(
+    at(`${landMany}/core`),
+    [
+      at(`${landMany}/runtime`),
+      at(`${ciWatch}/runtime`),
+      at(`${ciWatch}/adapters`),
+      at(`${landMany}.mts`),
+    ],
+    "core is pure and imports nothing above it (it may use ci-watch's core). Pass what you need in as an argument.",
+  ),
+  zone(
+    at(`${landMany}/runtime`),
+    [at(`${ciWatch}/adapters`), at(`${landMany}.mts`)],
+    "runtime is host-neutral: gh and the clock come in through ci-watch's ports, and nothing imports the entry file.",
+  ),
+  zone(
+    at(ciWatch),
+    [at(landMany), at(`${landMany}.mts`)],
+    "ci-watch is the engine land-many builds on: it never imports land-many.",
   ),
   zone(
     ["src/scripts", "src/tests"],
@@ -215,6 +236,7 @@ export default defineConfig(
       "plugins/dev-tools/pi/subagent.mts",
       "plugins/guard/runtime/services/checker-run.mts",
       "plugins/dev-tools/skills/land/scripts/ci-watch.mts",
+      "plugins/dev-tools/skills/land/scripts/land-many.mts",
       "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mts",
       "plugins/dev-tools/skills/host-hygiene/scripts/memory-lint.mts",
     ],

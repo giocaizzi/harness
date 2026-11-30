@@ -82,11 +82,15 @@ export class FakeGh implements Gh {
     private readonly route: (args: string[], n: number) => Reply,
   ) {}
 
-  async run(args: readonly string[], killAt: number): Promise<GhResult> {
+  async run(
+    args: readonly string[],
+    killAt: number,
+    signal?: AbortSignal,
+  ): Promise<GhResult> {
     this.calls.push({ at: this.clock.now(), args: [...args] });
     const reply = this.route([...args], this.calls.length);
     if (reply.hang) {
-      await this.clock.sleep(killAt - this.clock.now());
+      await this.clock.sleep(killAt - this.clock.now(), signal);
       return { kind: "hung" };
     }
     if (reply.delay) await this.clock.sleep(reply.delay);

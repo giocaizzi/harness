@@ -6,8 +6,15 @@ export type GhResult =
   | { kind: "hung" };
 
 export interface Gh {
-  /** Runs `gh`; a call still running at `killAt` (epoch ms) is killed with its process tree and comes back `hung`. */
-  run(args: readonly string[], killAt: number): Promise<GhResult>;
+  /**
+   * Runs `gh`; a call still running at `killAt` (epoch ms), or when `signal` aborts, is killed with its process tree
+   * and comes back `hung`.
+   */
+  run(
+    args: readonly string[],
+    killAt: number,
+    signal?: AbortSignal,
+  ): Promise<GhResult>;
   /** Kills every call still running. */
   stopAll(): Promise<void>;
 }
