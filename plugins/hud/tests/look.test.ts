@@ -337,6 +337,15 @@ test('a closed CodeBlock is framed by hairlines above and below the engine block
   }
 })
 
+test('toolGlyphs: none draws the hairlines with -', { options: { toolGlyphs: 'none' } }, async ($, on) => {
+  await setup($, on)
+  const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'CodeBlock', props: BLOCK } as never)
+  expect(await text(ui, /^-- ts -+$/)).toBeDefined()
+  expect(await text(ui, /^-+$/)).toBeDefined()
+  expect(await text(ui, /╌/)).toBeUndefined()
+  await ui.unmount()
+})
+
 test('an open CodeBlock is passed on, and so is a closed one with codeFrame: false', async ($, on) => {
   await setup($, on)
   const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'CodeBlock', props: { ...BLOCK, source: '', isClosed: false } } as never)
