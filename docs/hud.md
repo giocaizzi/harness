@@ -144,7 +144,7 @@ OMP's look in Claude Code, drawn by the mod: tool calls as cards or concise rows
 | `toolCardFill` | true, false (true) | A card's background follows its state (running, done, failed), in the theme's message backgrounds. |
 | `toolDetail` | detailed, concise, hidden (detailed) | detailed: cards (or the engine's rows); concise: one row per call (time, glyph, tool, intent, elapsed); hidden: no tool rows but failed calls. `/tools` changes it for the session. |
 | `toolHeaders` | true, false (true) | Tool-specific titles and bodies in cards and concise rows. Off: the tool name and its input. |
-| `toolGlyphs` | nerd, unicode, none (nerd) | Glyphs in cards, headers and concise rows: Nerd Font icons, `✎ 🔍 ⇶`, or none. |
+| `toolGlyphs` | nerd, unicode, none (nerd) | Glyphs in cards, headers and concise rows: Nerd Font icons, `✎ 🔍 ⇶`, or none (which also draws the code hairline with `-`). |
 | `diffGutter` | true, false (true) | An edit as OMP diff rows: line numbers, +/- markers, word changes marked. Off: the engine's diff under a compact header. |
 | `diffHunks` | 1 to 100 (8) | Hunks an edit shows before the rest is counted. |
 | `diffRows` | 1 to 500 (40) | Rows an edit shows before the rest is counted. |
@@ -161,7 +161,7 @@ Hook order: tool detail first, then cards, then the existing tool-row decoration
 - **Per-tool headers.** Bash, Read, Grep, Glob, Edit, MultiEdit, Write, NotebookEdit, Agent (Task), WebFetch and WebSearch have their own; any other tool (MCP and the rest) gets a generic one: the tool name, its input's intent, its output.
 - **Diff gutter.** Rows come from the Edit result's `structuredPatch`: new line numbers, `-` and `+` markers, leading spaces as dim `·`, backgrounds from the theme's diff keys, the changed words of a lone removed and added pair marked. Off: the engine's diff under a compact header.
 - **Markdown.** hud draws its own rows for headings, lists, quotes, rules and paragraphs; tables stay the engine's, and inline code is green from the theme. `isSummary` blocks are left alone. Known gap: rarer inline forms (strikethrough, images, HTML) show as written.
-- **Code frame.** A `CodeBlock` hook on the engine's path, keeping the engine's highlighting; the same hairline is drawn inside styled replies.
+- **Code frame.** A `CodeBlock` hook on the engine's path, keeping the engine's highlighting; the same hairline is drawn inside styled replies. The hairline is `╌` and falls back to `-` with `toolGlyphs: none`.
 - **Notices.** The `InfoNotice` hook tints by tone.
 - **Spinner.** The running tool's icon and verb, as before; `native` hands the word back to the engine.
 

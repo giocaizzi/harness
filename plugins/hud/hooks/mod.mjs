@@ -7,6 +7,7 @@ import { registerContext } from './context.mjs'
 import { registerFooter } from './footer.mjs'
 import { linkRepo } from '../core/forge/links.mjs'
 import { toTree } from '../core/markup.mjs'
+import { glyphSet } from '../core/look/glyphs.mjs'
 import { hairline } from '../core/code/hairline.mjs'
 import { codeFrameSettings } from '../core/code/settings.mjs'
 import { markdownRows } from '../core/markdown/rows.mjs'
@@ -315,7 +316,7 @@ export function register(on, options = {}) {
       const look = { row: markdownRows(el, columns ?? 0) }
       if (frame.enabled)
         look.fence = (lang, src) => {
-          const h = hairline(lang, frameWidth(frame.width, columns))
+          const h = hairline(lang, frameWidth(frame.width, columns), glyphSet(options) === 'none')
           return [drawLine(el.Text, h.top), el.Code({ source: src, language: lang || undefined }), drawLine(el.Text, h.bottom)]
         }
       return toTree(text, el, { first: e.props.isFirstOfReply, columns, look })
