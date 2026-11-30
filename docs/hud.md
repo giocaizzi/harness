@@ -15,6 +15,15 @@ Heads-up display: what the session costs and where the work stands, drawn by a C
 | `hooks/opencode-tui.mjs`, `core/opencode-agents.mjs` | opencode TUI plugin (listed in `tui.json` by `scripts/install.mjs`): each running subagent beside the prompt. `opencode-tui.mjs` registers the `session_prompt_right` slot and builds its text with `@opentui/solid` (`createElement`, `insert`) and a `solid-js` signal, which opencode resolves to its own copies, so no JSX or build; `opencode-agents.mjs` is the pure event reducer, node tests in `opencode-agents.test.mjs`. |
 | `core/format/display.mjs`, `core/format/forecast.mjs` | Pure display logic: glyphs (`ICON`), battery, token and duration text, activity labels, footer text (`display`); sparkline cells and the forecast (`forecast`); shared with `statusline.mjs`; node tests in `format.test.mjs`. |
 | `hooks/statusline.mjs`, `core/statusline.mjs` | Claude Code's status line (`statusLine.command`; `statusline.mjs` is the entry and `core/statusline.mjs` draws the lines, `adapters/git-state.mjs` reads the branch), from the status JSON piped on stdin: the `claude` argument draws its two lines (session, model and effort, context, 5h and 7d battery with reset, cost; path, git branch); the `subagent` argument draws Claude Code's agent-panel rows (`subagentStatusLine.command`): the default `name  label  time · ↓ tokens` with each subagent's model and effort put before the time (an unset effort shows the one it runs at: `CLAUDE_CODE_EFFORT_LEVEL` when set, else the session's, which the `claude` line saves per session in the temp directory). |
+| `core/look/*.mjs` | The look's shared contract and glyphs: `types` (`Tone` theme keys, `Span`, `Line`, `ToolCall`, `Described`), `text` (width, cut, rows) and `glyphs` (the `toolGlyphs` sets). Pure; each feature has its own `settings` reader beside it. |
+| `core/cards/*.mjs`, `hooks/cards.mjs` | Tool cards: the frame (`card`, `frame`, `collapse`), the generic header for any tool, and the hook that draws them on `ToolUse` and `ToolResult`, with a 1 s redraw while a tool runs. |
+| `core/detail/*.mjs`, `hooks/tool-detail.mjs` | Tool detail: the `toolDetail` level, the concise one-row-per-call line, and the hook with the `/tools` session override. |
+| `core/headers/*.mjs` | Per-tool headers: title, stats and body for each built-in tool (`describe`); null for any other, which gets the generic one. |
+| `core/diff/*.mjs` | Diff gutter rows from an edit's hunks, with word changes marked. |
+| `core/markdown/*.mjs` | Markdown rows for headings, lists, quotes, rules and paragraphs; the `AssistantMessage` hook in `hooks/mod.mjs` uses them. |
+| `core/code/*.mjs`, `hooks/code-frame.mjs` | The hairline above and below fenced code, and the `CodeBlock` hook that draws it. |
+| `core/notice/*.mjs`, `hooks/notices.mjs` | The tone of a notice under the logo, and the `InfoNotice` hook. |
+| `core/spinner/settings.mjs` | The `spinner` setting (`tool` or `native`); the spinner itself stays in `hooks/tools.mjs`. |
 
 ## Decisions
 
@@ -123,6 +132,70 @@ Common changes:
 - Monochrome: `colour` = false (Claude Code then hands the engine plain markdown again), or set `NO_COLOR`.
 - Turn one rewrite off: that feature = `off`.
 
+## Look
+
+OMP's look in Claude Code, drawn by the mod: tool calls as cards or concise rows, edits as a diff gutter, markdown and code in OMP's styling, tinted notices. The status line is unchanged. Every feature is its own setting and independent of the others; with all of them off hud draws exactly what it drew before. Colours are theme keys, so the [theme](#theme) in use, Catppuccin or any other, decides them.
+
+| Setting | Values (default) | What it does |
+|---|---|---|
+| `toolCards` | true, false (true) | Each tool call as a framed card: title in the top edge, output collapsed to its last rows, the time in the bottom edge. Off: the engine's rows. |
+| `toolCardBorder` | round, single, bold, double (round) | The card frame. |
+| `toolCardRows` | 1 to 200 (20) | Output rows a card shows; the rest is counted in a dim row. |
+| `toolCardFill` | true, false (true) | A card's background follows its state (running, done, failed), in the theme's message backgrounds. |
+| `toolDetail` | detailed, concise, hidden (detailed) | detailed: cards (or the engine's rows); concise: one row per call (time, glyph, tool, intent, elapsed); hidden: no tool rows but failed calls. `/tools` changes it for the session. |
+| `toolHeaders` | true, false (true) | Tool-specific titles and bodies in cards and concise rows. Off: the tool name and its input. |
+| `toolGlyphs` | nerd, unicode, none (nerd) | Glyphs in cards, headers and concise rows: Nerd Font icons, `✎ 🔍 ⇶`, or none. |
+| `diffGutter` | true, false (true) | An edit as OMP diff rows: line numbers, +/- markers, word changes marked. Off: the engine's diff under a compact header. |
+| `diffHunks` | 1 to 100 (8) | Hunks an edit shows before the rest is counted. |
+| `diffRows` | 1 to 500 (40) | Rows an edit shows before the rest is counted. |
+| `codeFrame` | true, false (true) | Fenced code between hairlines naming its language (`╌╌ ts ╌╌`) instead of fences. |
+| `codeFrameWidth` | 10 to 400 (80) | The most columns a hairline takes. |
+| `markdown` | true, false (true) | Headings, lists, quotes, rules and inline code coloured from the theme: H1 underlined, H2 and H3 coloured, list markers and the quote bar in accent colours. |
+| `notices` | true, false (true) | The notices under the logo by tone: `Warning:` and `Error:` lead in the theme's colours, others dim with `※`. |
+| `spinner` | tool, native (tool) | tool: the spinner names the running tool; native: the engine's word. |
+
+Hook order: tool detail first, then cards, then the existing tool-row decoration. Tool detail handles `concise` and `hidden` and passes `detailed` on; cards draw their own tree when on, else the engine's row reaches the decoration. Every look hook draws on the terminal only (other surfaces get the engine's drawing) and is registered with `.catch`, so a failure or a refused tree falls back to the engine's own drawing.
+
+- **Cards.** The frame is drawn from text rows: a Box border cannot carry a label and absolutely positioned labels are not drawn. The label is cut to the room; the output is collapsed to `toolCardRows` with a dim count. ctrl+o cannot expand a card: an unfolded tool group's rows report `isExpanded` like the ctrl+o view, so hud cannot tell them apart. Turn `toolCards` off, or `/tools`, for the engine's rows.
+- **Tool detail.** `/tools detailed|concise|hidden|reset` changes the level for the session only; `/tools` alone shows it. `hidden` keeps failed calls.
+- **Per-tool headers.** Bash, Read, Grep, Glob, Edit, MultiEdit, Write, NotebookEdit, Agent (Task), WebFetch and WebSearch have their own; any other tool (MCP and the rest) gets a generic one: the tool name, its input's intent, its output.
+- **Diff gutter.** Rows come from the Edit result's `structuredPatch`: new line numbers, `-` and `+` markers, leading spaces as dim `·`, backgrounds from the theme's diff keys, the changed words of a lone removed and added pair marked. Off: the engine's diff under a compact header.
+- **Markdown.** hud draws its own rows for headings, lists, quotes, rules and paragraphs; tables stay the engine's, and inline code is green from the theme. `isSummary` blocks are left alone. Known gap: rarer inline forms (strikethrough, images, HTML) show as written.
+- **Code frame.** A `CodeBlock` hook on the engine's path, keeping the engine's highlighting; the same hairline is drawn inside styled replies.
+- **Notices.** The `InfoNotice` hook tints by tone.
+- **Spinner.** The running tool's icon and verb, as before; `native` hands the word back to the engine.
+
+### Configure the look
+
+- Turn a feature off: `/config`, rows `hud.toolCards`, `hud.diffGutter`, `hud.markdown` and the rest of the [Look](#look) table, or in `~/.claude/settings.json`:
+
+```json
+{ "pluginConfigs": { "hud@giocaizzi-harness": { "options": { "toolCards": false, "diffGutter": false } } } }
+```
+
+- Change tool detail for this session: `/tools concise` (`detailed`, `hidden`, `reset`).
+- Pick the theme: `/theme`, "Catppuccin Mocha" (from hud) ([Theme](#theme)).
+- OMP: set the keys in the [OMP](#omp) table, for example `omp config set display.toolActivity concise`.
+
+### Theme
+
+hud ships `themes/catppuccin-mocha.json`: Catppuccin Mocha on the dark base (accent mauve, diff backgrounds, message backgrounds, subagent colours). A plugin cannot select a theme: pick "Catppuccin Mocha" (from hud) in `/theme`, which stores `custom:hud:catppuccin-mocha` as the theme. To go back, pick another one.
+
+### OMP
+
+OMP draws cards, concise rows, diffs and markdown natively, so hud adds nothing there. The matching OMP settings:
+
+| OMP setting | Value | Matches |
+|---|---|---|
+| `display.toolActivity` | `detailed`, `concise` or `hidden` | `toolDetail` |
+| `tui.colorfulMarkdown` | `true` | `markdown` |
+| theme | a Catppuccin theme | the Catppuccin Mocha theme above |
+| `statusLine.preset` | `custom` | hud's status line |
+| `statusLine.separator` | `none` | |
+| `statusLine.transparent` | `true` | |
+
+Order the status-line segments like hud's line: model, mode, context %, usage, cost, path, git and pr under the prompt, the cache facts on the border above it, where hud's band puts them. hud's bracketed `[icon value]` parts cannot be matched in OMP: its composer draws its own ` · ` separator. OMP 19.3.0 has no hairline code frame setting; newer OMP releases do, as `tui.codeFrame` (not verified here).
+
 ## Install
 
 ```bash
@@ -151,3 +224,5 @@ echo '{"columns":80,"tasks":[{"id":"a","agentType":"Explore","status":"running",
 Reply rewrites, live: in a repository with a GitHub, GitLab or Azure DevOps remote, ask the agent to "reply with exactly" the before text under [Reply rewrites](#reply-rewrites), with a path, a commit and an issue of that repository. Claude Code (with hud installed, or `claude --plugin-dir plugins/hud`) and pi (in a terminal that takes OSC 8 links, such as Ghostty, iTerm2, WezTerm or kitty; inside tmux only with the `hyperlinks` terminal feature on an attached client) draw the after text: each reference, commit, path and URL an OSC 8 link, the statuses and their counts, the masked key. pi needs no login for this: point a `models.json` at a scripted Chat Completions server, as `tests/e2e/mock-llm.mjs` does. Checked on 2026-10-14 through a pseudo-terminal: Claude Code 2.1.296 drew `#83` first in the issue colour, then purple with the merged glyph once `gh` answered, `vscode://file/…/mod.mjs:12:1` around `harness[agent-…] › plugins/hud/hooks/mod.mjs:12`, the commit link, the statuses in the theme's `success` and `error` colours, a drawn table and `AKIA••••••••`; pi 1.2.0 drew the same links (`vscode://` too), glyphs (the merged one included) and masks, without colour.
 
 In a live Claude session the band shows the cache and TTL after the first turn and the sparkline after two; `/weather` opens the pane; the spinner names a running tool. pi and OMP draw no hud footer; their reply rewrites are checked as above. In opencode the prompt's right side shows `[ scout · <model> · <variant>]` while a `task` subagent runs (a variant only when one is chosen); `make e2e` checks that `tui.json` lists the plugin and that `task` runs scout as a child session, but `opencode run` has no TUI, so the drawing is checked by hand: checked on 2026-10-24 with opencode 1.19.0 in tmux against `tests/e2e/mock-llm.mjs` (`MOCK_SUBAGENT=1`, the child's command a `sleep`), which drew `[ scout · mock]` while scout ran and nothing after; with `opencode run --variant high` the child's messages carried `variant: high`.
+
+The look, live: in a scratch repository inside tmux, run `GUARD_STOP_CHECK=off GUARD_LIFECYCLE=off GUARD_OTEL=off GUARD_PUSH_SCAN=off claude --plugin-dir plugins/hud` and give one prompt that runs Bash, Read, Grep, Edit, a long output, a failing command, a subagent and ends with a markdown reply (headings, a list, a quote, a rule, a code block). Capture it with `tmux capture-pane -e -p` and compare with OMP on the same prompt. Checked on 2026-11-30 with Claude Code 2.1.332 and OMP 19.3.0.
