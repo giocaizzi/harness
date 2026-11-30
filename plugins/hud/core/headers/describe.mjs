@@ -3,14 +3,14 @@ import { agent, webFetch, webSearch } from "./remote.mjs";
 import { glob, grep } from "./search.mjs";
 import { bash, read } from "./shell.mjs";
 const STRATEGIES = {
-    Bash: (call, _ctx, glyph) => bash(call, glyph),
-    Read: (call, ctx) => read(call, ctx.cwd),
+    Bash: (call, ctx, glyph) => bash(call, glyph, ctx),
+    Read: (call, ctx) => read(call, ctx),
     Grep: (call, ctx) => grep(call, ctx.cwd),
     Glob: (call, ctx) => glob(call, ctx.cwd),
-    Edit: (call, ctx, glyph) => edit(call, glyph, ctx.cwd),
-    MultiEdit: (call, ctx, glyph) => edit(call, glyph, ctx.cwd),
-    Write: (call, ctx, glyph) => write(call, glyph, ctx.cwd),
-    NotebookEdit: (call, ctx, glyph) => notebook(call, glyph, ctx.cwd),
+    Edit: (call, ctx, glyph) => edit(call, glyph, ctx),
+    MultiEdit: (call, ctx, glyph) => edit(call, glyph, ctx),
+    Write: (call, ctx, glyph) => write(call, glyph, ctx),
+    NotebookEdit: (call, ctx, glyph) => notebook(call, glyph, ctx),
     Agent: (call, _ctx, glyph) => agent(call, glyph),
     Task: (call, _ctx, glyph) => agent(call, glyph),
     WebFetch: (call, _ctx, glyph) => webFetch(call, glyph),

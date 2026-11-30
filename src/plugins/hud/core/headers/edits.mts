@@ -1,5 +1,6 @@
 // Edit, MultiEdit, Write and NotebookEdit headers: framed, titled with the file's path. An edit's diff is drawn from
 // `patch` (by the diff gutter feature or the card), so it has no sections of its own.
+import type { DescribeContext } from "../cards/generic.mjs";
 import { rows } from "../look/text.mjs";
 import type { Described, Hunk, Line, ToolCall } from "../look/types.mjs";
 import {
@@ -13,6 +14,7 @@ import {
   rel,
   text,
 } from "./common.mjs";
+import { pathTitle } from "./paths.mjs";
 
 // The card collapses to at most 200 rows (the largest `toolCardRows`), so no more are built.
 const SHOWN = 200;
@@ -40,14 +42,19 @@ const pathOf = (call: ToolCall, key: string): string =>
 export function edit(
   call: ToolCall,
   glyph: string,
-  cwd: string | null,
+  ctx: DescribeContext,
 ): Described {
   const path = pathOf(call, "file_path");
   const patch = hunks(field(call.output, "structuredPatch"));
   return {
     framed: true,
-    title: [...lead(glyph), bold("Edit:"), { text: " " + rel(path, cwd) }],
-    intent: rel(path, cwd),
+    title: [
+      ...lead(glyph),
+      bold("Edit:"),
+      { text: " " },
+      ...pathTitle(path, ctx),
+    ],
+    intent: rel(path, ctx.cwd),
     stats: patch ? plusMinus(patch) : [],
     sections: errorSection(call.output),
     ...(patch ? { patch } : {}),
@@ -58,7 +65,7 @@ export function edit(
 export function write(
   call: ToolCall,
   glyph: string,
-  cwd: string | null,
+  ctx: DescribeContext,
 ): Described {
   const path = pathOf(call, "file_path");
   const content =
@@ -78,8 +85,13 @@ export function write(
     : [];
   return {
     framed: true,
-    title: [...lead(glyph), bold("Write:"), { text: " " + rel(path, cwd) }],
-    intent: rel(path, cwd),
+    title: [
+      ...lead(glyph),
+      bold("Write:"),
+      { text: " " },
+      ...pathTitle(path, ctx),
+    ],
+    intent: rel(path, ctx.cwd),
     stats: content === null ? [] : [dim(plural(lines.length, "line", "lines"))],
     sections:
       typeof call.output === "string"
@@ -95,13 +107,18 @@ export function write(
 export function notebook(
   call: ToolCall,
   glyph: string,
-  cwd: string | null,
+  ctx: DescribeContext,
 ): Described {
   const path = pathOf(call, "notebook_path");
   return {
     framed: true,
-    title: [...lead(glyph), bold("Notebook:"), { text: " " + rel(path, cwd) }],
-    intent: rel(path, cwd),
+    title: [
+      ...lead(glyph),
+      bold("Notebook:"),
+      { text: " " },
+      ...pathTitle(path, ctx),
+    ],
+    intent: rel(path, ctx.cwd),
     stats: [],
     sections: errorSection(call.output),
     path,
