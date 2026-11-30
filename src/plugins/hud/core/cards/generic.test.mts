@@ -69,6 +69,21 @@ void test("a stdout and stderr output draws stderr in the error tone", () => {
   assert.equal(rows.at(1)?.at(0)?.tone, "error");
 });
 
+void test("outputColor keeps the SGR colours of string and stdout/stderr output; absent stays plain", () => {
+  const out = { stdout: "\x1b[31mred\x1b[0m\n", stderr: "\x1b[32mgo\x1b[0m\n" };
+  const on = { ...ctx, outputColor: true };
+  const coloured = generic(call({}, out), on).sections.at(1)?.rows ?? [];
+  assert.deepEqual(coloured.map(plain), ["red", "go"]);
+  assert.equal(coloured.at(0)?.at(0)?.fg, "ansi:red");
+  assert.equal(coloured.at(1)?.at(0)?.fg, "ansi:green");
+  const str = generic(call({}, "\x1b[34mb"), on).sections.at(1)?.rows ?? [];
+  assert.equal(str.at(0)?.at(0)?.fg, "ansi:blue");
+  const off = generic(call({}, out), ctx).sections.at(1)?.rows ?? [];
+  assert.deepEqual(off, [[{ text: "red" }], [{ text: "go", tone: "error" }]]);
+  const json = generic(call({}, { a: "\x1b[31m" }), on).sections.at(1)?.rows;
+  assert.ok(json?.every((r) => r.every((s) => s.fg === undefined)));
+});
+
 void test("other output is pretty JSON", () => {
   const d = generic(call({}, { a: 1 }), ctx);
   assert.deepEqual(d.sections.at(1)?.rows.map(plain), ["{", '  "a": 1', "}"]);

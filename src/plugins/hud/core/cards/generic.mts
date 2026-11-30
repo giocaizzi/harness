@@ -1,6 +1,7 @@
 // The card of any tool with no header of its own: its name, what its input asks (one dim row) and its output.
 import { isRecord } from "../look/record.mjs";
 import type { PathStyle } from "../headers/settings.mjs";
+import { colourRows } from "../look/sgr.mjs";
 import { rows } from "../look/text.mjs";
 import type {
   Described,
@@ -10,7 +11,7 @@ import type {
   ToolCall,
 } from "../look/types.mjs";
 
-// What a header knows beyond the call. `home`, `commandMeta` and `pathStyle` are optional: absent, a header draws as
+// What a header knows beyond the call. `home`, `commandMeta`, `pathStyle` and `outputColor` are optional: absent, a header draws as
 // it did before them (paths relative to `cwd`, the Bash command as written).
 export interface DescribeContext {
   readonly cwd: string | null;
@@ -18,6 +19,8 @@ export interface DescribeContext {
   readonly home?: string | null;
   readonly commandMeta?: boolean;
   readonly pathStyle?: PathStyle;
+  // Keep the SGR colours of a command's output (look/sgr.mts); absent, the output is plain.
+  readonly outputColor?: boolean;
 }
 
 // The input fields that say what a call is about, in the order they are tried.
@@ -53,20 +56,27 @@ function intentOf(input: unknown): string {
   return text.length > JSON_MAX ? `${text.slice(0, JSON_MAX - 1)}…` : text;
 }
 
-const toLines = (text: string, tone?: "error"): Line[] =>
-  rows(text).map((t) => [tone ? { text: t, tone } : { text: t }]);
+const toLines = (text: string, tone?: "error", colour = false): Line[] =>
+  colour
+    ? colourRows(text, tone)
+    : rows(text).map((t) => [tone ? { text: t, tone } : { text: t }]);
 
-function outputRows(output: unknown): Line[] {
-  if (typeof output === "string") return toLines(output);
+function outputRows(output: unknown, colour: boolean): Line[] {
+  if (typeof output === "string") return toLines(output, undefined, colour);
   if (
     isRecord(output) &&
     (typeof output.stdout === "string" || typeof output.stderr === "string")
   ) {
     return [
-      ...toLines(typeof output.stdout === "string" ? output.stdout : ""),
+      ...toLines(
+        typeof output.stdout === "string" ? output.stdout : "",
+        undefined,
+        colour,
+      ),
       ...toLines(
         typeof output.stderr === "string" ? output.stderr : "",
         "error",
+        colour,
       ),
     ];
   }
@@ -82,7 +92,7 @@ export function generic(call: ToolCall, ctx: DescribeContext): Described {
   if (call.output !== undefined) {
     sections.push({
       label: "Output",
-      rows: outputRows(call.output),
+      rows: outputRows(call.output, ctx.outputColor === true),
       keep: "tail",
     });
   }

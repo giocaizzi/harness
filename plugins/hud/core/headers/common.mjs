@@ -1,6 +1,7 @@
 // Small helpers the per-tool headers share: narrowing `unknown` tool input and output, paths relative to the
 // session's cwd, and the few spans every title is built from.
 import { isRecord } from "../look/record.mjs";
+import { colourRows } from "../look/sgr.mjs";
 import { rows } from "../look/text.mjs";
 export { isRecord };
 export const field = (v, key) => isRecord(v) ? v[key] : undefined;
@@ -32,7 +33,10 @@ export const accent = (label) => ({
 });
 export const bold = (label) => ({ text: label, bold: true });
 export const dim = (s) => ({ text: s, dim: true });
-export const textRows = (s, tone) => rows(s).map((t) => (tone ? [{ text: t, tone }] : [{ text: t }]));
+// Output rows; with `colour` the output's own SGR colours are kept (look/sgr.mts), `tone` as the base.
+export const textRows = (s, tone, colour = false) => colour
+    ? colourRows(s, tone)
+    : rows(s).map((t) => (tone ? [{ text: t, tone }] : [{ text: t }]));
 // An errored call's output is its message as a string.
 export function errorSection(output, label) {
     if (typeof output !== "string")

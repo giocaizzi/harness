@@ -4,5 +4,6 @@ export function headerSettings(options) {
         enabled: bool(options.toolHeaders, true),
         commandMeta: bool(options.toolCommandMeta, true),
         pathStyle: options.toolPathStyle === "relative" ? "relative" : "repo",
+        outputColor: bool(options.toolOutputColor, true),
     };
 }

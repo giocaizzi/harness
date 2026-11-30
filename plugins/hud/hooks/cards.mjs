@@ -107,6 +107,7 @@ export function registerCards(on, options) {
       home,
       commandMeta: headers.commandMeta,
       pathStyle: headers.pathStyle,
+      outputColor: headers.outputColor,
     };
     const d = (headers.enabled ? describe(call, ctx) : null) ?? generic(call, ctx);
     const hunks = d.patch?.length ? d.patch : null;

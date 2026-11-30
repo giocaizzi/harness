@@ -7,6 +7,7 @@ void test("defaults: headers, command annotations and repo paths on", () => {
     enabled: true,
     commandMeta: true,
     pathStyle: "repo",
+    outputColor: true,
   });
 });
 
@@ -16,8 +17,14 @@ void test("valid values are kept", () => {
       toolHeaders: false,
       toolCommandMeta: false,
       toolPathStyle: "relative",
+      toolOutputColor: false,
     }),
-    { enabled: false, commandMeta: false, pathStyle: "relative" },
+    {
+      enabled: false,
+      commandMeta: false,
+      pathStyle: "relative",
+      outputColor: false,
+    },
   );
 });
 
@@ -27,7 +34,8 @@ void test("wrong types fall back", () => {
       toolHeaders: "no",
       toolCommandMeta: 0,
       toolPathStyle: "absolute",
+      toolOutputColor: "yes",
     }),
-    { enabled: true, commandMeta: true, pathStyle: "repo" },
+    { enabled: true, commandMeta: true, pathStyle: "repo", outputColor: true },
   );
 });
