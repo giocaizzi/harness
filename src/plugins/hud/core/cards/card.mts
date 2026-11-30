@@ -2,7 +2,8 @@
 // adapter draws. `cardRows` lays a card out as Lines at a fixed width, the one layout the adapter draws; `cardLines` is
 // its plain text, which the golden tests read.
 import { duration } from "../format/display.mjs";
-import { cut, plain, width } from "../look/text.mjs";
+import { num } from "../headers/common.mjs";
+import { fit, plain, width } from "../look/text.mjs";
 import type {
   CallStatus,
   Described,
@@ -120,33 +121,61 @@ const FILL: Record<CallStatus, Tone> = {
 const heading = (d: Described): Line =>
   d.stats.length ? [...d.title, { text: " " }, ...d.stats] : d.title;
 
-// Elapsed time, once known; a running call shows it from its first second on.
-function timing(call: ToolCall): Line {
-  const ms = call.elapsedMs;
-  if (ms === null || (call.status === "running" && ms < 1000)) return [];
-  return [{ text: `⏱ ${duration(ms)}`, dim: true }];
-}
-
-export function card(d: Described, call: ToolCall, cfg: CardSettings): Card {
-  const sections = d.sections.map((s) => ({
-    ...(s.label === undefined ? {} : { label: s.label }),
-    rows: collapse(s.rows, s.keep, cfg.rows),
-  }));
-  return {
-    tone: TONE[call.status],
-    ...(cfg.fill ? { fill: FILL[call.status] } : {}),
-    top: heading(d),
-    sections,
-    bottom: timing(call),
-  };
-}
-
 const STATUS_TONE: Record<CallStatus, Tone> = {
   ok: "success",
   error: "error",
   running: "claude",
   interrupted: "warning",
 };
+
+// A timeout limit: whole minutes as `2m`, whole seconds under a minute as `45s`, else as a duration.
+export function limitText(ms: number): string {
+  if (ms % 60_000 === 0) return `${String(ms / 60_000)}m`;
+  if (ms < 60_000 && ms % 1000 === 0) return `${String(ms / 1000)}s`;
+  return duration(ms);
+}
+
+// Elapsed time, once known (a running call shows it from its first second on), over the call's timeout when the
+// settings ask for it and the input carries one.
+function timing(call: ToolCall, cfg: CardSettings): Line {
+  const ms = call.elapsedMs;
+  if (ms === null || (call.status === "running" && ms < 1000)) return [];
+  const limit = cfg.timeout ? num(call.input, "timeout") : null;
+  const over = limit !== null && limit > 0 ? `/${limitText(limit)}` : "";
+  return [{ text: `⏱ ${duration(ms)}${over}`, dim: true }];
+}
+
+// The card of a call. With a neutral fail frame, a failed or interrupted call keeps the ok tone and opens its top
+// with the status mark in the status tone; with `state` the frame takes the status tone, as before.
+export function card(
+  d: Described,
+  call: ToolCall,
+  cfg: CardSettings,
+  glyphs?: Glyphs,
+): Card {
+  const neutral =
+    cfg.failFrame === "neutral" &&
+    (call.status === "error" || call.status === "interrupted");
+  const mark = neutral && glyphs ? glyphs.status(call.status) : "";
+  const top: Line = mark
+    ? [
+        { text: mark, tone: STATUS_TONE[call.status] },
+        { text: " " },
+        ...heading(d),
+      ]
+    : heading(d);
+  const sections = d.sections.map((s) => ({
+    ...(s.label === undefined ? {} : { label: s.label }),
+    rows: collapse(s.rows, s.keep, cfg.rows),
+  }));
+  return {
+    tone: neutral ? TONE.ok : TONE[call.status],
+    ...(cfg.fill ? { fill: FILL[call.status] } : {}),
+    top,
+    sections,
+    bottom: timing(call, cfg),
+  };
+}
 
 // An unframed block: one row of status, title and stats, then the sections' rows.
 export function compact(
@@ -167,7 +196,7 @@ export function compact(
   return out;
 }
 
-// An edge of the frame `size` cells wide: corner, hairline, the label (keeping its own tones), hairline to the far
+// An edge of the frame `size` cells wide: corner, hairline, the label (keeping its own tones; shrinkable spans shrink before it is cut), hairline to the far
 // corner. Edges and borders take the card's tone.
 function edge(
   left: string,
@@ -179,7 +208,7 @@ function edge(
 ): Line {
   if (!label.length)
     return [{ text: left + f.h.repeat(Math.max(0, size - 2)) + right, tone }];
-  const cutLabel = cut(label, Math.max(0, size - 8));
+  const cutLabel = fit(label, Math.max(0, size - 8));
   const fill = Math.max(1, size - 7 - width(cutLabel));
   return [
     { text: `${left}${f.h.repeat(3)} `, tone },
@@ -190,7 +219,7 @@ function edge(
 
 function body(line: Line, f: Frame, size: number, tone: Tone): Line {
   const inner = Math.max(0, size - 4);
-  const text = cut(line, inner);
+  const text = fit(line, inner);
   return [
     { text: `${f.v} `, tone },
     ...text,
