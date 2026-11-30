@@ -23,7 +23,7 @@ Commit mode sees Actions runs only; the final block says so when the commit has 
 | 2 | usage | usage |
 | 3 | a required check failed (log tail printed first) | a run or job failed |
 | 4 | branch behind its base, or a merge conflict | n/a |
-| 5 | `gh` missing, or a `gh` call failed 3 times in a row (rate-limit errors back off and never count) | same |
+| 5 | `gh` missing, or a `gh` call failed 3 times in a row (rate-limit errors back off and never count) | same; also `git rev-parse HEAD` failing for `--commit` without a target |
 | 124 | timed out (the line names pending checks, or the jobs still running) | timed out |
 
 ## Output

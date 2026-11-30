@@ -198,7 +198,12 @@ void test("a failure that the re-read after 5 s clears (a retry) is still report
 void test("a log that cannot be fetched is said so, not fatal", async () => {
   const { h } = setup([wf(7, "completed", [failing(1)], "failure")]);
   assert.equal(await go(h, config(run7)), 3);
-  assert.ok(h.out.includes("--- full log: not saved (log unavailable) ---"));
+  assert.ok(
+    h.out.some((l) =>
+      /^--- full log: not saved \(log unavailable(: .+)?\) ---$/.test(l),
+    ),
+    h.out.join("\n"),
+  );
 });
 
 void test("three rate-limit errors in a row back off 15 s each and do not count", async () => {

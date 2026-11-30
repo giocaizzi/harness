@@ -50,16 +50,23 @@ export async function failureSections(
   for (const { run, job } of failures) {
     if (!job || seen.has(job.id)) continue;
     seen.add(job.id);
-    const res = await ctx.call("gh api", [
+    const path = `repos/${repo.slug}/actions/jobs/${String(job.id)}/logs`;
+    // A log holds ANSI colours, which recent gh refuses to print without this flag (sanitize strips them); an
+    // older gh that does not know the flag gets the call again without it.
+    let res = await ctx.call("gh api", [
       ...apiArgs(repo),
-      `repos/${repo.slug}/actions/jobs/${String(job.id)}/logs`,
+      "--allow-escape-sequences",
+      path,
     ]);
+    if (res.code !== 0 && /unknown flag/.test(res.stderr))
+      res = await ctx.call("gh api", [...apiArgs(repo), path]);
     const name = sanitize(job.name, 120);
     if (res.code !== 0) {
+      const why = sanitize(res.stderr.trim().split("\n").pop() ?? "", 200);
       sections.push({
         job: name,
         lines: [],
-        where: "not saved (log unavailable)",
+        where: `not saved (log unavailable${why ? `: ${why}` : ""})`,
       });
       continue;
     }
