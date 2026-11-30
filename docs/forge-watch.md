@@ -49,11 +49,11 @@ Once a failure is known, the 5 s re-read and each log fetch have their own 30 s 
 
 ## Events and what they replace
 
-Each wait listens to GitHub events with `gh event listen` and re-reads the state after every event or timeout, polling as the fallback.
+The PR and review waits listen to GitHub events with `gh event listen` and re-read the state after every event or listener timeout, polling as the fallback; the run and commit waits poll.
 
 | Wait | Mode | gh events | Replaces |
 |---|---|---|---|
-| A PR to end (merged, closed, failed check, behind, conflict) | `--pr` | PR state, merge-conflict and check-suite events, plus `state.changed` | `gh pr checks --watch`, a sleep and poll loop on `gh pr view`, a bare `gh event listen` |
+| A PR to end (merged, closed, failed check, behind, conflict) | `--pr` | `com.github.pull_request.{state.changed,head.changed,merge_conflict,check_suite.status.changed}.v1` | `gh pr checks --watch`, a sleep and poll loop on `gh pr view`, a bare `gh event listen` |
 | A PR's checks | `--pr` (step view) | the same; the head's runs and jobs are read from the REST API | `gh pr checks --watch`, `gh run watch` |
 | A workflow run | `--run` | none: polls the REST API | `gh run watch`, a poll loop on `gh run view` |
 | A commit's CI | `--commit` | none: polls the REST API | `gh run watch` per run, a poll loop on `gh run list` |
