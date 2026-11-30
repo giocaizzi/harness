@@ -125,6 +125,8 @@ export function colourRows(text, tone) {
         const body = /^\x1b\[([0-9;]*)m$/.exec(m[0])?.[1];
         if (body === undefined)
             continue;
+        if (body.length > MAX_PARAMS * (MAX_DIGITS + 1))
+            continue;
         const params = body.split(";");
         if (params.length > MAX_PARAMS || params.some((p) => p.length > MAX_DIGITS))
             continue;

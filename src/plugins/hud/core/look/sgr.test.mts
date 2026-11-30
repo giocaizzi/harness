@@ -19,6 +19,15 @@ void test("16, bright, 256 and truecolour foregrounds are kept", () => {
   assert.deepEqual(one(`${E}[38;2;1;2;3mb`), [{ text: "b", fg: "#010203" }]);
 });
 
+void test("a parameter list over the bound is skipped before it is split", () => {
+  assert.deepEqual(one(`${E}[31m${E}[${";".repeat(5_000_000)}mx`), [
+    { text: "x", fg: "ansi256(1)" },
+  ]);
+  assert.deepEqual(one(`${E}[${";".repeat(5_000_000)}mx`), [{ text: "x" }]);
+  const atBound = Array(32).fill("1").join(";");
+  assert.deepEqual(one(`${E}[${atBound}mx`), [{ text: "x", bold: true }]);
+});
+
 void test("attributes and their partial resets", () => {
   assert.deepEqual(one(`${E}[1ma${E}[2mb${E}[22mc`), [
     { text: "a", bold: true },
