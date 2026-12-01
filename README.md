@@ -29,7 +29,7 @@ Works with [Claude Code](https://code.claude.com/), [GitHub Copilot CLI](https:/
 | [`dev-tools`](plugins/dev-tools/README.md) | General development tooling — git, GitHub, conventional commits, semantic versioning. |
 | [`guard`](plugins/guard/README.md) | Guardrail hooks for every harness — skill enforcer, commit-title guard, host guard, pip deny, risky-command ask, `make check` on stop. |
 | [`hud`](plugins/hud/README.md) | Heads-up display — token-weather band and pane, PR and CI strip, tool-naming spinner (Claude Code); status line for Claude Code and pi; running subagents in opencode's TUI; reply rewrites: clickable references, paths, commits and URLs, work-item states, pass/fail, masked secrets, local times (Claude Code in colour, pi); OMP-style tool cards, concise tool rows, diff gutter, markdown and code frame styling and a Catppuccin theme (Claude Code). |
-| [`mesh`](plugins/mesh/README.md) | Session mesh — the coding-agent sessions on one machine register, find peers, message one or broadcast, and are removed on close; messages reach the model at its next turn boundary. No daemon. |
+| [`mesh`](plugins/mesh/README.md) | Session mesh — the coding-agent sessions on one machine register, find peers, message one or broadcast, and are removed on close; messages reach the model at its next turn boundary, and a direct message wakes an idle Claude Code, OMP or pi session (capped). No daemon. |
 | [`sounds`](plugins/sounds/README.md) | Toasts and configurable sounds for limits, context, cache expiry and every way a turn ends (Claude Code; pi, Codex and opencode with the default clips). |
 
 Each plugin's README lists the skills, agents and hooks it ships.

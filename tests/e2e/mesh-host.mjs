@@ -5,8 +5,11 @@
 //   {"op":"cli","args":["list"]}                              run the agent CLI as a child, the way a shell tool does
 //   {"op":"event","name":"before_agent_start","args":[...]}   fire an in-process extension handler (pi, OMP, opencode);
 //                                                              the reply carries its return `value` and the (possibly mutated) `args`
+//   {"op":"wake-start","key":"w1","payload":{...}}            start Claude's wake hook (`asyncRewake`) as a background child
+//   {"op":"wake-wait","key":"w1","ms":5000}                   its exit code and stderr, or `{"running":true}` past `ms`
+//   {"op":"sent"}                                             what the in-process extension sent with `sendMessage` (taken)
 // `--kind=<claude|codex|antigravity>` hosts command hooks; `--kind=<omp|pi|opencode>` loads that adapter in-process.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
@@ -17,9 +20,25 @@ import piExtension from "../../plugins/mesh/adapters/pi.mjs";
 const root = join(fileURLToPath(new URL("../../plugins/mesh/", import.meta.url)));
 const kind = process.argv.find((a) => a.startsWith("--kind="))?.slice(7) ?? "claude";
 const handlers = new Map();
+const sent = [];
 const capture = {
     on: (name, fn) => void handlers.set(name, fn),
+    sendMessage: (message, options) => {
+        sent.push({ message, options });
+    },
 };
+const wakes = new Map();
+function startWake(key, payload) {
+    const child = spawn(process.execPath, [join(root, "hooks", "wake.mjs"), "--harness=claude"], { cwd: process.env.MESH_E2E_CWD, stdio: ["pipe", "ignore", "pipe"] });
+    let err = "";
+    child.stderr.on("data", (chunk) => (err += chunk.toString("utf8")));
+    child.stdin.end(JSON.stringify(payload ?? {}));
+    wakes.set(key, new Promise((resolve) => {
+        child.on("close", (code) => {
+            resolve({ code: code ?? -1, err });
+        });
+    }));
+}
 if (kind === "omp")
     ompExtension(capture);
 if (kind === "pi")
@@ -71,6 +90,26 @@ async function answer(command) {
         // `args` comes back too: opencode's hooks answer by mutating the output object they are given.
         return { value: value ?? null, args };
     }
+    if (command.op === "wake-start") {
+        startWake(String(command.key), command.payload);
+        return { started: true };
+    }
+    if (command.op === "wake-wait") {
+        const pending = wakes.get(String(command.key));
+        if (pending === undefined)
+            return { error: "no such wake" };
+        const ms = typeof command.ms === "number" ? command.ms : 5000;
+        return Promise.race([
+            pending,
+            new Promise((resolve) => {
+                setTimeout(() => {
+                    resolve({ running: true });
+                }, ms);
+            }),
+        ]);
+    }
+    if (command.op === "sent")
+        return sent.splice(0);
     return { error: "unknown op" };
 }
 process.stdout.write(`${JSON.stringify({ ready: true, pid: process.pid })}\n`);

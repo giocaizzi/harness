@@ -70,4 +70,37 @@ export const DEFAULT_LIMITS: Limits = {
   maxDeliverChars: 8000,
 };
 
+/** How often a session may be woken by peer mail: per rolling hour, per peer per hour, and the gap between two. */
+export interface WakeCaps {
+  maxPerHour: number;
+  maxPerPeer: number;
+  minGapMs: number;
+}
+
+export const DEFAULT_WAKE_CAPS: WakeCaps = {
+  maxPerHour: 6,
+  maxPerPeer: 3,
+  minGapMs: 60_000,
+};
+
+/** One wake: when, and the senders whose direct mail caused it. */
+export interface WakeRecord {
+  at: number;
+  from: string[];
+}
+
+/** `wake/<id>.json`: the wakes of the last hour and the caps the session's watcher applies. */
+export interface WakeState {
+  version: typeof SCHEMA_VERSION;
+  caps: WakeCaps;
+  wakes: WakeRecord[];
+}
+
+/** `wake/<id>.lock`: the one watcher process of a command-hook session. */
+export interface WakeLock {
+  version: typeof SCHEMA_VERSION;
+  pid: number;
+  pidStartedAt: number | null;
+}
+
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };

@@ -7,6 +7,7 @@
 
 import {
   chmodSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -24,12 +25,19 @@ import {
   parseMessageName,
 } from "../core/ids.mjs";
 import { admit, takeCount, textOf } from "../core/policy.mjs";
-import { parseEntry, parseMessage } from "../core/schema.mjs";
+import {
+  parseEntry,
+  parseMessage,
+  parseWakeLock,
+  parseWakeState,
+} from "../core/schema.mjs";
 import {
   DEFAULT_LIMITS,
   type Limits,
   type MeshMessage,
   type SessionEntry,
+  type WakeLock,
+  type WakeState,
 } from "../core/types.mjs";
 
 export type StoreFailure =
@@ -74,6 +82,7 @@ export interface StoreOptions {
 export class MeshStore {
   readonly sessionsDir: string;
   readonly inboxDir: string;
+  readonly wakeDir: string;
   private readonly limits: Limits;
   private readonly now: () => number;
 
@@ -83,6 +92,7 @@ export class MeshStore {
   ) {
     this.sessionsDir = join(root, "sessions");
     this.inboxDir = join(root, "inbox");
+    this.wakeDir = join(root, "wake");
     this.limits = options.limits ?? DEFAULT_LIMITS;
     this.now = options.now ?? Date.now;
   }
@@ -99,7 +109,12 @@ export class MeshStore {
     try {
       const store = new MeshStore(root, options);
       mkdirSync(root, { recursive: true, mode: 0o700 });
-      for (const dir of [root, store.sessionsDir, store.inboxDir]) {
+      for (const dir of [
+        root,
+        store.sessionsDir,
+        store.inboxDir,
+        store.wakeDir,
+      ]) {
         if (dir !== root) mkdirSync(dir, { recursive: true, mode: 0o700 });
         const st = lstatSync(dir);
         if (st.isSymbolicLink() || !st.isDirectory()) {
@@ -156,10 +171,12 @@ export class MeshStore {
     );
   }
 
-  /** Remove a session's entry, then its inbox. */
+  /** Remove a session's entry, then its inbox and its wake files. */
   removeSession(id: string): void {
     rmSync(this.entryFile(id), { force: true });
     rmSync(join(this.inboxDir, id), { recursive: true, force: true });
+    rmSync(this.wakeFile(id), { force: true });
+    rmSync(this.lockFile(id), { force: true });
   }
 
   /**
@@ -197,6 +214,16 @@ export class MeshStore {
       } else if (this.olderThan(dir, STRAY_TEMP_MS)) {
         rmSync(dir, { recursive: true, force: true });
       }
+    }
+    // Wake files of a session that is gone (`<id>.json`, `<id>.lock`, a temp file), once they are old.
+    for (const name of this.list(this.wakeDir)) {
+      const id = name.replace(/\.(json|lock)$/, "");
+      const file = join(this.wakeDir, name);
+      if (
+        (name.startsWith(".") || !kept.has(id)) &&
+        this.olderThan(file, STRAY_TEMP_MS)
+      )
+        rmSync(file, { force: true });
     }
     return removed;
   }
@@ -286,6 +313,121 @@ export class MeshStore {
     for (const name of names)
       rmSync(join(this.inboxOf(id), name), { force: true });
     return names.length;
+  }
+
+  /** The messages pending for a session, oldest first, left in place; an unreadable file is skipped. */
+  peek(id: string): MeshMessage[] {
+    const dir = this.inboxOf(id);
+    return this.pending(id).flatMap((name) => {
+      const message = this.readJson(join(dir, name), (raw) => {
+        const result = parseMessage(raw);
+        return result.ok ? result.value : null;
+      });
+      return message === null ? [] : [message];
+    });
+  }
+
+  /** A session's inbox directory, created (0700) when missing, so a watcher has something to watch. */
+  ensureInbox(id: string): string {
+    const dir = this.inboxOf(id);
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
+
+  // ---- wake ----
+
+  private wakeFile(id: string): string {
+    return join(this.wakeDir, `${id}.json`);
+  }
+
+  private lockFile(id: string): string {
+    return join(this.wakeDir, `${id}.lock`);
+  }
+
+  /** The session's wake state, or null when missing or malformed (a bad file never blocks a wake decision). */
+  readWake(id: string): WakeState | null {
+    return this.readJson(this.wakeFile(id), (raw) => {
+      const parsed = parseWakeState(raw);
+      return parsed.ok ? parsed.value : null;
+    });
+  }
+
+  writeWake(id: string, state: WakeState): void {
+    this.atomicWrite(this.wakeFile(id), JSON.stringify(state));
+  }
+
+  /**
+   * Take the session's watcher lock for `holder`: true when taken, false when a live watcher holds it. A lock whose
+   * holder `isLive` rejects, or that does not parse, is stale and replaced. The file is written whole and linked into
+   * place, so the claim is atomic and a reader never sees half a lock. A stale lock is moved aside with one rename
+   * and checked after the move: if what was moved is not the lock judged stale (another watcher replaced it in
+   * between), it is linked back, so two watchers racing over one stale lock never both hold it.
+   */
+  lockWake(
+    id: string,
+    holder: WakeLock,
+    isLive: (lock: WakeLock) => boolean,
+  ): boolean {
+    const file = this.lockFile(id);
+    const scratch = (): string =>
+      join(
+        this.wakeDir,
+        `.tmp-${String(process.pid)}-${Math.random().toString(16).slice(2, 10)}`,
+      );
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const tmp = scratch();
+      try {
+        writeFileSync(tmp, JSON.stringify(holder), { mode: 0o600 });
+        linkSync(tmp, file);
+        return true;
+      } catch (error) {
+        if (!isCode(error, "EEXIST")) throw error;
+      } finally {
+        rmSync(tmp, { force: true });
+      }
+      const seen = this.lockText(file);
+      const current = this.readLock(id);
+      if (current !== null && isLive(current)) return false;
+      const aside = scratch();
+      try {
+        renameSync(file, aside);
+      } catch (error) {
+        if (!isCode(error, "ENOENT")) throw error;
+        continue;
+      }
+      try {
+        if (this.lockText(aside) !== seen) {
+          // Not the lock judged stale: put it back (unless yet another watcher took the name meanwhile).
+          try {
+            linkSync(aside, file);
+          } catch (error) {
+            if (!isCode(error, "EEXIST")) throw error;
+          }
+        }
+      } finally {
+        rmSync(aside, { force: true });
+      }
+    }
+    return false;
+  }
+
+  /** A lock file's content, normalised, for comparing a lock before and after a move (null when unreadable). */
+  private lockText(file: string): string | null {
+    return this.readJson(file, (raw) => JSON.stringify(raw));
+  }
+
+  /** The lock's holder, or null when there is none or it is unreadable. */
+  readLock(id: string): WakeLock | null {
+    return this.readJson(this.lockFile(id), (raw) => {
+      const parsed = parseWakeLock(raw);
+      return parsed.ok ? parsed.value : null;
+    });
+  }
+
+  /** Release the lock if `pid` still holds it (a watcher judged stale may have been replaced). */
+  unlockWake(id: string, pid: number): void {
+    if (this.readLock(id)?.pid === pid)
+      rmSync(this.lockFile(id), { force: true });
   }
 
   // ---- files ----

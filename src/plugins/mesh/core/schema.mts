@@ -10,6 +10,10 @@ import {
   type MeshMessage,
   type Parsed,
   type SessionEntry,
+  type WakeCaps,
+  type WakeLock,
+  type WakeRecord,
+  type WakeState,
 } from "./types.mjs";
 
 const ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
@@ -135,3 +139,61 @@ export function parseMessage(raw: unknown): Parsed<MeshMessage> {
 /** `accept`, `hold` or `refuse`, or null for any other word. */
 export const parseInbound = (value: string): Inbound | null =>
   INBOUND_MODES.find((mode) => mode === value) ?? null;
+
+/** A count or a duration in a wake file: a whole number, not negative. */
+const isCount = (value: unknown): value is number =>
+  isFiniteNumber(value) && Number.isInteger(value) && value >= 0;
+
+/** At most this many wake records are read: the hour cap never needs more, and a padded file stays cheap. */
+const MAX_WAKE_RECORDS = 1000;
+
+/** Parse `JSON.parse` output into a session's wake state (`wake/<id>.json`). */
+export function parseWakeState(raw: unknown): Parsed<WakeState> {
+  if (!isRecord(raw)) return fail("wake state is not an object");
+  if (raw.version !== SCHEMA_VERSION) return fail("unsupported wake version");
+  const { caps, wakes } = raw;
+  if (
+    !isRecord(caps) ||
+    !isCount(caps.maxPerHour) ||
+    !isCount(caps.maxPerPeer) ||
+    !isCount(caps.minGapMs)
+  ) {
+    return fail("wake caps are not counts");
+  }
+  if (!Array.isArray(wakes) || wakes.length > MAX_WAKE_RECORDS) {
+    return fail("wake records are not a list");
+  }
+  const records: WakeRecord[] = [];
+  for (const wake of wakes as unknown[]) {
+    if (!isRecord(wake) || !isFiniteNumber(wake.at)) {
+      return fail("wake record has no time");
+    }
+    if (!Array.isArray(wake.from) || !wake.from.every(isSafeId)) {
+      return fail("wake record senders are not ids");
+    }
+    records.push({ at: wake.at, from: [...wake.from] });
+  }
+  const parsedCaps: WakeCaps = {
+    maxPerHour: caps.maxPerHour,
+    maxPerPeer: caps.maxPerPeer,
+    minGapMs: caps.minGapMs,
+  };
+  return {
+    ok: true,
+    value: { version: SCHEMA_VERSION, caps: parsedCaps, wakes: records },
+  };
+}
+
+/** Parse `JSON.parse` output into a watcher lock (`wake/<id>.lock`). */
+export function parseWakeLock(raw: unknown): Parsed<WakeLock> {
+  if (!isRecord(raw)) return fail("wake lock is not an object");
+  if (raw.version !== SCHEMA_VERSION) return fail("unsupported lock version");
+  const { pid, pidStartedAt } = raw;
+  if (!isFiniteNumber(pid) || !Number.isInteger(pid) || pid < 1) {
+    return fail("wake lock pid is not a process id");
+  }
+  if (pidStartedAt !== null && !isFiniteNumber(pidStartedAt)) {
+    return fail("wake lock pidStartedAt is not a time");
+  }
+  return { ok: true, value: { version: SCHEMA_VERSION, pid, pidStartedAt } };
+}

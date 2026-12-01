@@ -10,3 +10,8 @@ export const DEFAULT_LIMITS = {
     maxDeliverMessages: 10,
     maxDeliverChars: 8000,
 };
+export const DEFAULT_WAKE_CAPS = {
+    maxPerHour: 6,
+    maxPerPeer: 3,
+    minGapMs: 60_000,
+};
