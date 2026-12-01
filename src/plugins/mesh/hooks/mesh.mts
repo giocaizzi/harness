@@ -5,56 +5,9 @@
 
 import { pathToFileURL } from "node:url";
 
-import { handleCommand } from "../adapters/command.mjs";
+import { handleCommand, harnessOf } from "../adapters/command.mjs";
 import { openMesh } from "../runtime/create.mjs";
-
-const HARNESSES = new Set([
-  "claude",
-  "copilot",
-  "vscode",
-  "codex",
-  "antigravity",
-]);
-const STDIN_DEADLINE_MS = 3000;
-
-function readPayload(): Promise<string> {
-  return new Promise((resolve) => {
-    if (process.stdin.isTTY) {
-      resolve("");
-      return;
-    }
-    const chunks: Buffer[] = [];
-    const finish = (): void => {
-      clearTimeout(timer);
-      // Past the deadline the listener and the handle must not keep the hook alive.
-      process.stdin.removeAllListeners();
-      process.stdin.pause();
-      process.stdin.unref();
-      resolve(Buffer.concat(chunks).toString("utf8"));
-    };
-    const timer = setTimeout(finish, STDIN_DEADLINE_MS);
-    process.stdin.on("data", (chunk: Buffer) => chunks.push(chunk));
-    process.stdin.on("end", finish);
-    process.stdin.on("error", finish);
-  });
-}
-
-/** The harness the hook runs for: `--harness=`, else what the plugin environment says (the guard's convention). */
-export function harnessOf(
-  argv: readonly string[],
-  env: NodeJS.ProcessEnv,
-): string {
-  const flag = argv
-    .find((arg) => arg.startsWith("--harness="))
-    ?.slice("--harness=".length)
-    .toLowerCase();
-  if (flag !== undefined && HARNESSES.has(flag)) return flag;
-  // Copilot CLI sets the Claude variables too (it runs Claude-format plugins), so its own come first.
-  if (env.COPILOT_PLUGIN_DATA !== undefined) return "copilot";
-  if (env.CLAUDE_PLUGIN_DATA !== undefined) return "claude";
-  if (env.CLAUDE_PLUGIN_ROOT !== undefined) return "vscode";
-  return "claude";
-}
+import { readPayload } from "../runtime/stdin.mjs";
 
 async function main(): Promise<void> {
   if (process.env.HARNESS_MESH === "off") return;

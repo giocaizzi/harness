@@ -8,6 +8,7 @@ import { resolveTarget } from "../core/resolve.mjs";
 import { isSafeId, isValidName } from "../core/schema.mjs";
 import { matchesTopic, topicFilter, } from "../core/topic.mjs";
 import { SCHEMA_VERSION, } from "../core/types.mjs";
+import { afterWake, decideWake, formatWake, wakeLimited, } from "../core/wake.mjs";
 export class Mesh {
     store;
     probe;
@@ -126,7 +127,7 @@ export class Mesh {
         };
         const result = this.channel.deliver(peer, message, this.newSeq());
         return result.ok
-            ? { ok: true, to: peer, messageId: result.value }
+            ? { ok: true, to: peer, messageId: result.value, wakeLimited: false }
             : { ok: false, reason: result.reason, detail: result.detail };
     }
     /** Send `text` to the live peer `query` names (an id, a name or a unique id prefix). */
@@ -146,12 +147,18 @@ export class Mesh {
                 reason: me.kind === "found" && me.entry.id === fromId ? "self" : "no-target",
             };
         }
-        return this.put(from, target.entry, {
+        const sent = this.put(from, target.entry, {
             to: target.entry.id,
             topic: "direct",
             text,
             contextId,
         });
+        return sent.ok
+            ? {
+                ...sent,
+                wakeLimited: wakeLimited(this.store.readWake(sent.to.id), fromId, this.now()),
+            }
+            : sent;
     }
     /** Fan `text` out to every live peer the filter matches: a message copy in each inbox, no shared state. */
     broadcast(fromId, text, request = {}) {
@@ -208,5 +215,41 @@ export class Mesh {
             }),
             count: drained.messages.length,
         };
+    }
+    /** Whether `id` should be woken now: its inbound mode, its pending mail and its wakes of the last hour decide. */
+    wakeVerdict(id, caps) {
+        const entry = this.store.readEntry(id);
+        if (entry === null)
+            return { wake: false, reason: "gone" };
+        if (this.store.pending(id).length === 0) {
+            return { wake: false, reason: "no-direct" };
+        }
+        return decideWake({
+            inbound: entry.inbound,
+            pending: this.store.peek(id),
+            wakes: this.store.readWake(id)?.wakes ?? [],
+            caps,
+            now: this.now(),
+        });
+    }
+    /**
+     * Wake `id` when the caps allow: drain its mail as for a prompt and record the wake. The text is what the woken
+     * session reads ("" when it is not woken). A wake that cannot be recorded still delivers: the mail is already taken.
+     */
+    wake(id, caps) {
+        const verdict = this.wakeVerdict(id, caps);
+        if (!verdict.wake)
+            return { text: "", verdict };
+        const received = this.receive(id, "prompt");
+        if (received.count === 0) {
+            return { text: "", verdict: { wake: false, reason: "no-direct" } };
+        }
+        try {
+            this.store.writeWake(id, afterWake(this.store.readWake(id), caps, verdict.from, this.now()));
+        }
+        catch {
+            // an unrecorded wake only loosens the caps once; the mail must still reach the session
+        }
+        return { text: formatWake(received.text), verdict };
     }
 }

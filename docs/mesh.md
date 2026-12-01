@@ -1,20 +1,20 @@
 # mesh
 
-A harness-neutral way for the coding-agent sessions on one machine to find each other and talk. Each session registers when it starts, lists its peers, messages one or broadcasts, receives what peers send at its next turn boundary, and is removed when it closes. There is no daemon, no server and no subscription state: the whole mesh is files in one per-user directory, and every harness reaches it through the hooks or extension API it already has. Shipped by the `mesh` plugin ([README](../plugins/mesh/README.md)); per-harness support: [compatibility.md](compatibility.md#mesh).
+A harness-neutral way for the coding-agent sessions on one machine to find each other and talk. Each session registers when it starts, lists its peers, messages one or broadcasts, receives what peers send at its next turn boundary, and is removed when it closes; on Claude Code, OMP and pi a direct message also wakes an idle session ([Wake](#wake)). There is no daemon, no server and no subscription state: the whole mesh is files in one per-user directory, and every harness reaches it through the hooks or extension API it already has. Shipped by the `mesh` plugin ([README](../plugins/mesh/README.md)); per-harness support: [compatibility.md](compatibility.md#mesh).
 
 ## Architecture
 
 | Path (under `plugins/mesh/`) | Role                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `core/`                      | Pure logic, no `fs`, `os` or `process`: the file schemas and their validation (`schema`, `types`), ids and message file names (`ids`), the liveness decision over injected facts (`liveness`), topic filters (`topic`), target resolution (`resolve`), the size, rate and inbox caps (`policy`), the text a session reads (`format`), and the Antigravity hook group (`antigravity`). Node tests beside each module.                       |
-| `runtime/`                   | Node I/O with no harness knowledge. `store` is the only module that touches the mesh directory; `mesh` holds the use-cases (register, send, broadcast, receive) over the store, a process probe and a clock it is given; `process` and `git` run commands through an injected runner; `join` turns a session's facts into a registry entry; `cli` is the command runner behind the agent CLI; `paths` and `create` assemble the live mesh. |
-| `adapters/`                  | One host's wire format. `command` (Claude Code, Copilot CLI, VS Code, Codex, Antigravity: a JSON payload on stdin, one JSON answer on stdout), `omp`, `pi` and `opencode` (extension APIs, through `inprocess`, which owns the session lifecycle).                                                                                                                                                                                         |
-| `hooks/`                     | The thin files hosts name by path: `hooks.json`, `mesh.mjs` (the command hook), `omp.mjs`, `pi.mjs`, `opencode.mjs`.                                                                                                                                                                                                                                                                                                                       |
+| `core/`                      | Pure logic, no `fs`, `os` or `process`: the file schemas and their validation (`schema`, `types`), ids and message file names (`ids`), the liveness decision over injected facts (`liveness`), topic filters (`topic`), target resolution (`resolve`), the size, rate and inbox caps (`policy`), the wake decision and its caps (`wake`), the text a session reads (`format`), and the Antigravity hook group (`antigravity`). Node tests beside each module. |
+| `runtime/`                   | Node I/O with no harness knowledge. `store` is the only module that touches the mesh directory; `mesh` holds the use-cases (register, send, broadcast, receive, wake) over the store, a process probe and a clock it is given; `waker` watches one inbox and wakes its session; `process` and `git` run commands through an injected runner; `join` turns a session's facts into a registry entry; `cli` is the command runner behind the agent CLI; `stdin` reads a hook's payload; `paths` and `create` assemble the live mesh. |
+| `adapters/`                  | One host's wire format. `command` (Claude Code, Copilot CLI, VS Code, Codex, Antigravity: a JSON payload on stdin, one JSON answer on stdout), `claude-wake` (Claude Code's `asyncRewake` watcher), `omp`, `pi` and `opencode` (extension APIs, through `inprocess`, which owns the session lifecycle and the in-process wake). |
+| `hooks/`                     | The thin files hosts name by path: `hooks.json`, `mesh.mjs` (the command hook), `wake.mjs` (Claude Code's wake hook), `omp.mjs`, `pi.mjs`, `opencode.mjs`. |
 | `skills/mesh/`               | `SKILL.md` (when and how to message, and the rules) and `scripts/mesh.mjs`, the agent CLI.                                                                                                                                                                                                                                                                                                                                                 |
 
 Authored in `src/plugins/mesh/**/*.mts` and emitted to the paths above by `make build`. `make lint` enforces the layers: `core` imports nothing above it, `runtime` imports no adapter or entry, adapters import no entry.
 
-Delivery sits behind `DeliveryChannel` (`runtime/mesh.mts`), a one-method interface the use-cases declare for what they need; the inbox directory is the only implementation in v1. Faster paths (Claude Code's own inbox socket, OMP's `agent://<pid>` messaging) are not implemented; each would be one more `DeliveryChannel` passed to `Mesh`, with no change to the use-cases.
+Delivery sits behind `DeliveryChannel` (`runtime/mesh.mts`), a one-method interface the use-cases declare for what they need; the inbox directory is the only implementation. Faster paths (Claude Code's own inbox socket, OMP's `agent://<pid>` messaging) are not implemented; each would be one more `DeliveryChannel` passed to `Mesh`, with no change to the use-cases. Waking does not need one: each harness's own plugin watches its own inbox ([Wake](#wake)).
 
 ## The directory
 
@@ -24,6 +24,8 @@ Delivery sits behind `DeliveryChannel` (`runtime/mesh.mts`), a one-method interf
 mesh/
   sessions/<id>.json                 one registry entry per live session
   inbox/<id>/<ts>-<seq>-<from>.json  one file per pending message
+  wake/<id>.json                     the session's wakes of the last hour and its caps
+  wake/<id>.lock                     Claude Code: the session's one watcher process
 ```
 
 Every write goes to a temp file in the same directory and is renamed into place, so a reader sees a whole file or none.
@@ -60,6 +62,15 @@ Shaped like an A2A Message.
 
 The file name sorts in send order: a zero-padded `sentAt`, a random hex `seq`, the sender. The sender and send time are read from the name, so a rate check reads no file.
 
+### Wake state (`wake/<id>.json`) and lock (`wake/<id>.lock`)
+
+| File             | Fields |
+| ---------------- | ------ |
+| `wake/<id>.json` | `version` `1`; `caps` (`maxPerHour`, `maxPerPeer`, `minGapMs`: the caps of the session's watcher, so a sender reads them too); `wakes`, a list of `{ at, from }`, the time of a wake and the senders whose direct mail caused it, pruned to the last hour on each write and read up to 1000 records. |
+| `wake/<id>.lock` | `version` `1`, `pid`, `pidStartedAt`: the watcher process that holds the session (Claude Code only). Written whole and linked into place, so taking it is atomic. |
+
+Both are validated by hand in `core/schema.mts`, written 0600 through a temp file, read only as regular files up to 64 KiB, and go with the session (`SessionEnd`, a sweep). A missing or malformed state file counts as no wakes; a malformed lock, or one whose holder is dead (pid gone, or a recycled pid with another start time), is stale and replaced.
+
 ## Behaviour
 
 **Register and remove.** Command-hook harnesses register on `SessionStart` and remove the entry and inbox on `SessionEnd`; a session that missed its start (a resumed one) is enrolled by its next prompt or tool event. OMP and pi register on `session_start` and remove on `session_shutdown`; opencode registers when its plugin loads. Every in-process adapter also removes the entry at process exit, which covers a terminal closed without a quit event (opencode has no session-quit event at all). Antigravity has no start or end hook: its `PreToolUse` hook enrols the session at its first tool call, and a closed session is removed by the sweep. A subagent never registers: OMP's child (`ctx.agent.kind` is `sub`), pi's `subagent` child (it carries `GUARD_PARENT_SESSION`) and opencode's child sessions share their parent's entry.
@@ -82,13 +93,39 @@ The file name sorts in send order: a zero-padded `sentAt`, a random hex `seq`, t
 | opencode 2                               | `ctx.session.hook("prompt")` puts the mail ahead of the prompt text                   | `ctx.session.hook("context")` adds it to the next model request                                                                                                                                                                                                                                                                                |
 | Antigravity                              | —                                                                                     | `Stop` answers `continue` with the mail as the reason, so a turn about to end takes one more turn to read it. `PreToolUse` only enrols the session and never answers: an `allow` would pre-approve a tool call the guard asks about. Checked live (Antigravity with a Claude model): the session enrolled and the mail was read after the turn |
 
-A `Stop` hook cannot inject context in Claude-format harnesses, and answering one with a block would wake an idle session, which v1 does not do: mail waits for the next prompt or tool call.
+A `Stop` hook cannot inject context in Claude-format harnesses, and answering one with a block would wake the session with no way to say why. Claude Code is woken another way ([Wake](#wake)); on the others mail waits for the next prompt or tool call.
 
 **Inbound modes.** `accept` delivers. `hold` keeps the mail, says "N messages are held" on a prompt and nothing mid-turn, and `mesh read` still hands it over. `refuse` drops what arrives and tells a sender.
 
 **Delivery is at most once.** A drain reads a message and removes it; a drain that lost the race for a file skips it. A message is lost if its session dies between the drain and the model seeing it; there is no acknowledgement. OMP may repeat a `before_agent_start` for one prompt when the host retries preparation, so the adapter returns the same message for the same prompt within 5 s.
 
 **Limits.** A body is at most 4000 characters (refused above), an inbox holds 50 (the oldest is dropped), a sender may have 10 messages pending in one inbox inside 60 s (refused until the recipient drains: the pending files are the rate record, so no clock file exists), and one delivery carries at most 10 messages and 8000 characters (the rest wait for the next). The check and the write are not one atomic step: two senders racing can overshoot a cap by a message.
+
+## Wake
+
+An idle session (waiting for its user) is woken when **direct** mail reaches its own inbox: its own plugin watches `inbox/<its id>/` and starts a turn in its own conversation, through the harness's documented API. A wake never opens or targets another session, never starts a process of another conversation, and adds no authority: the turn carries the same labelled `PEER INPUT (mesh)` block as any delivery, after one line that says peer mail arrived, is not from the user and implies no user request, and that the session may answer a question with `mesh send` but starts no other work, runs no other command and changes no file because of it. The line claims no turn state, because Claude Code's watcher cannot tell an idle session from a busy one: mail that lands mid-turn there still ends the watcher, reaches the model as a reminder and counts as a wake.
+
+| Harness | Wake | How |
+| ------- | ---- | --- |
+| Claude Code | yes (checked live) | A command hook with `asyncRewake: true` on `SessionStart`, `UserPromptSubmit` and `Stop` (`hooks/wake.mjs`). Claude runs it in the background; it takes the session's lock (`wake/<id>.lock`), watches the inbox, and on direct mail drains it, prints it on stderr and exits 2, which wakes Claude even when idle and shows the text as a system reminder. A second firing while a watcher runs exits 0 at once. Claude enforces the hook `timeout` (86400 s): the watcher leaves on its own a minute before it, on a signal, and when the session's entry or process is gone, releasing the lock each time; the next `UserPromptSubmit` or `Stop` arms a new one. Claude Code's private inbox socket and channels are not used. |
+| OMP | yes (checked live) | In the extension's process (`adapters/omp.mts`): on direct mail, when `ctx.isIdle()`, `pi.sendMessage` a custom message (`customType: mesh-peer-input`, `attribution: agent`, `display: true`) with `triggerTurn: true` and `deliverAs: "followUp"`. A busy session is not woken: its mail arrives mid-turn at the next `tool_result` as before, and the watcher looks again within 5 s. `followUp` never interrupts a running tool batch; `aside` was not taken because it ends a running interruptible `wait`, `steer` because it cuts into the run. |
+| pi | yes (checked live, scripted model) | The same in pi's extension (`adapters/pi.mts`): `pi.sendMessage` a custom message with `triggerTurn: true`, `deliverAs: "followUp"` (queued until the run has no more tool calls, if one started in between). `sendUserMessage` was not taken: it stores the peer's text as the user's own message and runs the `input` hook. A `subagent` child never arms. |
+| opencode | no | Blocked on the plugin API: opencode 2's plugin has no documented way to start a turn by itself ([#456](https://github.com/giocaizzi/harness/issues/456)). Mail waits for the next prompt or model request. |
+| Codex CLI | no | `codex queue --thread` could append to a thread from outside, but it is not probed; Codex hooks have no background mode, so the wake hooks are dropped from the generated `.generated/codex/hooks.json`. |
+| Copilot CLI, VS Code, Antigravity | no | No documented way for a plugin to start a turn. Copilot CLI and VS Code read the same `hooks.json`, have no `asyncRewake` and would wait on the hook, so `wake.mjs` arms only when the firing is positively Claude Code (`CLAUDE_PLUGIN_DATA` set and Copilot CLI's `COPILOT_PLUGIN_DATA` not, or `--harness=claude`) and returns at once otherwise, an undetected harness included. |
+
+**Watching.** `fs.watch` on the inbox directory, debounced (250 ms: a burst of messages is one check and one wake), with a 5 s poll behind it for the platforms and file systems where `fs.watch` misses events (network mounts, a directory replaced underneath it). A check reads the inbox once and either wakes, waits for the gap to pass (one timer, no loop), or does nothing; it never spins.
+
+**Rules.**
+
+- On by default. `HARNESS_MESH_WAKE=off` turns it off for the process (the harness's environment); `HARNESS_MESH=off` turns the whole mesh off.
+- Only `inbound: accept` wakes. `hold` and `refuse` never do.
+- Only direct mail wakes. A broadcast alone never does; one that is pending when direct mail wakes the session rides along in the same delivery.
+- Caps per session: at most 6 wakes in a rolling hour (`HARNESS_MESH_WAKE_MAX_PER_HOUR`), at most 3 of them caused by one sender (`HARNESS_MESH_WAKE_MAX_PER_PEER`), and at least 60 s between two (`HARNESS_MESH_WAKE_MIN_GAP_S`; mail inside the gap wakes the session once it has passed). Each takes a whole number (`0` for the hour or peer cap means never), at most 1000 for the two counts and 86400 for the gap (a larger value is taken as that bound); anything else keeps the default. The caps are the recipient's: its watcher records them in `wake/<id>.json`.
+- Past the hour or peer cap mail still lands and is delivered at the next prompt or tool call, as without waking. A sender whose message cannot wake the recipient for that reason gets a note from `mesh send`: "the recipient is rate-limited for wakes" (`wakeLimited: true` with `--json`).
+- **Loop guard.** Two sessions that answer each other wake each other. The peer cap stops it: each side is woken at most 3 times an hour by the other (and at most 6 times an hour in all), whatever the gap; after that a reply waits for a person to prompt the session.
+
+**Security.** A wake starts a turn nobody typed, so the peer's text is the turn's only input; it stays data. The preamble and the label say so, the model is told it may reply through the mesh and nothing more, and the harness's own permission layer still applies (checked live: Claude Code's auto mode refused a woken session's `mesh send` reply as an unsanctioned communication). The guard stays the backstop for risky commands. The wake state is in the per-user directory with the same ownership, link and size checks as the rest; a malformed or missing state or lock file never blocks or crashes a hook (it fails open: exit 0, no wake that time). The caps are advisory against a process of the same user: it can delete the state file, move the clock, or fire a late hook after `SessionEnd` that re-enrols the old id; they bound a loop between well-behaved sessions, not a hostile local process.
 
 ## Security model
 
@@ -103,10 +140,10 @@ The mesh is a trust boundary between **processes of one user**, not between user
 
 ## Limits
 
-- An idle session is not woken: its mail waits for the next prompt or tool call.
+- An idle session is woken only on Claude Code, OMP and pi, only by direct mail and only inside the caps ([Wake](#wake)); elsewhere mail waits for the next prompt or tool call. A Claude Code session idle for longer than the hook timeout (24 h after its last prompt or turn end) has no watcher until its next event.
 - Single machine, single user. No remote peers, no cross-user mesh.
 - A crashed session lingers until the next reader's sweep; `mesh sweep` forces it.
-- Verification: a real CLI with a real model for Claude Code, OMP, Copilot CLI, opencode 2 and Antigravity; pi and Codex through the scripted model in `tests/e2e/run.mts` (the mesh scenario; Codex's account was out of quota). VS Code has no headless path and was not run.
+- Verification: a real CLI with a real model for Claude Code, OMP, Copilot CLI, opencode 2 and Antigravity; pi and Codex through the scripted model in `tests/e2e/run.mts` (the mesh scenario, and for pi an idle session woken by direct mail; Codex's account was out of quota). VS Code has no headless path and was not run. Wake was checked live on Claude Code and OMP (a real model) and pi (installed in a throwaway prefix, scripted model): woken while idle, re-armed after a wake, not woken by a broadcast, under `hold`, with `HARNESS_MESH_WAKE=off` or past the peer cap; on Claude Code the hook timeout was checked with a 20 s copy of the hooks file.
 - Windows: no `ps`, so no start-time check (a recycled pid is trusted) and the parent process is taken as the harness. Ownership and mode checks do not apply. Not exercised on Windows in CI.
 - opencode: version 2 only (a default-exported plugin definition with `setup`); the plugin does not load on opencode 1. The `guard`, `sounds` and `hud` opencode plugins are still opencode 1 form and do not load on opencode 2: a separate change.
 - opencode mid-turn mail is appended to the next model request as a user message (a system part was tried first and a model did not read it).
@@ -126,14 +163,21 @@ The mesh is a trust boundary between **processes of one user**, not between user
 | Drain removes the file (at most once) instead of a `read/` folder    | The simplest correct choice: a claim by removal is race-safe, and mail is a hint to a session, not a ledger.                                                                                                                                                                                                                                                   |
 | Rate record is the pending files                                     | No extra state; a recipient that drains resets it.                                                                                                                                                                                                                                                                                                             |
 | Delivery behind `DeliveryChannel`                                    | Lets a harness-native fast path replace the inbox later without touching the use-cases.                                                                                                                                                                                                                                                                        |
-| No `Stop`-hook delivery                                              | It could only block, which wakes an idle session; v1 does not.                                                                                                                                                                                                                                                                                                 |
+| No `Stop`-hook delivery                                              | It could only block, which wakes the session with no context to say why. Claude Code wakes through `asyncRewake` instead. |
+| Each harness wakes its own session, from its own plugin              | The only documented ways to start a turn belong to the session itself (`asyncRewake`, `sendMessage`); reaching into another session (Claude Code's inbox socket, opening a process) would use another conversation's privileges. A watcher per session needs no daemon either. |
+| Wake on by default, capped                                           | A reply that waits for a person defeats the point of a message; the caps (6/h, 3/h per peer, 60 s gap) keep a loop or a noisy peer from spending a session's quota. |
+| Claude Code: one watcher per session behind a lock with a start time | Each hook firing is a new process; without the lock every prompt and turn end would add a watcher. The pid and start time tell a live holder from a dead or recycled one, so a killed watcher never blocks the next. |
+| Timeout 86400 s, the watcher leaves a minute early                   | Claude enforces an `asyncRewake` hook's timeout; leaving first releases the lock cleanly. A long timeout keeps an idle session wakeable longer; the next event re-arms it after that. |
+| OMP and pi: `followUp` with `triggerTurn`, only when idle            | Starts a turn when idle and never interrupts tools if a run began in between; a busy session reads its mail at the next tool result without spending a wake. |
+| A custom message, never a user message                               | The peer's text must not be stored as the user's prompt (pi's `sendUserMessage` would run the `input` hook and record it as the user's). |
+| Peer cap per sender, on top of the hour cap                          | The hour cap alone lets two sessions spend each other's whole budget; the peer cap stops a ping-pong at 3 and leaves room for other peers. |
 | Hand-written schema guards, no zod                                   | A plugin installs alone, without `node_modules`; emitted `.mjs` may import only node's own modules. A bundling step could bring a schema library in; `core/schema.mts` is the one place to replace.                                                                                                                                                            |
 
 ## Runbook
 
 ```bash
 MESH=${HARNESS_MESH_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/harness/mesh}
-ls "$MESH/sessions" "$MESH/inbox"        # who is registered, what is pending
+ls "$MESH/sessions" "$MESH/inbox" "$MESH/wake"   # who is registered, what is pending, wake state and watcher locks
 cat "$MESH/sessions/<id>.json"           # one entry
 node plugins/mesh/skills/mesh/scripts/mesh.mjs sweep   # remove entries of sessions that are gone
 rm -rf "$MESH"                           # reset the mesh: sessions re-register at their next event
@@ -151,7 +195,9 @@ node "<plugin root>/skills/mesh/scripts/mesh.mjs" send <id-of-B> "hello from A"
 | Symptom                                                         | Check                                                                                                                                                                                                                                                |
 | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list` shows nothing, `me` says the process is not in a session | Was the session started after the plugin was installed (a hook registers at start)? `HARNESS_MESH=off` in the environment? The harness's hooks trusted (Codex: `/hooks`)? A session that missed its start registers at its next prompt or tool call. |
-| A peer is listed but never answers                              | It is idle (mail waits for its next prompt or tool call), or `inbound` is `hold` (`mesh me` shows it).                                                                                                                                               |
+| A peer is listed but never answers                              | It is a harness without wake and idle (mail waits for its next prompt or tool call), `inbound` is `hold` (`mesh me` shows it), or its wake caps are spent (`mesh send` said "rate-limited for wakes"). |
+| An idle session is not woken by direct mail                     | `HARNESS_MESH_WAKE=off` in its harness's environment? `inbound` not `accept`? Caps spent (`cat "$MESH/wake/<id>.json"`)? Claude Code: is a watcher armed (`cat "$MESH/wake/<id>.lock"`, then `ps -p <pid>`)? None after 24 h idle: send it a prompt. OMP and pi: a busy session is woken only once idle. |
+| A session was woken by a peer                                   | By design, for direct mail inside the caps. `inbound hold` or `HARNESS_MESH_WAKE=off` stops it; the `HARNESS_MESH_WAKE_*` variables lower the caps. |
 | `the mesh directory is not safe to use`                         | The directory is a link, owned by another user or not a directory: remove it or set `HARNESS_MESH_DIR`.                                                                                                                                              |
 | A session stays listed after it closed                          | Its pid is still alive (a leaked child) or a platform without `ps` (Windows). `mesh sweep` removes dead ones; delete the entry by hand otherwise.                                                                                                    |
 | `several sessions share this process`                           | Two sessions run in one host process: `--as <id>`.                                                                                                                                                                                                   |
@@ -159,9 +205,10 @@ node "<plugin root>/skills/mesh/scripts/mesh.mjs" send <id-of-B> "hello from A"
 
 Probing a harness from this checkout: set `HARNESS_MESH_DIR` to a throwaway directory so the probe neither sees nor pollutes the real mesh, plus the guard probe switches in [AGENTS.md](../AGENTS.md#hooks-the-guard-plugin).
 
-## Follow-ups (not in v1)
+## Follow-ups
 
-- Claude Code's own inbox socket and OMP's `agent://<pid>` messaging as `DeliveryChannel`s (instant delivery, and a way to wake an idle session).
+- Claude Code's own inbox socket and OMP's `agent://<pid>` messaging as `DeliveryChannel`s (instant delivery).
+- Wake on opencode once its plugin API can start a turn ([#456](https://github.com/giocaizzi/harness/issues/456)); probe Codex's `codex queue --thread`.
 - A bundled schema library for the two file schemas.
 - Windows start-time checks (`wmic`/PowerShell) and an ancestor walk.
 - A `Stop`-time summary of unread mail.

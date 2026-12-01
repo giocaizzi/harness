@@ -651,6 +651,83 @@ async function meshScenario(
   return failures;
 }
 
+// The mesh wake on pi: an idle pi (RPC mode, no prompt sent) is woken by a direct message alone. A peer (mesh-drop.mjs,
+// run from outside) sends it mail; pi's extension must start a turn by itself, and the scripted model's request must
+// carry the labelled peer message.
+async function piWakeScenario(
+  env: Record<string, string>,
+  cwd: string,
+  root: string,
+): Promise<string[]> {
+  const meshDir = join(root, "mesh-wake");
+  mkdirSync(meshDir, { recursive: true, mode: 0o700 });
+  const m = await mock("echo woke", root);
+  piModels(env, m.port);
+  const runEnv = {
+    ...env,
+    PWD: cwd,
+    HARNESS_MESH_DIR: meshDir,
+    HARNESS_MESH_WAKE: "",
+    GUARD_RULES: "-stop-check,-lifecycle",
+  };
+  const [exe = "", ...pre] = cli("pi");
+  const child = spawn(
+    exe,
+    [...pre, "--mode", "rpc", "--no-session", "--model", "mock/mock"],
+    { env: runEnv, cwd, windowsHide: true },
+  );
+  let stdout = "";
+  child.stdout.on("data", (d: Buffer) => {
+    stdout += d.toString("utf8");
+  });
+  const until = async (ok: () => boolean, ms: number): Promise<boolean> => {
+    for (const end = Date.now() + ms; Date.now() < end;) {
+      if (ok()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+    return ok();
+  };
+  const failures: string[] = [];
+  try {
+    const sessions = join(meshDir, "sessions");
+    const joined = await until(
+      () =>
+        existsSync(sessions) &&
+        readdirSync(sessions).some((f) => f.startsWith("pi-")),
+      30_000,
+    );
+    if (!joined) {
+      failures.push("mesh wake: the idle pi never joined the mesh");
+      return failures;
+    }
+    const drop = join(REPO, "tests", "e2e", "mesh-drop.mjs");
+    spawnSync(process.execPath, [drop, "WAKE-PI-7"], {
+      env: runEnv,
+      cwd,
+      encoding: "utf8",
+    });
+    await until(() => stdout.includes('"type":"agent_end"'), 60_000);
+    const woken = m
+      .entries()
+      .some(
+        (e) =>
+          e.prompt.includes("PEER INPUT (mesh)") &&
+          e.prompt.includes("WAKE-PI-7"),
+      );
+    if (!woken) {
+      failures.push(
+        `mesh wake: the idle pi was not woken by direct mail\n${stdout.slice(-600)}`,
+      );
+    }
+  } finally {
+    child.stdin.end();
+    if (!(await until(() => child.exitCode !== null, 10_000))) child.kill();
+    m.stop();
+    rmSync(join(root, "mock.jsonl"), { force: true });
+  }
+  return failures;
+}
+
 async function check(name: string): Promise<string[]> {
   const h = HARNESSES[name];
   const exp = EXPECT[name];
@@ -795,6 +872,7 @@ async function check(name: string): Promise<string[]> {
     }
     if (name === "copilot" || name === "codex" || name === "pi")
       failures.push(...(await meshScenario(h, env, cwd, root)));
+    if (name === "pi") failures.push(...(await piWakeScenario(env, cwd, root)));
     if (name === "opencode") {
       const configHome = env.XDG_CONFIG_HOME ?? "";
       const tui = JSON.parse(
