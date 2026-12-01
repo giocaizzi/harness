@@ -107,6 +107,8 @@ export function registerCards(on, options) {
       home,
       commandMeta: headers.commandMeta,
       pathStyle: headers.pathStyle,
+      // A command's own colours stand down under the monochrome switches, like the markdown look.
+      outputColor: headers.outputColor && options.colour !== false && !(await $.env.get("NO_COLOR")),
     };
     const d = (headers.enabled ? describe(call, ctx) : null) ?? generic(call, ctx);
     const hunks = d.patch?.length ? d.patch : null;

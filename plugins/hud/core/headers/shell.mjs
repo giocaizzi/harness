@@ -24,9 +24,10 @@ export function bash(call, glyph, ctx) {
             ];
     }
     const sections = [{ rows: head, keep: "head" }];
+    const colour = ctx.outputColor === true;
     const out = [
-        ...textRows(text(call.output, "stdout") ?? ""),
-        ...textRows(text(call.output, "stderr") ?? "", "error"),
+        ...textRows(text(call.output, "stdout") ?? "", undefined, colour),
+        ...textRows(text(call.output, "stderr") ?? "", "error", colour),
     ];
     if (field(call.output, "interrupted") === true)
         out.push([dim("interrupted")]);

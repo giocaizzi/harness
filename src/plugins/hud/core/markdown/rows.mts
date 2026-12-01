@@ -1,8 +1,8 @@
 // The reply's markdown drawn the OMP way: headings, list items, quotes and rules in the theme's accent colours,
-// inline code in `success`. Pure: it takes markup's element builders and draws one source line per call (tables and
+// inline code in `permission` with `colors`, `success` without. Pure: it takes markup's element builders and draws one source line per call (tables and
 // fences are markup's and the adapter's).
 import { inline } from "../markup.mjs";
-import type { ElementBuilders } from "../markup.mjs";
+import type { ElementBuilders, InlineLook } from "../markup.mjs";
 import type { Tone } from "../look/types.mjs";
 
 type Props = Record<string, unknown>;
@@ -14,6 +14,14 @@ const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 
 const RULE_MAX = 80;
 const CODE: Props = { color: "success" satisfies Tone };
+const PLAIN: InlineLook = { code: CODE };
+// With `colors`: bold and italic in `remember`, link labels in `permission`, inline code in `permission`: Claude Code
+// draws inline code with the theme's `permission` key (#b1b9f9 on its built-in dark theme), so this matches it exactly.
+const COLORED: InlineLook = {
+  code: { color: "permission" satisfies Tone },
+  strong: { color: "remember" satisfies Tone },
+  link: { color: "permission" satisfies Tone },
+};
 
 // A hanging row: a marker, then the text in a column of its own, so a wrapped line stays under the text.
 const hanging = (
@@ -37,11 +45,12 @@ const hanging = (
 export function markdownRows(
   el: ElementBuilders,
   columns: number,
+  colors = false,
 ): (line: string) => unknown {
   // The source indents of the list levels seen in the list being drawn.
   let levels: number[] = [];
   const inl = (s: string, base: Props = {}): unknown[] =>
-    inline(s, el, base, CODE);
+    inline(s, el, base, colors ? COLORED : PLAIN);
 
   return (line) => {
     const h = HEADING.exec(line);

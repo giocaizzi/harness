@@ -95,6 +95,8 @@ export function collapse(
 export interface Card {
   readonly tone: Tone;
   readonly fill?: Tone;
+  // The tone of a section's label (`Output`, `Result`); untoned when absent.
+  readonly labelTone?: Tone;
   readonly top: Line;
   readonly sections: readonly {
     readonly label?: string;
@@ -103,19 +105,26 @@ export interface Card {
   readonly bottom: Line;
 }
 
-const TONE: Record<CallStatus, Tone> = {
+// With `colors` the finished frame is `inactive` (the OMP palette), else `subtle`.
+const tones = (colors: boolean): Record<CallStatus, Tone> => ({
   error: "error",
   interrupted: "warning",
   running: "claude",
-  ok: "subtle",
-};
+  ok: colors ? "inactive" : "subtle",
+});
 
-const FILL: Record<CallStatus, Tone> = {
-  running: "userMessageBackground",
+const fills = (colors: boolean): Record<CallStatus, Tone> => ({
+  running: colors ? "userMessageBackgroundHover" : "userMessageBackground",
   ok: "bashMessageBackgroundColor",
   error: "memoryBackgroundColor",
   interrupted: "memoryBackgroundColor",
-};
+});
+
+// A line's spans with neither a tone nor a raw colour take `tone`; the others keep theirs.
+const tint = (line: Line, tone: Tone): Line =>
+  line.map((sp) =>
+    sp.tone === undefined && sp.fg === undefined ? { ...sp, tone } : sp,
+  );
 
 // The title, then its stats after a space.
 const heading = (d: Described): Line =>
@@ -174,20 +183,29 @@ export function card(
     neutral && glyphs
       ? glyphs.status(call.status) || MARK_WORD[call.status]
       : "";
+  const heads = cfg.colors ? { ...d, title: tint(d.title, "claude") } : d;
   const top: Line = mark
     ? [
         { text: mark, tone: STATUS_TONE[call.status] },
         { text: " " },
-        ...heading(d),
+        ...heading(heads),
       ]
-    : heading(d);
-  const sections = d.sections.map((s) => ({
-    ...(s.label === undefined ? {} : { label: s.label }),
-    rows: collapse(s.rows, s.keep, cfg.rows),
-  }));
+    : heading(heads);
+  const sections = d.sections.map((s) => {
+    const rows = collapse(s.rows, s.keep, cfg.rows);
+    return {
+      ...(s.label === undefined ? {} : { label: s.label }),
+      rows:
+        cfg.colors && s.label !== undefined
+          ? rows.map((row) => tint(row, "inactive"))
+          : rows,
+    };
+  });
+  const TONE = tones(cfg.colors);
   return {
     tone: neutral ? TONE.ok : TONE[call.status],
-    ...(cfg.fill ? { fill: FILL[call.status] } : {}),
+    ...(cfg.fill ? { fill: fills(cfg.colors)[call.status] } : {}),
+    ...(cfg.colors ? { labelTone: "permission" as const } : {}),
     top,
     sections,
     bottom: timing(call, cfg),
@@ -250,7 +268,21 @@ export function cardRows(c: Card, f: Frame, size: number): Line[] {
   c.sections.forEach((s, i) => {
     if (s.label !== undefined || i > 0) {
       out.push(
-        edge(f.lt, f.rt, s.label ? [{ text: s.label }] : [], f, size, c.tone),
+        edge(
+          f.lt,
+          f.rt,
+          s.label
+            ? [
+                {
+                  text: s.label,
+                  ...(c.labelTone ? { tone: c.labelTone } : {}),
+                },
+              ]
+            : [],
+          f,
+          size,
+          c.tone,
+        ),
       );
     }
     for (const row of s.rows) out.push(body(row, f, size, c.tone));

@@ -121,3 +121,37 @@ void test("toTree with a look draws every line outside tables and fences", () =>
     "  {remember b u|Hi}\n \n{planMode|- }a\n{planMode|- }b",
   );
 });
+
+void test("colors: bold and italic are remember, link labels permission; off draws them plain", () => {
+  const on = markdownRows(el, 40, true);
+  const off = markdownRows(el, 40);
+  const src = "a **b** and *c* [d](https://x.io)";
+  assert.equal(
+    show(on(src)),
+    "a {remember b|b} and {remember i|c} {permission|d}".replace(
+      "{permission|d}",
+      "{permission|d}",
+    ),
+  );
+  assert.equal(show(off(src)), "a {b|b} and {i|c} d");
+});
+
+void test("colors: a heading or quote keeps its own colour", () => {
+  const on = markdownRows(el, 40, true);
+  assert.equal(show(on("## x **y**")), "{warning b|x {warning b|y}}");
+  assert.equal(
+    show(on("> a **b**")),
+    "{remember|│ }{remember i|a {remember b i|b}}",
+  );
+});
+
+void test("colors: inline code is permission, as Claude Code draws it; off keeps success", () => {
+  assert.equal(
+    show(markdownRows(el, 40, true)("run `ls` now")),
+    "run {permission|ls} now",
+  );
+  assert.equal(
+    show(markdownRows(el, 40, false)("run `ls` now")),
+    "run {success|ls} now",
+  );
+});

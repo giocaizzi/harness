@@ -22,6 +22,7 @@ const cfg: CardSettings = {
   fill: true,
   failFrame: "neutral",
   timeout: true,
+  colors: false,
 };
 
 const call = (
@@ -392,4 +393,111 @@ void test("the none glyph set marks a failed card with a word, so it shows with 
   assert.equal(plain(i.top), "interrupted Bash");
   assert.equal(i.top.at(0)?.tone, "warning");
   assert.equal(plain(card(described, call("ok"), bare, none).top), "Bash");
+});
+
+const palette: CardSettings = { ...cfg, colors: true };
+
+const outDescribed: Described = {
+  framed: true,
+  title: [
+    { text: "Bash", bold: true },
+    { text: "raw", fg: "#010203" },
+    { text: "x", tone: "error" },
+  ],
+  intent: "list",
+  stats: [{ text: "+1", dim: true }],
+  sections: [
+    { rows: lines("ls"), keep: "head" },
+    {
+      label: "Output",
+      rows: [
+        [
+          { text: "a" },
+          { text: "b", tone: "error" },
+          { text: "c", fg: "#090909" },
+          { text: "d", dim: true },
+        ],
+      ],
+      keep: "tail",
+    },
+  ],
+};
+
+void test("colors on: inactive frame, userMessageBackgroundHover running fill, and the other fills unchanged", () => {
+  const table: [CallStatus, string, string][] = [
+    ["error", "inactive", "memoryBackgroundColor"],
+    ["interrupted", "inactive", "memoryBackgroundColor"],
+    ["running", "claude", "userMessageBackgroundHover"],
+    ["ok", "inactive", "bashMessageBackgroundColor"],
+  ];
+  for (const [status, tone, fill] of table) {
+    const c = card(described, call(status), palette);
+    assert.equal(c.tone, tone);
+    assert.equal(c.fill, fill);
+  }
+  // a real failure keeps the error frame
+  assert.equal(
+    card(described, call("error"), { ...palette, failFrame: "state" }).tone,
+    "error",
+  );
+});
+
+void test("colors on: the title is claude, but tones, raw colours, stats and the mark are left alone", () => {
+  const g = glyphs("unicode");
+  const c = card(outDescribed, call("error"), palette, g);
+  const top = c.top;
+  const by = (t: string) => top.find((s) => s.text === t);
+  assert.equal(by("Bash")?.tone, "claude");
+  assert.equal(by("raw")?.tone, undefined);
+  assert.equal(by("raw")?.fg, "#010203");
+  assert.equal(by("x")?.tone, "error");
+  assert.equal(by("+1")?.tone, undefined);
+  assert.equal(top[0]?.tone, "error");
+});
+
+void test("colors off: the title, labels and output are untoned", () => {
+  const c = card(outDescribed, call("ok"), cfg);
+  assert.equal(c.top[0]?.tone, undefined);
+  assert.equal(c.labelTone, undefined);
+  assert.equal(c.sections[1]?.rows[0]?.[0]?.tone, undefined);
+  const rows = cardRows(c, frame("round"), 30);
+  assert.ok(rows.flat().every((s) => s.text !== "Output" || !s.tone));
+});
+
+void test("colors on: labelled output is inactive, unlabelled rows are not, tones and fg stay", () => {
+  const c = card(outDescribed, call("ok"), palette);
+  const row = c.sections[1]?.rows[0] ?? [];
+  assert.deepEqual(
+    row.map((s) => s.tone),
+    ["inactive", "error", undefined, "inactive"],
+  );
+  assert.equal(row[3]?.dim, true);
+  assert.equal(c.sections[0]?.rows[0]?.[0]?.tone, undefined);
+});
+
+void test("colors on: the collapse marker is inactive", () => {
+  const d: Described = {
+    ...outDescribed,
+    sections: [
+      { label: "Output", rows: lines("1", "2", "3", "4"), keep: "tail" },
+    ],
+  };
+  const c = card(d, call("ok"), palette);
+  assert.equal(c.sections[0]?.rows[0]?.[0]?.tone, "inactive");
+});
+
+void test("colors on: the section label is permission, and survives a spread card", () => {
+  const c = card(outDescribed, call("ok"), palette);
+  const spread = { ...c, sections: [...c.sections] };
+  const rows = cardRows(spread, frame("round"), 30);
+  const label = rows.flat().find((s) => s.text === "Output");
+  assert.equal(label?.tone, "permission");
+});
+
+void test("compact is unchanged by colors", () => {
+  const g = glyphs("unicode");
+  assert.deepEqual(
+    compact(outDescribed, call("ok"), palette, g),
+    compact(outDescribed, call("ok"), cfg, g),
+  );
 });
