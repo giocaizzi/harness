@@ -687,5 +687,17 @@
   ["watch -n 30 'gh pr checks 5'", "deny:forge-wait-watch", "G56", "review #487 r2: watch with its command quoted"],
   ["foreach ($i in 1..10) { gh run view 1; Start-Sleep 5 }", "deny:forge-wait-loop", "G56", "review #487 r2: a PowerShell foreach poll"],
   ["do { gh pr checks 5; Start-Sleep 5 } until ($LASTEXITCODE -eq 0)", "deny:forge-wait-loop", "G56", "review #487 r2: a PowerShell do-until poll"],
-  ["for t in a b; do gh api graphql -f query='mutation { resolveReviewThread(input:{threadId:\"x\"}) { clientMutationId } }'; sleep 1; done", "allow", "G56", "review #487 r2: a graphql mutation is a write, not a forge read"]
+  ["for t in a b; do gh api graphql -f query='mutation { resolveReviewThread(input:{threadId:\"x\"}) { clientMutationId } }'; sleep 1; done", "allow", "G56", "review #487 r2: a graphql mutation is a write, not a forge read"],
+  ["timeout 0 gh event listen --resource u --event e.v1", "deny:forge-wait-listen", "G57", "review #487 r2: timeout 0 is no deadline"],
+  ["timeout 0s gh event listen --resource u --event e.v1", "deny:forge-wait-listen", "G57", "review #487 r2: timeout 0s is no deadline"],
+  ["gtimeout 600 gh event listen --resource u --event e.v1", "allow", "G57", "review #487 r2: gtimeout is an outer deadline"],
+  ["gh event listen --resource u --event e.v1 &>log --timeout 5", "allow", "G57", "review #487 r2: the & of &> does not end the args"],
+  ["gh event listen --resource u --event e.v1 >&2 --timeout 5", "allow", "G57", "review #487 r2: the & of >&2 does not end the args"],
+  ["gh api graphql -f query='mutation { x }'; sleep 1m", "allow", "G57", "review #487 r2: a graphql mutation is not a read for the sleep rule"],
+  ["gh api graphql -f query='{ viewer { login } }'; sleep 1m", "deny:forge-wait-sleep", "G57", "review #487 r2: a read-only graphql query is a read"],
+  ["watch \"gh run view 1\"", "deny:forge-wait-watch", "G57", "review #487 r2: watch with its command in double quotes"],
+  ["foreach ($i in 1..10) { Write-Host $i; Start-Sleep 5 }", "allow", "G57", "review #487 r2: a PowerShell loop with no forge read"],
+  ["bash -c 'while true; do gh pr view 5; sleep 5; done'", "deny:forge-wait-loop", "G57", "review #487 r2: a loop inside a shell -c payload"],
+  ["while true; do echo \"done\"; gh pr view 5; sleep 5; done", "deny:forge-wait-loop", "G57", "review #487 r2: a quoted done is not the end of the loop"],
+  ["while true; do date > done.txt; gh pr view 5; sleep 5; done", "deny:forge-wait-loop", "G57", "review #487 r2: a redirect to done.txt is not the end of the loop"]
 ]

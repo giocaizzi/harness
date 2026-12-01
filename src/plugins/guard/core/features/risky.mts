@@ -16,6 +16,7 @@ import {
   safeRemoteDelete,
   safeRemoval,
 } from "./deletes.mjs";
+import { forgeRead, pollLoop, watchRead } from "./poll-loop.mjs";
 import { leaseCurrent, leaseProtected, leaseTargets } from "./lease-push.mjs";
 import type {
   PipelinePart,
@@ -73,16 +74,24 @@ export const riskyMatch = (r: RiskyRule, command: string) =>
     : riskyRe(r).test(matchable(command, { injected: !r.skipInjected })) &&
       (!r.raw || new RegExp(r.raw, "i").test(command));
 
+const CHECKS: Record<NonNullable<DenyRule["check"]>, (c: string) => boolean> = {
+  "poll-loop": pollLoop,
+  "watch-read": watchRead,
+  "sleep-read": forgeRead,
+};
+const denyHit = (r: DenyRule, command: string) =>
+  new RegExp(r.match, "i").test(matchable(command)) &&
+  (!r.check || CHECKS[r.check](command));
+
 // The deny rule a command hits, so adapters gather repo facts (the Python manager) only when one applies.
 export const deniedBy = (
   command: string,
   rules: GuardRules,
   toggles: Partial<Record<RuleId, boolean>> = {},
 ): DenyRule | undefined =>
-  hit(
-    (rules.deny ?? []).filter((r) => toggles[r.toggle ?? "python"] !== false),
-    command,
-  );
+  (rules.deny ?? [])
+    .filter((r) => toggles[r.toggle ?? "python"] !== false)
+    .find((r) => denyHit(r, command));
 // Where the denied command runs, relative to the cwd ('' for the cwd itself): `cd <uv repo> && pip install x` is
 // judged by that repo's manager. Null when it cannot be known (an unfollowed cd) or it runs on another host.
 export function deniedDir(

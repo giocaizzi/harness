@@ -1,17 +1,12 @@
 // Rule data for the shared engine. Plain module (not JSON) so a Claude Code mod can import it.
 import type { GuardRules } from "./types.mjs";
-// A forge read: what a hand-rolled poll repeats.
-const FORGE_READ =
-  "gh\\s+(?:pr\\s+(?:view|checks|status)|run\\s+(?:view|list))\\b|gh\\s+api\\b[^;&|\\n]*\\b(?:pulls|graphql|actions/runs|check-runs|commits/[^\\s/;&|]+/status)\\b";
 // A help flag among the command's own words: reading the help is not a wait.
 const NOT_HELP = "(?![^;&|\\n]*\\s(?:--help|-h)(?![\\w-]))";
 // The events of a PR wait (`forge-watch --pr` listens to all four).
 const PR_EVENT =
   "com\\.github\\.pull_request\\.(?:state\\.changed|head\\.changed|merge_conflict|check_suite\\.status\\.changed)\\.v1";
 // What follows `gh event listen` on its line; the `&` of `2>&1` does not end it.
-const LISTEN_ARGS = "(?:[^;&|\\n]|(?<=>)&(?=\\d))*";
-// Up to the end of the loop (`done`), so a read or sleep after it does not count.
-const IN_LOOP = "(?:(?!\\bdone\\b)[\\s\\S])*?";
+const LISTEN_ARGS = "(?:[^;&|\\n]|(?<=>)&(?=\\d)|&(?=>))*";
 const USE =
   "forge-watch.mjs of dev-tools' land skill (`node <land skill dir>/scripts/forge-watch.mjs";
 export const rules: GuardRules = {
@@ -351,15 +346,10 @@ export const rules: GuardRules = {
     },
     {
       id: "forge-wait-loop",
-      // The sleep and the read both sit in the loop (its condition or body, up to `done`).
+      // A prefilter (a loop keyword, a sleep, gh); `check` reads the command's loops, nesting and quotes included.
       match:
-        "(?:^|[;&|(\\n]\\s*)(?:while|until|for)\\s(?=" +
-        IN_LOOP +
-        "\\bsleep\\b)(?=" +
-        IN_LOOP +
-        "\\b(?:" +
-        FORGE_READ +
-        "))",
+        "^(?=[\\s\\S]*\\b(?:while|until|for|select|foreach|do)\\b)(?=[\\s\\S]*\\bsleep\\b)(?=[\\s\\S]*\\bgh\\b)",
+      check: "poll-loop",
       toggle: "forge-wait",
       why:
         "A while, until or for loop that sleeps and reads the forge is a hand-rolled wait: it has no verdict and can spin forever. Use " +
@@ -368,7 +358,9 @@ export const rules: GuardRules = {
     },
     {
       id: "forge-wait-watch",
-      match: "(?:^|[;&|(\\n]\\s*)watch\\s[^;&|\\n]*\\b(?:" + FORGE_READ + ")",
+      // `check` reads the command words, quoted or not (`watch 'gh pr checks 5'`).
+      match: "(?:^|[;&|(\\n]\\s*)watch\\s",
+      check: "watch-read",
       toggle: "forge-wait",
       why:
         "`watch` re-runs a forge read until someone stops it: no verdict and no deadline. Use " +
@@ -378,9 +370,8 @@ export const rules: GuardRules = {
     {
       id: "forge-wait-sleep",
       match:
-        "^(?=[\\s\\S]*\\bsleep\\s+(?:\\d{2,}(?:\\.\\d+)?[smhd]?|[1-9](?:\\.\\d+)?[mhd]|0?\\.[2-9]\\d*m|0?\\.\\d+[hd])(?![\\w.]))(?=[\\s\\S]*\\b(?:" +
-        FORGE_READ +
-        "))",
+        "^(?=[\\s\\S]*\\bsleep\\s+(?:\\d{2,}(?:\\.\\d+)?[smhd]?|[1-9](?:\\.\\d+)?[mhd]|0?\\.[2-9]\\d*m|0?\\.\\d+[hd])(?![\\w.]))(?=[\\s\\S]*\\bgh\\b)",
+      check: "sleep-read",
       toggle: "forge-wait",
       why:
         "A `sleep` of 10 seconds or more chained with a forge read (`gh pr view`, `gh pr checks`, `gh pr status`, `gh run view`, `gh run list`, `gh api`) is a poll by hand. Use " +
@@ -391,7 +382,7 @@ export const rules: GuardRules = {
       id: "forge-wait-listen",
       // An outer `timeout <n>` bounds it; `--timeout` may sit anywhere in its words, `--timeout=30m` too.
       match:
-        "(?<!\\btimeout\\s+(?:-\\S+\\s+(?:[\\w.]+\\s+)?)*[\\d.]+[smhd]?\\s+)\\bgh\\s+event\\s+listen\\b" +
+        "(?<!\\bg?timeout\\s+(?:-\\S+\\s+(?:[\\w.]+\\s+)?)*(?!0+(?:\\.0*)?[smhd]?\\s)[\\d.]+[smhd]?\\s+)\\bgh\\s+event\\s+listen\\b" +
         NOT_HELP +
         "(?!" +
         LISTEN_ARGS +

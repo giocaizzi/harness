@@ -198,6 +198,8 @@ export interface StackRule {
 export interface DenyRule {
   id: string;
   match: string;
+  // A named pure predicate on the command as written, run after `match` (a prefilter on the matchable text).
+  check?: "poll-loop" | "watch-read" | "sleep-read";
   // The toggle that switches this deny off; a rule without one follows `python`.
   toggle?: RuleId;
   when?: string;

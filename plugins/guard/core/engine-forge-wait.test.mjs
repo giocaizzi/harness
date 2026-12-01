@@ -33,6 +33,32 @@ void test("forge-wait: each wait by hand is denied and names forge-watch", () =>
             "timeout 5 gh event listen --event e.v1 && gh event listen --event e.v1",
             /--timeout/,
         ],
+        [
+            'until [ "$(gh pr view 5 --json state -q .state)" = MERGED ]; do sleep 5; done',
+            /--review <n>/,
+        ],
+        [
+            "while true; do for pr in 1 2; do gh pr view $pr; done; sleep 5; done",
+            /--review <n>/,
+        ],
+        [
+            'while true; do gh pr view 5 | grep -q "done" && break; sleep 5; done',
+            /--review <n>/,
+        ],
+        ["bash -c 'while true; do gh pr view 5; sleep 5; done'", /--review <n>/],
+        ["watch -n 30 'gh pr checks 5'", /--pr <n>/],
+        ['watch "gh run view 1"', /--run <id\|url>/],
+        [
+            "foreach ($i in 1..10) { gh run view 1; Start-Sleep 5 }",
+            /--run <id\|url>/,
+        ],
+        [
+            "do { gh pr checks 5; Start-Sleep 5 } until ($LASTEXITCODE -eq 0)",
+            /--pr <n>/,
+        ],
+        ["timeout 0 gh event listen --event e.v1", /--timeout/],
+        ["timeout 0s gh event listen --event e.v1", /--timeout/],
+        ["gh api graphql -f query='{ viewer { login } }'; sleep 1m", /--commit/],
     ];
     for (const [command, why] of cases) {
         const d = judge(command);
@@ -67,6 +93,14 @@ void test("forge-wait: reads, short sleeps and forge-watch itself pass", () => {
         "timeout -k 5 10m gh event listen --resource u --event e.v1",
         "gh event listen --resource u --event e.v1 2>&1 --timeout 30m",
         "gh event listen --resource u --timeout=30m --event e.v1",
+        "gtimeout 600 gh event listen --resource u --event e.v1",
+        "gh event listen --resource u --event e.v1 &>log --timeout 5",
+        "gh event listen --resource u --event e.v1 >&2 --timeout 5",
+        "gh api graphql -f query='mutation { x }'; sleep 1m",
+        "for t in a b; do gh api graphql -f query='mutation { r(input:{id:\"x\"}) { id } }'; sleep 1; done",
+        "foreach ($i in 1..10) { Write-Host $i; Start-Sleep 5 }",
+        "while true; do echo done; sleep 5; done; gh pr view 5",
+        "watch -n 30 date",
     ]) {
         const d = judge(command);
         assert.notEqual(d.action, "deny", command);
