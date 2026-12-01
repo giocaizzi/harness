@@ -112,7 +112,7 @@
       "name": "mesh",
       "source": "./plugins/mesh",
       "description": "Session mesh: coding-agent sessions on one machine register, find peers, message one or broadcast, and are removed on close",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "keywords": ["multi-agent", "messaging", "sessions", "hooks"]
     }
   ]

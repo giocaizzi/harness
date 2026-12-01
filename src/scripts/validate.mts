@@ -556,6 +556,7 @@ const PINNED_ENTRIES = [
   "plugins/mesh/hooks/opencode.mjs",
   "plugins/mesh/hooks/pi.mjs",
   "plugins/mesh/hooks/omp.mjs",
+  "plugins/mesh/hooks/wake.mjs",
   "plugins/mesh/skills/mesh/scripts/mesh.mjs",
   "plugins/sounds/hooks/mod.mjs",
   "plugins/sounds/hooks/codex.mjs",

@@ -20,6 +20,30 @@ const EVENTS = {
 const text = (value) => typeof value === "string" && value.length > 0 ? value : undefined;
 /** The canonical event for a hook name (`sessionStart` and `SessionStart` alike), or null for one the mesh ignores. */
 export const eventOf = (name) => name === undefined ? null : (EVENTS[name.toLowerCase()] ?? null);
+const HARNESSES = new Set([
+    "claude",
+    "copilot",
+    "vscode",
+    "codex",
+    "antigravity",
+]);
+/** The harness the hook runs for: `--harness=`, else what the plugin environment says (the guard's convention). */
+export function harnessOf(argv, env) {
+    const flag = argv
+        .find((arg) => arg.startsWith("--harness="))
+        ?.slice("--harness=".length)
+        .toLowerCase();
+    if (flag !== undefined && HARNESSES.has(flag))
+        return flag;
+    // Copilot CLI sets the Claude variables too (it runs Claude-format plugins), so its own come first.
+    if (env.COPILOT_PLUGIN_DATA !== undefined)
+        return "copilot";
+    if (env.CLAUDE_PLUGIN_DATA !== undefined)
+        return "claude";
+    if (env.CLAUDE_PLUGIN_ROOT !== undefined)
+        return "vscode";
+    return "claude";
+}
 /**
  * Claude Code, VS Code and Codex read `hookSpecificOutput` (Codex fails the hook on a field it does not know, so it
  * gets nothing else); Copilot CLI reads the top level.
@@ -47,21 +71,33 @@ function render(harness, event, mail) {
         return antigravityAnswer(event, mail);
     return mail === "" ? "" : contextAnswer(harness, event, mail);
 }
+/** Find the session of a hook call again from its payload (a harness session id, else the harness process). */
+export function sessionOf(host, harness, payload) {
+    const pid = harnessPid(host.parentPid, host.run, host.platform);
+    const key = text(payload.session_id) ??
+        text(payload.sessionId) ??
+        text(payload.conversationId) ??
+        `pid:${String(pid)}`;
+    return {
+        id: deriveSessionId(harness, key),
+        pid,
+        enrol: () => {
+            joinMesh(host, {
+                harness,
+                key,
+                pid,
+                cwd: text(payload.cwd) ?? host.cwd,
+            });
+        },
+    };
+}
 /**
  * Do what the event asks of the mesh; the mail it yields, "" for none. A start enrols the session and a end removes
  * it; any other event first enrols a session that missed its start (a resumed one, or Antigravity, which has no start
  * hook), then drains: a prompt may show a held count, a tool boundary stays quiet about it.
  */
 function route(host, harness, event, payload) {
-    const pid = harnessPid(host.parentPid, host.run, host.platform);
-    const key = text(payload.session_id) ??
-        text(payload.sessionId) ??
-        text(payload.conversationId) ??
-        `pid:${String(pid)}`;
-    const id = deriveSessionId(harness, key);
-    const enrol = () => {
-        joinMesh(host, { harness, key, pid, cwd: text(payload.cwd) ?? host.cwd });
-    };
+    const { id, enrol } = sessionOf(host, harness, payload);
     switch (event) {
         case "SessionEnd":
             host.mesh.deregister(id);

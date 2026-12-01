@@ -29,7 +29,7 @@ const SHELLS = new Set([
     "env",
 ]);
 /** Whether a process answers at `pid` (a process owned by another user still counts as alive). */
-function pidAnswers(pid) {
+export function pidAnswers(pid) {
     try {
         process.kill(pid, 0);
         return true;

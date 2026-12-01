@@ -19,8 +19,9 @@
 //                                                     `agents: ["./.generated/copilot/"]`.
 //   plugins/<plugin>/.codex-plugin/plugin.json        Codex manifest; with hooks, it points Codex at
 //   plugins/<plugin>/.generated/codex/hooks.json      hooks.json without the Claude `modules` key (Codex rejects
-//                                                     the file otherwise), the guard run with `--no-ask` (Codex
-//                                                     has no ask), every script with `--harness=codex` (its
+//                                                     the file otherwise) and without Claude's `asyncRewake` hooks
+//                                                     (Codex would wait on them), the guard run with `--no-ask`
+//                                                     (Codex has no ask), every script with `--harness=codex` (its
 //                                                     telemetry label), SessionEnd at Codex's 3 s cap, plus the Codex-only hooks of
 //                                                     hooks/codex-only.json.
 //
@@ -234,6 +235,25 @@ function buildCodex(pluginDir, check) {
             codexHooks.hooks = {};
         }
         const hooksMap = codexHooks.hooks;
+        // A Claude `asyncRewake` hook runs in the background there; Codex has no such mode and would block on it.
+        for (const [event, groups] of Object.entries(hooksMap)) {
+            if (!Array.isArray(groups))
+                continue;
+            const kept = groups
+                .map((group) => Array.isArray(group.hooks)
+                ? {
+                    ...group,
+                    hooks: group.hooks.filter((hook) => hook.asyncRewake !== true),
+                }
+                : group)
+                .filter((group) => !Array.isArray(group.hooks) || group.hooks.length > 0);
+            if (kept.length === 0) {
+                Reflect.deleteProperty(hooksMap, event);
+            }
+            else {
+                hooksMap[event] = kept;
+            }
+        }
         for (const [event, groups] of Object.entries(hooksMap)) {
             if (Array.isArray(groups)) {
                 for (const group of groups) {
