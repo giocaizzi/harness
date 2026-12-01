@@ -26,6 +26,16 @@ void test("forge-wait: each wait by hand is denied and names forge-watch", () =>
     ["gh run list --limit 1; sleep 1m; gh run view 1", /--commit/],
     ["gh api repos/o/r/commits/abc/status\nsleep 0.5h", /--commit/],
     ["gh event listen --resource https://x --event e.v1", /--timeout/],
+    ["watch -n 30 gh pr checks 5", /--pr <n>/],
+    ["watch gh run view 1", /--run <id\|url>/],
+    ["while true; do gh pr status; sleep 30; done", /--review <n>/],
+    ["until gh api graphql -f query=q; do sleep 30; done", /--commit/],
+    ["gh pr status; sleep 1m", /--commit/],
+    ["for pr in 1 2; do gh pr view $pr; sleep 1; done", /--commit/],
+    [
+      "timeout 5 gh event listen --event e.v1 && gh event listen --event e.v1",
+      /--timeout/,
+    ],
   ];
   for (const [command, why] of cases) {
     const d = judge(command);
@@ -33,6 +43,8 @@ void test("forge-wait: each wait by hand is denied and names forge-watch", () =>
     assert.match(d.rule ?? "", /^forge-wait-/, command);
     assert.match(d.reason ?? "", why, command);
     assert.match(d.reason ?? "", /forge-watch/, command);
+    assert.doesNotMatch(d.reason ?? "", /\$\{CLAUDE_PLUGIN_ROOT\}/, command);
+    assert.match(d.reason ?? "", /dev-tools' land skill/, command);
   }
 });
 
@@ -49,6 +61,16 @@ void test("forge-wait: reads, short sleeps and forge-watch itself pass", () => {
     "gh event listen --resource u --event com.github.pull_request.review.submitted.v1 --timeout 30m",
     "while true; do sleep 30; date; done",
     "gh event subscription list",
+    "gh event listen --help",
+    "gh event listen -h",
+    "gh run watch --help",
+    "gh run watch -h",
+    "gh pr checks --watch --help",
+    "for f in a b; do echo $f; done && sleep 1 && gh pr view 5",
+    "timeout 600 gh event listen --resource u --event com.github.pull_request.review.submitted.v1",
+    "timeout -k 5 10m gh event listen --resource u --event e.v1",
+    "gh event listen --resource u --event e.v1 2>&1 --timeout 30m",
+    "gh event listen --resource u --timeout=30m --event e.v1",
   ]) {
     const d = judge(command);
     assert.notEqual(d.action, "deny", command);
@@ -78,14 +100,15 @@ void test("forge-wait: GUARD_RULES=-forge-wait lets the waits through, and pytho
 
 void test("forge-listen: a PR-state listen reminds of forge-watch --pr, other events stay quiet", () => {
   const PR = "com.github.pull_request.state.changed.v1";
-  const CS = "com.github.check_suite.status.changed.v1";
+  const CS = "com.github.pull_request.check_suite.status.changed.v1";
+  const HC = "com.github.pull_request.head.changed.v1";
   const MC = "com.github.pull_request.merge_conflict.v1";
   const remind = (e: string) =>
     judge(`gh event listen --resource u ${e} --timeout 45`);
   for (const e of [
     `--event ${PR}`,
     `--event=${PR}`,
-    `--event ${PR},${CS},${MC}`,
+    `--event ${PR},${CS},${MC},${HC}`,
     `--event ${PR} --event ${CS}`,
   ]) {
     const d = remind(e);

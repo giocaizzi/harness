@@ -30,6 +30,7 @@ const RULE_FAMILY: Record<string, string | undefined> = {
   "forge-wait-checks": "github",
   "forge-wait-run": "github",
   "forge-wait-loop": "github",
+  "forge-wait-watch": "github",
   "forge-wait-sleep": "github",
   "forge-wait-listen": "github",
   "forge-listen": "hint",
