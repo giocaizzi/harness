@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { deriveSessionId } from "../../plugins/mesh/core/ids.mjs";
@@ -27,6 +28,7 @@ interface Reply {
   value?: unknown;
   args?: unknown[];
   error?: string;
+  running?: boolean;
 }
 
 class Host {
@@ -79,6 +81,24 @@ class Host {
     return this.ask({ op: "cli", args });
   }
 
+  wakeStart(key: string, payload: Record<string, unknown>) {
+    return this.ask({ op: "wake-start", key, payload });
+  }
+
+  wakeWait(key: string, ms: number) {
+    return this.ask({ op: "wake-wait", key, ms });
+  }
+
+  /** What the in-process extension sent with `sendMessage` since the last call. */
+  async sent(): Promise<
+    { message: Record<string, unknown>; options: unknown }[]
+  > {
+    return (await this.ask({ op: "sent" })) as unknown as {
+      message: Record<string, unknown>;
+      options: unknown;
+    }[];
+  }
+
   event(name: string, ...args: unknown[]) {
     return this.ask({ op: "event", name, args });
   }
@@ -123,18 +143,24 @@ export async function runMeshE2e(): Promise<E2eResult> {
     spawnSync("git", ["init", "-q", "-b", "main", repo]);
   }
   const hosts: Host[] = [];
-  const env = (cwd: string): NodeJS.ProcessEnv => ({
+  // Waking is off for the first sessions (the steps that drain by hand must not race a wake); step 9 opens its own.
+  const env = (cwd: string, wake: boolean): NodeJS.ProcessEnv => ({
     ...process.env,
     HARNESS_MESH_DIR: meshDir,
     HARNESS_MESH: "",
+    HARNESS_MESH_WAKE: wake ? "" : "off",
+    HARNESS_MESH_WAKE_MIN_GAP_S: "0",
+    HARNESS_MESH_WAKE_MAX_PER_PEER: "",
+    HARNESS_MESH_WAKE_MAX_PER_HOUR: "",
     MESH_E2E_CWD: cwd,
   });
   const open = async (
     name: string,
     kind: string,
     cwd: string,
+    wake = false,
   ): Promise<Host> => {
-    const host = await Host.start(name, kind, env(cwd));
+    const host = await Host.start(name, kind, env(cwd, wake));
     hosts.push(host);
     return host;
   };
@@ -401,6 +427,116 @@ export async function runMeshE2e(): Promise<E2eResult> {
       "a hook with an unusable directory exits 0",
       hostile.status,
     );
+
+    // 9. wake: an idle session is started by direct mail alone, inside the caps; a broadcast never wakes.
+    const claudeW = await open("claude-wake", "claude", repoB, true);
+    const ompW = await open("omp-wake", "omp", repoB, true);
+    const piW = await open("pi-wake", "pi", repoB, true);
+    const wakePayload = { session_id: "claude-wake", cwd: repoB };
+    await claudeW.hook("claude", "SessionStart", wakePayload);
+    await ompW.event(
+      "session_start",
+      {},
+      { cwd: repoB, agent: { kind: "main" } },
+    );
+    await piW.event("session_start", {}, { cwd: repoB });
+    const wakeIds = {
+      claude: deriveSessionId("claude", "claude-wake"),
+      omp: (await list(ompW)).find((s) => s.self)?.id ?? "",
+      pi: (await list(piW)).find((s) => s.self)?.id ?? "",
+    };
+    const lockOf = join(meshDir, "wake", `${wakeIds.claude}.lock`);
+    await claudeW.wakeStart("w1", wakePayload);
+    for (let i = 0; i < 40 && !existsSync(lockOf); i++) await sleep(50);
+    check(
+      existsSync(lockOf),
+      "claude's wake hook holds the session's watcher lock",
+    );
+    await claudeW.wakeStart("w2", wakePayload);
+    const second = await claudeW.wakeWait("w2", 5000);
+    check(
+      second.code === 0 && second.err === "",
+      "a second firing while one watches exits 0 at once (one watcher per session)",
+      second,
+    );
+    await agy.cli("broadcast", "--all", "nobody wakes for this");
+    check(
+      (await claudeW.wakeWait("w1", 1500)).running === true,
+      "a broadcast does not wake claude",
+    );
+    const sentByBroadcast = [...(await ompW.sent()), ...(await piW.sent())];
+    check(sentByBroadcast.length === 0, "nor omp or pi", sentByBroadcast);
+    await agy.cli("send", wakeIds.claude, "wake up, claude");
+    const woke = await claudeW.wakeWait("w1", 10_000);
+    check(
+      woke.code === 2 &&
+        (woke.err ?? "").includes("PEER INPUT (mesh)") &&
+        (woke.err ?? "").includes("wake up, claude") &&
+        (woke.err ?? "").includes("nobody wakes for this") &&
+        (woke.err ?? "").includes("not by the user"),
+      "direct mail ends claude's watcher with exit 2 and the labelled mail (the broadcast rides along)",
+      woke,
+    );
+    check(!existsSync(lockOf), "and frees the lock");
+    await claudeW.wakeStart("w3", wakePayload);
+    check(
+      (await claudeW.wakeWait("w3", 800)).running === true,
+      "the next hook event re-arms the watcher",
+    );
+    await claudeW.hook("claude", "SessionEnd", wakePayload);
+    check(
+      (await claudeW.wakeWait("w3", 10_000)).code === 0,
+      "the session's end stops the watcher with exit 0",
+    );
+
+    const waitSent = async (
+      host: Host,
+    ): Promise<{ message: Record<string, unknown>; options: unknown }[]> => {
+      for (let i = 0; i < 100; i++) {
+        const got = await host.sent();
+        if (got.length > 0) return got;
+        await sleep(100);
+      }
+      return [];
+    };
+    for (const [host, id] of [
+      [ompW, wakeIds.omp],
+      [piW, wakeIds.pi],
+    ] as const) {
+      await agy.cli("send", id, `wake up, ${host.name}`);
+      const [first] = await waitSent(host);
+      check(
+        first?.message.customType === "mesh-peer-input" &&
+          String(first.message.content).includes(`wake up, ${host.name}`) &&
+          JSON.stringify(first.options) ===
+            JSON.stringify({ triggerTurn: true, deliverAs: "followUp" }),
+        `${host.name}: direct mail starts a turn through sendMessage (followUp, triggerTurn)`,
+        first,
+      );
+    }
+    // The peer cap (3 wakes per sender per hour) ends a loop; the sender is told, and the mail still lands.
+    for (let n = 2; n <= 3; n++) {
+      await agy.cli("send", wakeIds.pi, `ping ${String(n)}`);
+      await waitSent(piW);
+    }
+    const capped = await agy.cli("send", wakeIds.pi, "ping 4");
+    await sleep(1500);
+    check(
+      (await piW.sent()).length === 0 &&
+        readdirSync(join(meshDir, "inbox", wakeIds.pi)).length === 1,
+      "past the peer cap pi is not woken and the mail waits",
+    );
+    check(
+      (capped.out ?? "").includes("rate-limited for wakes"),
+      "the capped sender is told the recipient is rate-limited for wakes",
+      capped,
+    );
+    await ompW.event(
+      "session_shutdown",
+      {},
+      { cwd: repoB, agent: { kind: "main" } },
+    );
+    await piW.event("session_shutdown");
   } finally {
     await Promise.all(
       hosts.map((h) => h.kill("SIGKILL").catch(() => undefined)),
