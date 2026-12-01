@@ -1,3 +1,14 @@
+// A forge read: what a hand-rolled poll repeats.
+const FORGE_READ = "gh\\s+(?:pr\\s+(?:view|checks|status)|run\\s+(?:view|list))\\b|gh\\s+api\\b[^;&|\\n]*\\b(?:pulls|graphql|actions/runs|check-runs|commits/[^\\s/;&|]+/status)\\b";
+// A help flag among the command's own words: reading the help is not a wait.
+const NOT_HELP = "(?![^;&|\\n]*\\s(?:--help|-h)(?![\\w-]))";
+// The events of a PR wait (`forge-watch --pr` listens to all four).
+const PR_EVENT = "com\\.github\\.pull_request\\.(?:state\\.changed|head\\.changed|merge_conflict|check_suite\\.status\\.changed)\\.v1";
+// What follows `gh event listen` on its line; the `&` of `2>&1` does not end it.
+const LISTEN_ARGS = "(?:[^;&|\\n]|(?<=>)&(?=\\d))*";
+// Up to the end of the loop (`done`), so a read or sleep after it does not count.
+const IN_LOOP = "(?:(?!\\bdone\\b)[\\s\\S])*?";
+const USE = "forge-watch.mjs of dev-tools' land skill (`node <land skill dir>/scripts/forge-watch.mjs";
 export const rules = {
     skills: [
         {
@@ -44,9 +55,13 @@ export const rules = {
         {
             id: "forge-listen",
             remind: true,
-            // A listen whose every --event is a PR-state, merge-conflict or check-suite event, as a comma list or repeated
+            // A listen whose every --event is a PR state, head, merge-conflict or check-suite event, as a comma list or repeated
             // flags (--event=<v> too): the wait `forge-watch --pr` does.
-            match: "\\bgh\\s+event\\s+listen\\b(?=[^;&|\\n]*--event[\\s=])(?![^;&|\\n]*--event[\\s=]+(?!(?:com\\.github\\.pull_request\\.(?:state\\.changed|merge_conflict)\\.v1|com\\.github\\.check_suite\\.status\\.changed\\.v1)(?:,(?:com\\.github\\.pull_request\\.(?:state\\.changed|merge_conflict)\\.v1|com\\.github\\.check_suite\\.status\\.changed\\.v1))*(?:[\\s;&|]|$)))",
+            match: "\\bgh\\s+event\\s+listen\\b(?=[^;&|\\n]*--event[\\s=])(?![^;&|\\n]*--event[\\s=]+(?!" +
+                PR_EVENT +
+                "(?:," +
+                PR_EVENT +
+                ")*(?:[\\s;&|]|$)))",
             skills: ["land"],
             why: "`forge-watch --pr <n>` (land skill) does this wait with the reads, the verdict and a deadline",
         },
@@ -287,33 +302,67 @@ export const rules = {
         // Everywhere, not only in registered runs; GUARD_RULES=-forge-wait lets them through.
         {
             id: "forge-wait-checks",
-            match: "\\bgh\\s+pr\\s+checks\\b[^;&|\\n]*\\s--watch(?![\\w-])",
+            match: "\\bgh\\s+pr\\s+checks\\b" +
+                NOT_HELP +
+                "[^;&|\\n]*\\s--watch(?![\\w-])",
             toggle: "forge-wait",
-            why: "`gh pr checks --watch` blocks until the checks finish, with no deadline and no word on a merge, a close or a conflict. Use forge-watch (dev-tools land skill: `node ${CLAUDE_PLUGIN_ROOT}/skills/land/scripts/forge-watch.mjs`) `--pr <n> --timeout <s>`: it ends on every outcome (merged, closed, a check failed, behind or dirty) and on its own `--timeout`. To wait for a review verdict use `--review <n>`.",
+            why: "`gh pr checks --watch` blocks until the checks finish, with no deadline and no word on a merge, a close or a conflict. Use " +
+                USE +
+                " --pr <n> --timeout <s>`): it ends on every outcome (merged, closed, a check failed, behind or dirty) and on its own `--timeout`. To wait for a review verdict use `--review <n>`.",
         },
         {
             id: "forge-wait-run",
-            match: "\\bgh\\s+run\\s+watch\\b",
+            match: "\\bgh\\s+run\\s+watch\\b" + NOT_HELP,
             toggle: "forge-wait",
-            why: "`gh run watch` blocks until the run ends, with no deadline of its own. Use forge-watch (dev-tools land skill: `node ${CLAUDE_PLUGIN_ROOT}/skills/land/scripts/forge-watch.mjs`) `--run <id|url> --timeout <s>`: it ends on every outcome of the run and on its own `--timeout`.",
+            why: "`gh run watch` blocks until the run ends, with no deadline of its own. Use " +
+                USE +
+                " --run <id|url> --timeout <s>`): it ends on every outcome of the run and on its own `--timeout`.",
         },
         {
             id: "forge-wait-loop",
-            match: "(?:^|[;&|(\\n]\\s*)(?:while|until|for)\\s(?=[\\s\\S]*\\bsleep\\b)(?=[\\s\\S]*\\b(?:gh\\s+(?:pr\\s+(?:view|checks)|run\\s+(?:view|list))\\b|gh\\s+api\\b[^;&|\\n]*\\b(?:pulls|actions/runs|check-runs|commits/[^\\s/;&|]+/status)\\b))",
+            // The sleep and the read both sit in the loop (its condition or body, up to `done`).
+            match: "(?:^|[;&|(\\n]\\s*)(?:while|until|for)\\s(?=" +
+                IN_LOOP +
+                "\\bsleep\\b)(?=" +
+                IN_LOOP +
+                "\\b(?:" +
+                FORGE_READ +
+                "))",
             toggle: "forge-wait",
-            why: "A while, until or for loop that sleeps and reads the forge is a hand-rolled wait: it has no verdict and can spin forever. Use forge-watch (dev-tools land skill: `node ${CLAUDE_PLUGIN_ROOT}/skills/land/scripts/forge-watch.mjs`) instead: `--pr <n>` for a PR, `--run <id|url>` for a run, `--commit [<sha>]` for a commit's checks, `--review <n>` for the next review or verdict. Each ends on every outcome and on its own `--timeout <s>`.",
+            why: "A while, until or for loop that sleeps and reads the forge is a hand-rolled wait: it has no verdict and can spin forever. Use " +
+                USE +
+                " ...`) instead: `--pr <n>` for a PR, `--run <id|url>` for a run, `--commit [<sha>]` for a commit's checks, `--review <n>` for the next review or verdict. Each ends on every outcome and on its own `--timeout <s>`.",
+        },
+        {
+            id: "forge-wait-watch",
+            match: "(?:^|[;&|(\\n]\\s*)watch\\s[^;&|\\n]*\\b(?:" + FORGE_READ + ")",
+            toggle: "forge-wait",
+            why: "`watch` re-runs a forge read until someone stops it: no verdict and no deadline. Use " +
+                USE +
+                " ...`) instead: `--pr <n>` for a PR, `--run <id|url>` for a run, `--commit [<sha>]` for a commit's checks, `--review <n>` for the next review or verdict. Each ends on every outcome and on its own `--timeout <s>`.",
         },
         {
             id: "forge-wait-sleep",
-            match: "^(?=[\\s\\S]*\\bsleep\\s+(?:\\d{2,}(?:\\.\\d+)?[smhd]?|[1-9](?:\\.\\d+)?[mhd]|0?\\.[2-9]\\d*m|0?\\.\\d+[hd])(?![\\w.]))(?=[\\s\\S]*\\b(?:gh\\s+(?:pr\\s+(?:view|checks)|run\\s+(?:view|list))\\b|gh\\s+api\\b[^;&|\\n]*\\b(?:pulls|actions/runs|check-runs|commits/[^\\s/;&|]+/status)\\b))",
+            match: "^(?=[\\s\\S]*\\bsleep\\s+(?:\\d{2,}(?:\\.\\d+)?[smhd]?|[1-9](?:\\.\\d+)?[mhd]|0?\\.[2-9]\\d*m|0?\\.\\d+[hd])(?![\\w.]))(?=[\\s\\S]*\\b(?:" +
+                FORGE_READ +
+                "))",
             toggle: "forge-wait",
-            why: "A `sleep` of 10 seconds or more chained with a forge read (`gh pr view`, `gh pr checks`, `gh run view`, `gh run list`, `gh api`) is a poll by hand. Use forge-watch (dev-tools land skill: `node ${CLAUDE_PLUGIN_ROOT}/skills/land/scripts/forge-watch.mjs`) instead: `--pr <n>` for a PR, `--run <id|url>` for a run, `--commit [<sha>]` for a commit's checks, `--review <n>` for the next review or verdict. Each ends on every outcome and on its own `--timeout <s>`.",
+            why: "A `sleep` of 10 seconds or more chained with a forge read (`gh pr view`, `gh pr checks`, `gh pr status`, `gh run view`, `gh run list`, `gh api`) is a poll by hand. Use " +
+                USE +
+                " ...`) instead: `--pr <n>` for a PR, `--run <id|url>` for a run, `--commit [<sha>]` for a commit's checks, `--review <n>` for the next review or verdict. Each ends on every outcome and on its own `--timeout <s>`.",
         },
         {
             id: "forge-wait-listen",
-            match: "\\bgh\\s+event\\s+listen\\b(?![^;&|\\n]*--timeout(?![\\w-]))",
+            // An outer `timeout <n>` bounds it; `--timeout` may sit anywhere in its words, `--timeout=30m` too.
+            match: "(?<!\\btimeout\\s+(?:-\\S+\\s+(?:[\\w.]+\\s+)?)*[\\d.]+[smhd]?\\s+)\\bgh\\s+event\\s+listen\\b" +
+                NOT_HELP +
+                "(?!" +
+                LISTEN_ARGS +
+                "--timeout(?![\\w-]))",
             toggle: "forge-wait",
-            why: "`gh event listen` without `--timeout` waits forever and ends on one event, not on every outcome. For a PR use forge-watch (dev-tools land skill: `node ${CLAUDE_PLUGIN_ROOT}/skills/land/scripts/forge-watch.mjs`) `--pr <n> --timeout <s>`, for a review verdict `--review <n>`: they end on every outcome and on their own deadline. A listen that must stay on another event gets `--timeout`.",
+            why: "`gh event listen` without `--timeout` waits forever and ends on one event, not on every outcome. For a PR use " +
+                USE +
+                " --pr <n> --timeout <s>`), for a review verdict `--review <n>`: they end on every outcome and on their own deadline. A listen that must stay on another event gets `--timeout`.",
         },
     ],
     heavy: [
