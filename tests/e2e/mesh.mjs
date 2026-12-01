@@ -283,7 +283,7 @@ export async function runMeshE2e() {
             (woke.err ?? "").includes("PEER INPUT (mesh)") &&
             (woke.err ?? "").includes("wake up, claude") &&
             (woke.err ?? "").includes("nobody wakes for this") &&
-            (woke.err ?? "").includes("not by the user"), "direct mail ends claude's watcher with exit 2 and the labelled mail (the broadcast rides along)", woke);
+            (woke.err ?? "").includes("not from the user"), "direct mail ends claude's watcher with exit 2 and the labelled mail (the broadcast rides along)", woke);
         check(!existsSync(lockOf), "and frees the lock");
         await claudeW.wakeStart("w3", wakePayload);
         check((await claudeW.wakeWait("w3", 800)).running === true, "the next hook event re-arms the watcher");

@@ -64,7 +64,7 @@ void test("a direct message wakes the session once with every pending message; a
   await sleep(30);
   assert.equal(woken.length, 1);
   assert.match(woken[0] ?? "", /PEER INPUT \(mesh\): 3 messages/);
-  assert.match(woken[0] ?? "", /not by the user/);
+  assert.match(woken[0] ?? "", /not from the user/);
   assert.equal(
     r.store.pending("claude-me").length,
     0,
@@ -259,72 +259,64 @@ void test("send tells the sender when the recipient's wake caps are spent for it
   r.cleanup();
 });
 
-// xfail (review round 1): two watchers that both judge the same stale lock stale must not both end up holding it.
-// B takes the lock between A's read of the stale holder and A's removal of it; A then removes B's live lock.
-void test(
-  "lock: a stale holder replaced by two racing watchers leaves one holder",
-  { todo: "xfail: lockWake removes a live lock another watcher just took" },
-  () => {
-    const r = rig();
-    enroll(r, { id: "claude-me" });
-    const stale = { version: 1 as const, pid: 111, pidStartedAt: null };
-    const a = { version: 1 as const, pid: 222, pidStartedAt: null };
-    const b = { version: 1 as const, pid: 333, pidStartedAt: null };
-    assert.equal(
-      r.store.lockWake("claude-me", stale, () => true),
-      true,
-    );
-    let raced = false;
-    const aTook = r.store.lockWake("claude-me", a, (lock) => {
-      if (lock.pid === stale.pid && !raced) {
-        raced = true;
-        r.store.lockWake("claude-me", b, (l) => l.pid !== stale.pid);
-      }
-      return lock.pid !== stale.pid;
-    });
-    assert.equal(r.store.readLock("claude-me")?.pid, b.pid);
-    assert.equal(aTook, false, "A must see B's live lock and leave");
-    r.cleanup();
-  },
-);
-
-// xfail (review round 1): a gap cap too large for a timer (HARNESS_MESH_WAKE_MIN_GAP_S=999999999) makes the retry
-// delay overflow setTimeout's 2^31-1 ms limit, which Node turns into 1 ms: a retry loop that spins.
-void test(
-  "a retry after a very long gap is scheduled within what a timer can hold",
-  { todo: "xfail: Waker.later does not clamp the delay" },
-  () => {
-    const r = rig();
-    const delays: number[] = [];
-    const real = globalThis.setTimeout;
-    globalThis.setTimeout = ((
-      fn: () => void,
-      ms?: number,
-      ...rest: unknown[]
-    ) => {
-      delays.push(ms ?? 0);
-      return real(fn, ms, ...rest);
-    }) as typeof setTimeout;
-    try {
-      const { waker } = setup(r, {
-        caps: { ...caps, minGapMs: 999_999_999_000 },
-      });
-      r.store.writeWake("claude-me", {
-        version: 1,
-        caps,
-        wakes: [{ at: T0 - 1000, from: ["claude-other"] }],
-      });
-      r.mesh.send("claude-peer", "claude-me", "inside the gap");
-      waker.start();
-      waker.stop();
-    } finally {
-      globalThis.setTimeout = real;
+// Review round 1: two watchers that both judge the same stale lock stale must not both end up holding it. B takes the
+// lock between A's read of the stale holder and A's move of it; A must put B's live lock back and leave.
+void test("lock: a stale holder replaced by two racing watchers leaves one holder", () => {
+  const r = rig();
+  enroll(r, { id: "claude-me" });
+  const stale = { version: 1 as const, pid: 111, pidStartedAt: null };
+  const a = { version: 1 as const, pid: 222, pidStartedAt: null };
+  const b = { version: 1 as const, pid: 333, pidStartedAt: null };
+  assert.equal(
+    r.store.lockWake("claude-me", stale, () => true),
+    true,
+  );
+  let raced = false;
+  const aTook = r.store.lockWake("claude-me", a, (lock) => {
+    if (lock.pid === stale.pid && !raced) {
+      raced = true;
+      r.store.lockWake("claude-me", b, (l) => l.pid !== stale.pid);
     }
-    assert.ok(delays.length > 0, "a retry was scheduled");
-    assert.ok(
-      Math.max(...delays) <= 2 ** 31 - 1,
-      `delay ${String(Math.max(...delays))}`,
-    );
-    r.cleanup();
-  },
-);
+    return lock.pid !== stale.pid;
+  });
+  assert.equal(r.store.readLock("claude-me")?.pid, b.pid);
+  assert.equal(aTook, false, "A must see B's live lock and leave");
+  r.cleanup();
+});
+
+// Review round 1: a gap cap too large for a timer would overflow setTimeout's 2^31-1 ms limit, which Node turns into
+// 1 ms: a retry loop that spins.
+void test("a retry after a very long gap is scheduled within what a timer can hold", () => {
+  const r = rig();
+  const delays: number[] = [];
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = ((
+    fn: () => void,
+    ms?: number,
+    ...rest: unknown[]
+  ) => {
+    delays.push(ms ?? 0);
+    return real(fn, ms, ...rest);
+  }) as typeof setTimeout;
+  try {
+    const { waker } = setup(r, {
+      caps: { ...caps, minGapMs: 999_999_999_000 },
+    });
+    r.store.writeWake("claude-me", {
+      version: 1,
+      caps,
+      wakes: [{ at: T0 - 1000, from: ["claude-other"] }],
+    });
+    r.mesh.send("claude-peer", "claude-me", "inside the gap");
+    waker.start();
+    waker.stop();
+  } finally {
+    globalThis.setTimeout = real;
+  }
+  assert.ok(delays.length > 0, "a retry was scheduled");
+  assert.ok(
+    Math.max(...delays) <= 2 ** 31 - 1,
+    `delay ${String(Math.max(...delays))}`,
+  );
+  r.cleanup();
+});

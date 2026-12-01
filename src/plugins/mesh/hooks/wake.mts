@@ -5,16 +5,15 @@
 
 import { pathToFileURL } from "node:url";
 
-import { runWakeHook } from "../adapters/claude-wake.mjs";
-import { harnessOf } from "../adapters/command.mjs";
+import { runWakeHook, wakeHarness } from "../adapters/claude-wake.mjs";
 import { openMesh } from "../runtime/create.mjs";
 import { readPayload } from "../runtime/stdin.mjs";
 
 async function main(): Promise<number> {
   if (process.env.HARNESS_MESH === "off") return 0;
-  const harness = harnessOf(process.argv, process.env);
-  // Not Claude Code: no `asyncRewake`, so the harness would wait on this hook. Leave before reading anything.
-  if (harness !== "claude") return 0;
+  const harness = wakeHarness(process.argv, process.env);
+  // Not positively Claude Code: no `asyncRewake`, so the harness would wait on this hook. Leave before reading anything.
+  if (harness === null) return 0;
   try {
     const opened = openMesh();
     if (!opened.ok) return 0;

@@ -125,6 +125,15 @@ void test("caps come from the environment; anything but a whole number keeps the
       bad,
     );
   }
+  assert.deepEqual(
+    wakeCapsFrom({
+      HARNESS_MESH_WAKE_MAX_PER_HOUR: "999999999",
+      HARNESS_MESH_WAKE_MAX_PER_PEER: "999999999",
+      HARNESS_MESH_WAKE_MIN_GAP_S: "999999999",
+    }),
+    { maxPerHour: 1000, maxPerPeer: 1000, minGapMs: 86_400_000 },
+    "a huge value is taken as the bound, so the gap always fits a timer",
+  );
   assert.equal(
     decideWake(facts({ caps: { ...caps, maxPerHour: 0 } })).wake,
     false,
@@ -191,6 +200,6 @@ void test("wake files are parsed strictly: a malformed one is refused, never tru
 void test("the wake text says the turn has no user request and keeps the peer block as it is", () => {
   assert.equal(formatWake(""), "");
   const text = formatWake("PEER INPUT (mesh): 1 message");
-  assert.match(text, /not by the user: there is no new user request/);
+  assert.match(text, /not from the user and implies no user request/);
   assert.ok(text.endsWith("PEER INPUT (mesh): 1 message"));
 });

@@ -58,7 +58,7 @@ void test("a direct message wakes the session once with every pending message; a
     await sleep(30);
     assert.equal(woken.length, 1);
     assert.match(woken[0] ?? "", /PEER INPUT \(mesh\): 3 messages/);
-    assert.match(woken[0] ?? "", /not by the user/);
+    assert.match(woken[0] ?? "", /not from the user/);
     assert.equal(r.store.pending("claude-me").length, 0, "the wake drained the mail");
     assert.deepEqual(r.store.readWake("claude-me")?.wakes, [
         { at: T0, from: ["claude-peer"] },
@@ -215,9 +215,9 @@ void test("send tells the sender when the recipient's wake caps are spent for it
     assert.equal(second.ok && second.wakeLimited, true);
     r.cleanup();
 });
-// xfail (review round 1): two watchers that both judge the same stale lock stale must not both end up holding it.
-// B takes the lock between A's read of the stale holder and A's removal of it; A then removes B's live lock.
-void test("lock: a stale holder replaced by two racing watchers leaves one holder", { todo: "xfail: lockWake removes a live lock another watcher just took" }, () => {
+// Review round 1: two watchers that both judge the same stale lock stale must not both end up holding it. B takes the
+// lock between A's read of the stale holder and A's move of it; A must put B's live lock back and leave.
+void test("lock: a stale holder replaced by two racing watchers leaves one holder", () => {
     const r = rig();
     enroll(r, { id: "claude-me" });
     const stale = { version: 1, pid: 111, pidStartedAt: null };
@@ -236,9 +236,9 @@ void test("lock: a stale holder replaced by two racing watchers leaves one holde
     assert.equal(aTook, false, "A must see B's live lock and leave");
     r.cleanup();
 });
-// xfail (review round 1): a gap cap too large for a timer (HARNESS_MESH_WAKE_MIN_GAP_S=999999999) makes the retry
-// delay overflow setTimeout's 2^31-1 ms limit, which Node turns into 1 ms: a retry loop that spins.
-void test("a retry after a very long gap is scheduled within what a timer can hold", { todo: "xfail: Waker.later does not clamp the delay" }, () => {
+// Review round 1: a gap cap too large for a timer would overflow setTimeout's 2^31-1 ms limit, which Node turns into
+// 1 ms: a retry loop that spins.
+void test("a retry after a very long gap is scheduled within what a timer can hold", () => {
     const r = rig();
     const delays = [];
     const real = globalThis.setTimeout;

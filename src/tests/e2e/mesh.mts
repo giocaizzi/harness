@@ -473,7 +473,7 @@ export async function runMeshE2e(): Promise<E2eResult> {
         (woke.err ?? "").includes("PEER INPUT (mesh)") &&
         (woke.err ?? "").includes("wake up, claude") &&
         (woke.err ?? "").includes("nobody wakes for this") &&
-        (woke.err ?? "").includes("not by the user"),
+        (woke.err ?? "").includes("not from the user"),
       "direct mail ends claude's watcher with exit 2 and the labelled mail (the broadcast rides along)",
       woke,
     );

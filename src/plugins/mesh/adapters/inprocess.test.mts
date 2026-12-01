@@ -295,7 +295,7 @@ void test("omp wake: direct mail to an idle session is a follow-up custom messag
   assert.equal(message.customType, "mesh-peer-input");
   assert.equal(message.attribution, "agent");
   assert.equal(message.display, true);
-  assert.match(String(message.content), /not by the user/);
+  assert.match(String(message.content), /not from the user/);
   assert.match(String(message.content), /are you there\?/);
   assert.match(
     String(message.content),

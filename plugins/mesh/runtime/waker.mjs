@@ -8,6 +8,8 @@ const liveWatch = (dir, persistent, onChange) => fsWatch(dir, { persistent }, ()
 });
 export const DEFAULT_DEBOUNCE_MS = 250;
 export const DEFAULT_POLL_MS = 5000;
+/** The longest delay `setTimeout` holds; a longer one fires after 1 ms. */
+export const MAX_TIMER_MS = 2 ** 31 - 1;
 export class Waker {
     options;
     watcher = null;
@@ -106,13 +108,16 @@ export class Waker {
         if (!(this.options.keepAlive ?? false))
             this.pending.unref();
     }
-    /** One more check when the gap has passed, so mail that came inside it still wakes the session. */
+    /**
+     * One more check when the gap has passed, so mail that came inside it still wakes the session. The delay is capped
+     * at what a timer can hold (Node turns a longer one into 1 ms); a capped timer just checks early and reschedules.
+     */
     later(at) {
         clearTimeout(this.retry ?? undefined);
         this.retry = setTimeout(() => {
             this.retry = null;
             this.check();
-        }, Math.max(0, at - (this.options.now ?? Date.now)()) + 50);
+        }, Math.min(MAX_TIMER_MS, Math.max(0, at - (this.options.now ?? Date.now)()) + 50));
         if (!(this.options.keepAlive ?? false))
             this.retry.unref();
     }

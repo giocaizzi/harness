@@ -14,7 +14,18 @@ import { SCHEMA_VERSION } from "../core/types.mjs";
 import { wakeCapsFrom, wakeEnabled } from "../core/wake.mjs";
 import { pidAnswers } from "../runtime/process.mjs";
 import { Waker } from "../runtime/waker.mjs";
-import { sessionOf } from "./command.mjs";
+import { harnessOf, sessionOf } from "./command.mjs";
+/**
+ * "claude" only when this firing is positively Claude Code: `--harness=claude`, or Claude's own `CLAUDE_PLUGIN_DATA`
+ * without Copilot CLI's variable. `harnessOf` falls back to Claude when nothing is set, which is right for the
+ * command hook but not here: an undetected Copilot CLI or VS Code would wait on a watcher it cannot be woken by.
+ */
+export function wakeHarness(argv, env) {
+    if (harnessOf(argv, env) !== "claude")
+        return null;
+    const flagged = argv.some((arg) => arg.toLowerCase() === "--harness=claude");
+    return flagged || env.CLAUDE_PLUGIN_DATA !== undefined ? "claude" : null;
+}
 /** The `timeout` of the wake hooks in hooks.json, in seconds; Claude enforces it on an `asyncRewake` hook. */
 export const WAKE_HOOK_TIMEOUT_S = 86_400;
 /** How long a watcher watches: a minute short of the timeout, so it leaves on its own instead of being killed. */

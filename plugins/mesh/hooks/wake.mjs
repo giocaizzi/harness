@@ -3,16 +3,15 @@
 // stdin, watches the session's inbox in the background, and exits 2 with the mail on stderr to wake the session. Any
 // other outcome, an error included, is exit 0 with nothing printed: a hook must never fail a turn.
 import { pathToFileURL } from "node:url";
-import { runWakeHook } from "../adapters/claude-wake.mjs";
-import { harnessOf } from "../adapters/command.mjs";
+import { runWakeHook, wakeHarness } from "../adapters/claude-wake.mjs";
 import { openMesh } from "../runtime/create.mjs";
 import { readPayload } from "../runtime/stdin.mjs";
 async function main() {
     if (process.env.HARNESS_MESH === "off")
         return 0;
-    const harness = harnessOf(process.argv, process.env);
-    // Not Claude Code: no `asyncRewake`, so the harness would wait on this hook. Leave before reading anything.
-    if (harness !== "claude")
+    const harness = wakeHarness(process.argv, process.env);
+    // Not positively Claude Code: no `asyncRewake`, so the harness would wait on this hook. Leave before reading anything.
+    if (harness === null)
         return 0;
     try {
         const opened = openMesh();

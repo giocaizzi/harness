@@ -359,7 +359,9 @@ export class MeshStore {
   /**
    * Take the session's watcher lock for `holder`: true when taken, false when a live watcher holds it. A lock whose
    * holder `isLive` rejects, or that does not parse, is stale and replaced. The file is written whole and linked into
-   * place, so the claim is atomic and a reader never sees half a lock.
+   * place, so the claim is atomic and a reader never sees half a lock. A stale lock is moved aside with one rename
+   * and checked after the move: if what was moved is not the lock judged stale (another watcher replaced it in
+   * between), it is linked back, so two watchers racing over one stale lock never both hold it.
    */
   lockWake(
     id: string,
@@ -367,11 +369,13 @@ export class MeshStore {
     isLive: (lock: WakeLock) => boolean,
   ): boolean {
     const file = this.lockFile(id);
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const tmp = join(
+    const scratch = (): string =>
+      join(
         this.wakeDir,
         `.tmp-${String(process.pid)}-${Math.random().toString(16).slice(2, 10)}`,
       );
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const tmp = scratch();
       try {
         writeFileSync(tmp, JSON.stringify(holder), { mode: 0o600 });
         linkSync(tmp, file);
@@ -381,11 +385,35 @@ export class MeshStore {
       } finally {
         rmSync(tmp, { force: true });
       }
+      const seen = this.lockText(file);
       const current = this.readLock(id);
       if (current !== null && isLive(current)) return false;
-      rmSync(file, { force: true });
+      const aside = scratch();
+      try {
+        renameSync(file, aside);
+      } catch (error) {
+        if (!isCode(error, "ENOENT")) throw error;
+        continue;
+      }
+      try {
+        if (this.lockText(aside) !== seen) {
+          // Not the lock judged stale: put it back (unless yet another watcher took the name meanwhile).
+          try {
+            linkSync(aside, file);
+          } catch (error) {
+            if (!isCode(error, "EEXIST")) throw error;
+          }
+        }
+      } finally {
+        rmSync(aside, { force: true });
+      }
     }
     return false;
+  }
+
+  /** A lock file's content, normalised, for comparing a lock before and after a move (null when unreadable). */
+  private lockText(file: string): string | null {
+    return this.readJson(file, (raw) => JSON.stringify(raw));
   }
 
   /** The lock's holder, or null when there is none or it is unreadable. */

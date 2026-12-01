@@ -9,6 +9,7 @@ import { rig, type Rig } from "../runtime/testkit.mjs";
 import {
   runWakeHook,
   WAKE_HOOK_TIMEOUT_S,
+  wakeHarness,
   type WakeHookDeps,
 } from "./claude-wake.mjs";
 import { harnessOf, type CommandHost } from "./command.mjs";
@@ -77,6 +78,18 @@ void test("harnessOf: the flag wins; Copilot CLI is told from Claude Code althou
   assert.equal(harnessOf([], {}), "claude");
 });
 
+void test("wakeHarness: only a positively detected Claude Code arms; an undetected harness leaves at once", () => {
+  assert.equal(wakeHarness([], { CLAUDE_PLUGIN_DATA: "/d" }), "claude");
+  assert.equal(wakeHarness(["--harness=claude"], {}), "claude");
+  assert.equal(wakeHarness([], {}), null, "nothing set: not assumed Claude");
+  assert.equal(wakeHarness([], { CLAUDE_PLUGIN_ROOT: "/r" }), null);
+  assert.equal(
+    wakeHarness([], { CLAUDE_PLUGIN_DATA: "/d", COPILOT_PLUGIN_DATA: "/c" }),
+    null,
+  );
+  assert.equal(wakeHarness(["--harness=bogus"], {}), null);
+});
+
 void test("direct mail ends the watcher with exit 2 and the labelled mail as its stderr, and frees the lock", async () => {
   const r = rig();
   const from = peer(r);
@@ -93,7 +106,7 @@ void test("direct mail ends the watcher with exit 2 and the labelled mail as its
   );
   const result = await running;
   assert.equal(result.code, 2);
-  assert.match(result.stderr, /not by the user/);
+  assert.match(result.stderr, /not from the user/);
   assert.match(result.stderr, /PEER INPUT \(mesh\)/);
   assert.match(result.stderr, /Build is green/);
   assert.equal(r.store.readLock(ID), null);
