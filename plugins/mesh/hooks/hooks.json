@@ -1,5 +1,5 @@
 {
-  "description": "mesh: registers the session in the machine-wide mesh, hands peer messages to the model at turn boundaries and removes the session on exit, for Claude Code, Copilot CLI, VS Code and Codex",
+  "description": "mesh: registers the session in the machine-wide mesh, hands peer messages to the model at turn boundaries and removes the session on exit, for Claude Code, Copilot CLI, VS Code and Codex; on Claude Code an asyncRewake watcher wakes an idle session on direct mail (other harnesses skip it)",
   "hooks": {
     "SessionStart": [
       {
@@ -8,6 +8,12 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mesh.mjs\" SessionStart",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.mjs\"",
+            "asyncRewake": true,
+            "timeout": 86400
           }
         ]
       }
@@ -19,6 +25,12 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mesh.mjs\" UserPromptSubmit",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.mjs\"",
+            "asyncRewake": true,
+            "timeout": 86400
           }
         ]
       }
@@ -30,6 +42,18 @@
             "type": "command",
             "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mesh.mjs\" PostToolUse",
             "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/wake.mjs\"",
+            "asyncRewake": true,
+            "timeout": 86400
           }
         ]
       }

@@ -233,3 +233,129 @@ void test("opencode: registers at load; mail goes ahead of the prompt and into t
   assert.equal(r.mesh.hasSession(self), false);
   r.cleanup();
 });
+
+/** A watcher the test fires by hand, and a host API that records what the extension sends. */
+function wakeRig(r: Rig) {
+  const fires: (() => void)[] = [];
+  const d = {
+    ...deps(r),
+    waker: {
+      watch: (_dir: string, _keep: boolean, onChange: () => void) => {
+        fires.push(onChange);
+        return { close: () => undefined, on: () => undefined };
+      },
+      pollMs: 60_000,
+      debounceMs: 1,
+      now: () => r.clock.now,
+    },
+  };
+  const handlers = new Map<string, (...args: never[]) => unknown>();
+  const sent: [Record<string, unknown>, Record<string, unknown>][] = [];
+  const api = {
+    on: (event: string, handler: (...args: never[]) => unknown) =>
+      handlers.set(event, handler),
+    sendMessage: (
+      message: Record<string, unknown>,
+      options: Record<string, unknown>,
+    ) => sent.push([message, options]),
+  };
+  const call = (event: string, ...args: unknown[]): unknown =>
+    (handlers.get(event) as (...a: unknown[]) => unknown)(...args);
+  const fire = async (): Promise<void> => {
+    for (const f of fires) f();
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  };
+  return { d, api, call, sent, fire };
+}
+
+void test("omp wake: direct mail to an idle session is a follow-up custom message that starts a turn; busy, a broadcast or WAKE=off do not", async () => {
+  const r = rig();
+  const w = wakeRig(r);
+  let idle = false;
+  meshOmp(w.api as unknown as OmpApi, w.d);
+  const main = {
+    cwd: "/work/app",
+    agent: { kind: "main" },
+    isIdle: () => idle,
+  };
+  w.call("session_start", {}, main);
+  const self = r.mesh.live()[0]?.id ?? "";
+  enroll(r, { id: "claude-b" });
+  r.mesh.broadcast("claude-b", "for everyone");
+  await w.fire();
+  assert.equal(w.sent.length, 0, "a broadcast alone does not wake");
+  r.mesh.send("claude-b", self, "are you there?");
+  await w.fire();
+  assert.equal(w.sent.length, 0, "a busy session is not woken");
+  idle = true;
+  await w.fire();
+  assert.equal(w.sent.length, 1);
+  const [message, options] = w.sent[0] ?? [{}, {}];
+  assert.deepEqual(options, { triggerTurn: true, deliverAs: "followUp" });
+  assert.equal(message.customType, "mesh-peer-input");
+  assert.equal(message.attribution, "agent");
+  assert.equal(message.display, true);
+  assert.match(String(message.content), /not by the user/);
+  assert.match(String(message.content), /are you there\?/);
+  assert.match(
+    String(message.content),
+    /for everyone/,
+    "the broadcast rides along",
+  );
+  w.call("session_shutdown", {}, main);
+  r.cleanup();
+
+  const off = rig();
+  const quiet = wakeRig(off);
+  meshOmp(quiet.api as unknown as OmpApi, {
+    ...quiet.d,
+    env: { HARNESS_MESH_WAKE: "off" },
+  });
+  quiet.call(
+    "session_start",
+    {},
+    { cwd: "/work/app", agent: { kind: "main" } },
+  );
+  const id = off.mesh.live()[0]?.id ?? "";
+  enroll(off, { id: "claude-b" });
+  off.mesh.send("claude-b", id, "hello");
+  await quiet.fire();
+  assert.equal(quiet.sent.length, 0, "HARNESS_MESH_WAKE=off never wakes");
+  assert.equal(
+    off.store.pending(id).length,
+    1,
+    "the mail waits for the next turn",
+  );
+  off.cleanup();
+});
+
+void test("pi wake: a custom message with triggerTurn and followUp, never a user message; a subagent child never arms", async () => {
+  const r = rig();
+  const w = wakeRig(r);
+  meshPi(w.api as unknown as PiApi, w.d);
+  w.call("session_start", {}, { cwd: "/work/app", isIdle: () => true });
+  const self = r.mesh.live()[0]?.id ?? "";
+  enroll(r, { id: "claude-b" });
+  r.mesh.send("claude-b", self, "pi, wake up");
+  await w.fire();
+  assert.equal(w.sent.length, 1);
+  const [message, options] = w.sent[0] ?? [{}, {}];
+  assert.deepEqual(options, { triggerTurn: true, deliverAs: "followUp" });
+  assert.equal(message.customType, "mesh-peer-input");
+  assert.match(String(message.content), /pi, wake up/);
+  r.clock.now += 1000;
+  r.mesh.send("claude-b", self, "inside the gap");
+  await w.fire();
+  assert.equal(w.sent.length, 1, "the gap holds the next wake");
+  w.call("session_shutdown");
+  r.cleanup();
+
+  const c = rig();
+  const child = wakeRig(c);
+  meshPi(child.api as unknown as PiApi, {
+    ...child.d,
+    env: { GUARD_PARENT_SESSION: "p" },
+  });
+  assert.equal(child.sent.length, 0);
+  c.cleanup();
+});

@@ -18,7 +18,15 @@ import {
   type Inbound,
   type MeshMessage,
   type SessionEntry,
+  type WakeCaps,
 } from "../core/types.mjs";
+import {
+  afterWake,
+  decideWake,
+  formatWake,
+  wakeLimited,
+  type WakeVerdict,
+} from "../core/wake.mjs";
 import type { Probe } from "./process.mjs";
 import type { MeshStore, StoreFailure, StoreResult } from "./store.mjs";
 
@@ -63,7 +71,13 @@ export type SendFailure =
   StoreFailure | "no-sender" | "no-target" | "ambiguous" | "refused" | "self";
 
 export type SendOutcome =
-  | { ok: true; to: SessionEntry; messageId: string }
+  | {
+      ok: true;
+      to: SessionEntry;
+      messageId: string;
+      /** The recipient's wake caps are spent for this sender: the message waits for its next prompt or tool call. */
+      wakeLimited: boolean;
+    }
   | {
       ok: false;
       reason: SendFailure;
@@ -86,6 +100,9 @@ export interface BroadcastOutcome {
   /** Peers the filter matched that took nothing: refusing, rate limited or gone. */
   skipped: { peer: SessionEntry; reason: SendFailure }[];
 }
+
+/** Whether a session is woken now; `gone` when it has no entry. */
+export type WakeOutcome = WakeVerdict | { wake: false; reason: "gone" };
 
 /** How a drain was triggered: a new prompt, a tool boundary, or the agent asking (`mesh read`). */
 export type DrainTrigger = "prompt" | "tool" | "read";
@@ -231,7 +248,7 @@ export class Mesh {
     };
     const result = this.channel.deliver(peer, message, this.newSeq());
     return result.ok
-      ? { ok: true, to: peer, messageId: result.value }
+      ? { ok: true, to: peer, messageId: result.value, wakeLimited: false }
       : { ok: false, reason: result.reason, detail: result.detail };
   }
 
@@ -260,12 +277,22 @@ export class Mesh {
           me.kind === "found" && me.entry.id === fromId ? "self" : "no-target",
       };
     }
-    return this.put(from, target.entry, {
+    const sent = this.put(from, target.entry, {
       to: target.entry.id,
       topic: "direct",
       text,
       contextId,
     });
+    return sent.ok
+      ? {
+          ...sent,
+          wakeLimited: wakeLimited(
+            this.store.readWake(sent.to.id),
+            fromId,
+            this.now(),
+          ),
+        }
+      : sent;
   }
 
   /** Fan `text` out to every live peer the filter matches: a message copy in each inbox, no shared state. */
@@ -326,5 +353,43 @@ export class Mesh {
       }),
       count: drained.messages.length,
     };
+  }
+
+  /** Whether `id` should be woken now: its inbound mode, its pending mail and its wakes of the last hour decide. */
+  wakeVerdict(id: string, caps: WakeCaps): WakeOutcome {
+    const entry = this.store.readEntry(id);
+    if (entry === null) return { wake: false, reason: "gone" };
+    if (this.store.pending(id).length === 0) {
+      return { wake: false, reason: "no-direct" };
+    }
+    return decideWake({
+      inbound: entry.inbound,
+      pending: this.store.peek(id),
+      wakes: this.store.readWake(id)?.wakes ?? [],
+      caps,
+      now: this.now(),
+    });
+  }
+
+  /**
+   * Wake `id` when the caps allow: drain its mail as for a prompt and record the wake. The text is what the woken
+   * session reads ("" when it is not woken). A wake that cannot be recorded still delivers: the mail is already taken.
+   */
+  wake(id: string, caps: WakeCaps): { text: string; verdict: WakeOutcome } {
+    const verdict = this.wakeVerdict(id, caps);
+    if (!verdict.wake) return { text: "", verdict };
+    const received = this.receive(id, "prompt");
+    if (received.count === 0) {
+      return { text: "", verdict: { wake: false, reason: "no-direct" } };
+    }
+    try {
+      this.store.writeWake(
+        id,
+        afterWake(this.store.readWake(id), caps, verdict.from, this.now()),
+      );
+    } catch {
+      // an unrecorded wake only loosens the caps once; the mail must still reach the session
+    }
+    return { text: formatWake(received.text), verdict };
   }
 }

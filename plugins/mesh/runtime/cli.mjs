@@ -30,6 +30,7 @@ const FAILURES = {
     refused: "that session refuses peer mail",
     self: "that is this session",
 };
+const WAKE_LIMITED = "note: the recipient is rate-limited for wakes; if it is idle it reads this at its next prompt or tool call";
 const NOT_IN_SESSION = "this process is not inside a registered session (is the mesh hook installed and the session started after it?); pass --as <id> to act as one";
 const VALUE_FLAGS = new Set(["--as", "--topic"]);
 /** Positional words before a command's body: `send` has its target, `broadcast` none. */
@@ -126,7 +127,12 @@ const COMMANDS = {
         }
         const sent = call.ctx.mesh.send(call.me.id, target, text);
         return sent.ok
-            ? call.show({ ok: true, to: brief(sent.to), messageId: sent.messageId }, `sent to ${describeSender(sent.to.id, sent.to)}`)
+            ? call.show({
+                ok: true,
+                to: brief(sent.to),
+                messageId: sent.messageId,
+                wakeLimited: sent.wakeLimited,
+            }, `sent to ${describeSender(sent.to.id, sent.to)}${sent.wakeLimited ? `\n${WAKE_LIMITED}` : ""}`)
             : refusal(call, sent.reason, sent);
     }),
     broadcast: asSession((call) => {
