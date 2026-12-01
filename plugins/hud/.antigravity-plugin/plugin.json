@@ -375,7 +375,7 @@
     "markdownColors": {
       "type": "boolean",
       "title": "Reply: markdown colours",
-      "description": "Bold and italic in `remember` (pink) and link labels in `permission` (lavender) and inline code in `permission`, as OMP. Off: the 0.17.0 colours (inline code `success` green).",
+      "description": "Bold and italic in `remember` (pink) and link labels in `permission` (lavender) and inline code in `suggestion` (blue in hud's theme), as OMP. Off: the 0.17.0 colours (inline code `success` green).",
       "required": false,
       "default": true
     },
