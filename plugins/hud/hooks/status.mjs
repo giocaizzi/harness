@@ -25,7 +25,7 @@ export function registerStatus(on) {
   // dropped, never the step.
   on('turn.step', async function* ($, e, next) {
     try {
-      if (!e.agentId && e.effort != null && e.effort !== (await read($, effort))) await update($, effort, () => e.effort)
+      if (!e.agentId && (e.effort ?? null) !== (await read($, effort))) await update($, effort, () => e.effort ?? null)
     } catch {
       // the effort stays as it was
     }
@@ -34,10 +34,15 @@ export function registerStatus(on) {
 
   // A matcher on the agent: tools.mjs holds the plugin's one matcher-less tool.call hook.
   on('tool.call', { agentId: /./ }, async ($, e, next) => {
-    if (e.agentId) {
-      await update($, agentTools, (t) => Object.fromEntries(Object.entries({ ...t, [e.agentId]: (t[e.agentId] ?? 0) + 1 }).slice(-KEEP_AGENTS)))
+    const r = await next(e)
+    // Count the calls that were answered, not the denied ones; the least recently used id is evicted first.
+    if (e.agentId && !('deny' in r && r.deny !== undefined)) {
+      await update($, agentTools, (t) => {
+        const { [e.agentId]: n = 0, ...rest } = t
+        return Object.fromEntries(Object.entries({ ...rest, [e.agentId]: n + 1 }).slice(-KEEP_AGENTS))
+      })
     }
-    return next(e)
+    return r
   }).catch(($, e, next) => next(e))
 
   on('ui.render', { component: 'StatusLine' }, async ($, e, next) => {
@@ -58,9 +63,23 @@ export function registerStatus(on) {
     if (e.props.body !== undefined) return next(e)
     const ids = new Set(e.props.rowIds)
     const own = (a) => (a.name ?? a.type).length
-    const nameWidth = await maybe(async () => Math.max(own(e.props), ...(await $.agent.list()).filter((a) => ids.has(a.id)).map(own)))
+    const list = (await maybe(() => $.agent.list())) ?? []
+    const byId = new Map(list.map((a) => [a.id, a]))
+    // `columns` is a top-level row's; a nested row's connector takes two columns a level.
+    const depthOf = (a) => {
+      const seen = new Set([a.id])
+      let depth = 0
+      for (let p = byId.get(a.parentId); p && !seen.has(p.id); p = byId.get(p.parentId)) {
+        seen.add(p.id)
+        depth++
+      }
+      return depth
+    }
+    const depth = depthOf(e.props)
+    const columns = e.props.columns == null ? undefined : e.props.columns - 2 * depth
+    const nameWidth = Math.max(own(e.props), ...list.filter((a) => ids.has(a.id) && depthOf(a) === depth).map(own))
     const tools = (await read($, agentTools))[e.props.id]
-    const body = subagentRow(agentTask(e.props, tools), { now: await $.clock.now(), columns: e.props.columns, nameWidth: nameWidth ?? own(e.props) })
+    const body = subagentRow(agentTask(e.props, tools), { now: await $.clock.now(), columns, nameWidth })
     return next({ ...e, props: { ...e.props, body } })
   }).catch(($, e, next) => next(e))
 }

@@ -136,7 +136,6 @@ void test("Claude status line: two lines of `[icon value]` parts", async () => {
   const status = {
     workspace: { current_dir: "/Users/me/code/app" },
     model: { display_name: "Sonnet 5.5" },
-    session_name: "work",
     context_window: { used_percentage: 41.7 },
     rate_limits: {
       five_hour: {
@@ -152,8 +151,7 @@ void test("Claude status line: two lines of `[icon value]` parts", async () => {
     now: 1000,
     home: "/Users/me",
   };
-  const [s, m, p, b, co] = [
-    ICON.session ?? "",
+  const [m, p, b, co] = [
     ICON.model ?? "",
     ICON.path ?? "",
     ICON.branch ?? "",
@@ -162,9 +160,9 @@ void test("Claude status line: two lines of `[icon value]` parts", async () => {
   const usage = `[${glyph(41.7)} 41%] [${battery(62)} 5h 62% 2h15m] [${battery(5)} 7d 5% 3d4h] [${co} 1.84]`;
   assert.equal(
     plain(claudeStatusline({ ...status, effort: { level: "high" } }, facts)),
-    `┌[${s} work] [${m} Sonnet 5.5 · high] ${usage}\n└[${p} ~/code/app] [${b} main *]\n`,
+    `┌[${m} Sonnet 5.5 · high] ${usage}\n└[${p} ~/code/app] [${b} main *]\n`,
   );
-  const bare = { ...status, session_name: undefined };
+  const bare = status;
   assert.equal(
     plain(
       claudeStatusline(bare, {
@@ -243,6 +241,14 @@ void test("subagentRow says the state, tools and cost, and shows the effort a re
   assert.equal(
     row({ status: "running", startTime: 2000 }),
     "scout  x  3s · ↓ 10 tokens",
+  );
+  assert.equal(
+    row({ status: "idle", cost: 0.004 }),
+    "scout  x  idle · ↓ 10 tokens",
+  );
+  assert.equal(
+    row({ status: "idle", cost: 0.005 }),
+    "scout  x  idle · ↓ 10 tokens · $0.01",
   );
   assert.equal(row({ status: "waiting" }), "scout  x  waiting · ↓ 10 tokens");
   assert.equal(row({ status: "failed" }), "scout  x  failed · ↓ 10 tokens");

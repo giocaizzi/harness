@@ -46,7 +46,7 @@ export function registerAgents(on) {
             a.status === 'running' ? duration(now - a.startTime) : null,
             `${tokens(a.tokenCount)} tok`,
             tools[a.id] ? `${tools[a.id]} tool${tools[a.id] === 1 ? "" : "s"}` : null,
-            a.cost ? `$${a.cost.usd.toFixed(2)}` : null,
+            a.cost && a.cost.usd >= 0.005 ? `$${a.cost.usd.toFixed(2)}` : null,
           ].filter(Boolean)
           return Box({
             key: a.id,
