@@ -300,12 +300,9 @@ test('a failing usage source leaves the status line drawn from the rest', async 
   await ui.unmount()
 })
 
-// Strict x-failures: each asserts the bug as it stands, so it fails once the source is fixed; then flip the
-// assertion and drop the `xfail:` prefix.
-
 // `columns` is a top-level row's; a nested row's connector takes two a level (AgentRow.columns), so a child's
 // body drawn `columns` wide is cut at the row's edge and loses the end of its right-hand facts (the cost).
-test('xfail: a nested agent row fits the columns its connector leaves', async ($, on) => {
+test('a nested agent row fits the columns its connector leaves', async ($, on) => {
   mock.clock(on)
   let body = ''
   on('ui.render', { component: 'AgentRow' }, ($$, e) => {
@@ -317,12 +314,12 @@ test('xfail: a nested agent row fits the columns its connector leaves', async ($
   on('agent.list', () => ({ value: [parent, child] as never }))
   const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'AgentRow', requestId: 'a1', props: { ...child, rowIds: ['p', 'a1'], columns: 80 } } as never)
   expect(body).toMatch(/\$0\.46$/)
-  expect(body.length > 80 - 2).toBe(true) // fixed: body.length <= 78
+  expect(body.length <= 78).toBe(true)
   await ui.unmount()
 })
 
 // A step on a model without effort carries none (TurnStepInput.effort); the line keeps the last model's level.
-test('xfail: the status line drops the effort once the model takes none', async ($, on) => {
+test('the status line drops the effort once the model takes none', async ($, on) => {
   mock.clock(on)
   drawStatus(on)
   let model = 'claude-opus-5-5'
@@ -334,7 +331,25 @@ test('xfail: the status line drops the effort once the model takes none', async 
   model = 'claude-haiku-4-5'
   for await (const chunk of $.turn.step({ turnId: 't2', index: 0, model, messageCount: 1 } as never)) void chunk
   const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', ...STATUS })
-  expect(await ui.find({ type: 'Text', text: /Haiku 4\.5 · high/ })).toBeDefined() // fixed: toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Haiku 4\.5 · high/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a sub-cent cost is hidden in an agent row', async ($, on) => {
+  mock.clock(on)
+  drawRow(on)
+  const ui = await $.ui.mount(ROW({ cost: { usd: 0.004 } }))
+  expect(await ui.find({ type: 'Text', text: /\$0\./ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a denied tool call is not counted for the agent', async ($, on) => {
+  mock.clock(on)
+  drawRow(on)
+  on('tool.call', () => ({ deny: 'no' }) as never)
+  await $.tool.call({ tool: 'Bash', input: { command: 'ls' }, agentId: 'a1' } as never)
+  const ui = await $.ui.mount(ROW())
+  expect(await ui.find({ type: 'Text', text: /tools?/ })).toBeUndefined()
   await ui.unmount()
 })
 

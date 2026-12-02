@@ -37,8 +37,6 @@ export interface GitBranchState {
 export interface ClaudeStatusInput {
   workspace?: { current_dir?: string };
   cwd?: string;
-  session_name?: string;
-  session_id?: string;
   model?: { display_name?: string };
   context_window?: { used_percentage?: number };
   rate_limits?: {
@@ -69,8 +67,6 @@ export function claudeStatusline(
   const part = (icon: string, value: string, color: string): string =>
     `${paint(C.grey, "[")}${paint(color, `${icon} ${value}`)}${paint(C.grey, "]")}`;
   const line1: string[] = [];
-  if (status.session_name)
-    line1.push(part(ICON.session ?? "", status.session_name, C.blue));
   if (status.model?.display_name) {
     const effort = status.effort?.level;
     line1.push(
@@ -227,7 +223,8 @@ export function subagentRow(task: TaskItem, opts: SubagentRowOptions): string {
       `${String(task.tools)} ${task.tools === 1 ? "tool" : "tools"}`,
       C.grey,
     ]);
-  if (task.cost != null) parts.push([`$${task.cost.toFixed(2)}`, C.grey]);
+  if (task.cost != null && task.cost >= 0.005)
+    parts.push([`$${task.cost.toFixed(2)}`, C.grey]);
   const right = parts
     .map(([text, color]) => paint(color, text))
     .join(paint(C.grey, " · "));

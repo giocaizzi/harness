@@ -33,8 +33,6 @@ export function claudeStatusline(status, facts) {
         : "~";
     const part = (icon, value, color) => `${paint(C.grey, "[")}${paint(color, `${icon} ${value}`)}${paint(C.grey, "]")}`;
     const line1 = [];
-    if (status.session_name)
-        line1.push(part(ICON.session ?? "", status.session_name, C.blue));
     if (status.model?.display_name) {
         const effort = status.effort?.level;
         line1.push(part(ICON.model ?? "", `${status.model.display_name}${effort ? ` · ${effort}` : ""}`, C.white));
@@ -130,7 +128,7 @@ export function subagentRow(task, opts) {
             `${String(task.tools)} ${task.tools === 1 ? "tool" : "tools"}`,
             C.grey,
         ]);
-    if (task.cost != null)
+    if (task.cost != null && task.cost >= 0.005)
         parts.push([`$${task.cost.toFixed(2)}`, C.grey]);
     const right = parts
         .map(([text, color]) => paint(color, text))
