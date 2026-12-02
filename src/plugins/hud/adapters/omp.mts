@@ -1,10 +1,14 @@
 // hud for oh-my-pi's native extension API. Reuses the pure pieces of the Pi adapter (piFacts, PI_DEFAULTS),
 // the repo reader and the rewrite engine, but none of the Pi host wiring: the reply rewrite is a display-only assistant
-// text renderer, so the stored and provider-visible messages stay as the model wrote them.
+// text renderer, so the stored and provider-visible messages stay as the model wrote them. The focus view is a
+// display-only transcript presenter (omp-focus.mts).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ompFocus } from "./omp-focus.mjs";
+import type { SettingHandle, TranscriptAnswer } from "./omp-focus.mjs";
 import { PI_DEFAULTS, piFacts } from "./pi.mjs";
 import { readRepo } from "./repo-facts.mjs";
+import { isFocusView } from "../core/detail/view.mjs";
 import { settings } from "../core/rewrite/settings.mjs";
 import { refsRule } from "../core/rewrite/work-items.mjs";
 import { rewrite } from "../core/rewrite/rewrite.mjs";
@@ -22,12 +26,14 @@ type Repo = RepoState & { links: ForgeRepoInfo | null };
 interface OmpUi {
   notify?: (message: string, type?: string) => void;
   rerenderMessage?: (timestamp: number) => void;
+  refreshTranscript?: (ids: string[]) => void;
 }
 
 export interface OmpContext {
   cwd?: string;
   hasUI?: boolean;
   ui?: OmpUi;
+  agent?: { kind?: string };
 }
 
 export interface OmpApi {
@@ -50,6 +56,14 @@ export interface OmpApi {
       handler: (args: string, ctx: OmpContext) => Promise<void> | void;
     },
   ) => void;
+  registerTranscriptPresenter?: (
+    presenter: (block: unknown) => TranscriptAnswer,
+  ) => unknown;
+  /** The host's package root: its settings and the presenter setting's handle. */
+  pi?: {
+    settings?: unknown;
+    cfgExtensionTranscriptPresenters?: SettingHandle;
+  };
 }
 
 export interface OmpDeps {
@@ -87,6 +101,11 @@ export default function ompHudExtension(api: OmpApi, deps: OmpDeps = {}): void {
   const rerender = new Set<number>();
   const opts = (): Record<string, unknown> =>
     (options ??= deps.options ?? ompOptions(deps.agentDir));
+  const focus = ompFocus({
+    presenters: typeof api.registerTranscriptPresenter === "function",
+    setting: api.pi?.cfgExtensionTranscriptPresenters,
+    scope: api.pi?.settings,
+  });
 
   const refresh = async (ctx: OmpContext): Promise<void> => {
     try {
@@ -100,12 +119,26 @@ export default function ompHudExtension(api: OmpApi, deps: OmpDeps = {}): void {
     options = undefined;
     cwd = ctx.cwd;
     ui = ctx.hasUI ? ctx.ui : undefined;
+    focus.sessionStart(ctx, isFocusView(opts().viewMode));
     void refresh(ctx);
     return undefined;
   });
+  api.on("agent_start", () => {
+    focus.agentStart();
+    return undefined;
+  });
   api.on("agent_end", (e, ctx) => {
+    focus.agentEnd(e);
     if (e.willContinue || e.awaitingAsyncWork) return undefined;
     void refresh(ctx);
+    return undefined;
+  });
+  api.on("tool_call", (e, ctx) => {
+    focus.toolCall(e, ctx);
+    return undefined;
+  });
+  api.on("tool_result", (e, ctx) => {
+    focus.toolResult(e, ctx);
     return undefined;
   });
 
@@ -119,6 +152,21 @@ export default function ompHudExtension(api: OmpApi, deps: OmpDeps = {}): void {
         "info",
       );
     },
+  });
+  api.registerCommand?.("focus", {
+    description:
+      "Focus view: each prompt's tool calls as one summary line (Ctrl+O expands them); on, off or toggle",
+    handler: (args, ctx) => {
+      focus.command(args, ctx);
+    },
+  });
+  // Display only, and asked only while extensionRenderers.transcriptPresenters is on; focus off answers nothing.
+  api.registerTranscriptPresenter?.((block) => {
+    try {
+      return focus.present(block);
+    } catch {
+      return undefined;
+    }
   });
 
   api.on("before_agent_start", (e) => {

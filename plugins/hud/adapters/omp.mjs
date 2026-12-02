@@ -1,10 +1,13 @@
 // hud for oh-my-pi's native extension API. Reuses the pure pieces of the Pi adapter (piFacts, PI_DEFAULTS),
 // the repo reader and the rewrite engine, but none of the Pi host wiring: the reply rewrite is a display-only assistant
-// text renderer, so the stored and provider-visible messages stay as the model wrote them.
+// text renderer, so the stored and provider-visible messages stay as the model wrote them. The focus view is a
+// display-only transcript presenter (omp-focus.mts).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { ompFocus } from "./omp-focus.mjs";
 import { PI_DEFAULTS, piFacts } from "./pi.mjs";
 import { readRepo } from "./repo-facts.mjs";
+import { isFocusView } from "../core/detail/view.mjs";
 import { settings } from "../core/rewrite/settings.mjs";
 import { refsRule } from "../core/rewrite/work-items.mjs";
 import { rewrite } from "../core/rewrite/rewrite.mjs";
@@ -35,6 +38,11 @@ export default function ompHudExtension(api, deps = {}) {
     let options;
     const rerender = new Set();
     const opts = () => (options ??= deps.options ?? ompOptions(deps.agentDir));
+    const focus = ompFocus({
+        presenters: typeof api.registerTranscriptPresenter === "function",
+        setting: api.pi?.cfgExtensionTranscriptPresenters,
+        scope: api.pi?.settings,
+    });
     const refresh = async (ctx) => {
         try {
             repo = await (deps.readRepo ?? readRepo)(ctx.cwd ?? "");
@@ -48,13 +56,27 @@ export default function ompHudExtension(api, deps = {}) {
         options = undefined;
         cwd = ctx.cwd;
         ui = ctx.hasUI ? ctx.ui : undefined;
+        focus.sessionStart(ctx, isFocusView(opts().viewMode));
         void refresh(ctx);
         return undefined;
     });
+    api.on("agent_start", () => {
+        focus.agentStart();
+        return undefined;
+    });
     api.on("agent_end", (e, ctx) => {
+        focus.agentEnd(e);
         if (e.willContinue || e.awaitingAsyncWork)
             return undefined;
         void refresh(ctx);
+        return undefined;
+    });
+    api.on("tool_call", (e, ctx) => {
+        focus.toolCall(e, ctx);
+        return undefined;
+    });
+    api.on("tool_result", (e, ctx) => {
+        focus.toolResult(e, ctx);
         return undefined;
     });
     api.registerCommand?.("refresh-refs", {
@@ -63,6 +85,21 @@ export default function ompHudExtension(api, deps = {}) {
             facts = null;
             ctx.ui?.notify?.("hud: lookups cleared; the next replies look them up again.", "info");
         },
+    });
+    api.registerCommand?.("focus", {
+        description: "Focus view: each prompt's tool calls as one summary line (Ctrl+O expands them); on, off or toggle",
+        handler: (args, ctx) => {
+            focus.command(args, ctx);
+        },
+    });
+    // Display only, and asked only while extensionRenderers.transcriptPresenters is on; focus off answers nothing.
+    api.registerTranscriptPresenter?.((block) => {
+        try {
+            return focus.present(block);
+        }
+        catch {
+            return undefined;
+        }
     });
     api.on("before_agent_start", (e) => {
         const rule = refsRule(repo?.links ?? null, settings(opts(), env, false));

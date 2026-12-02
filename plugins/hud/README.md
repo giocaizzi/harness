@@ -1,6 +1,6 @@
 # `hud` plugin
 
-Heads-up display for Claude Code (a mod), a status line for Claude Code, reply rewrites for pi (`adapters/pi.mjs`, loaded through `hooks/pi-entry.mjs`), running subagents in opencode's TUI (`hooks/opencode-tui.mjs`), and display-only reply rewrites for OMP (`hooks/omp-entry.mjs`, a host wrapper over `adapters/omp.mjs`, declared in this plugin's `package.json` as `omp.extensions`). pi and OMP keep their own footer and status line. No skills or agents. Architecture and the install/verify runbook: [docs/hud.md](../../docs/hud.md).
+Heads-up display for Claude Code (a mod), a status line for Claude Code, reply rewrites for pi (`adapters/pi.mjs`, loaded through `hooks/pi-entry.mjs`), running subagents in opencode's TUI (`hooks/opencode-tui.mjs`), and display-only reply rewrites and a focus view for OMP (`hooks/omp-entry.mjs`, a host wrapper over `adapters/omp.mjs`, declared in this plugin's `package.json` as `omp.extensions`). pi and OMP keep their own footer and status line. No skills or agents. Architecture and the install/verify runbook: [docs/hud.md](../../docs/hud.md).
 
 ## Parts
 
@@ -20,10 +20,11 @@ Heads-up display for Claude Code (a mod), a status line for Claude Code, reply r
 | Status line | `statusLine.command` | Claude | `┌[ session] [ model · effort] [ 55%] [ 5h 62% 2h15m] [ 7d 5% 3d4h] [ 1.84]` and `└[ path] [ branch *]`. |
 | opencode subagents | TUI plugin (`hooks/opencode-tui.mjs`, slot `session_prompt_right`) | opencode | Each running subagent beside the prompt: `[ scout · <model> · <variant>]`. |
 | Agent-panel rows | `subagentStatusLine.command` | Claude | The default subagent row with the subagent's model and effort before the time: `ticket-103  Ticket-run #103  Sonnet 5.5 · high · 3m 49s · ↓ 286.1k tokens`. |
+| Focus view | transcript presenter (`adapters/omp-focus.mjs`), `/focus` | OMP | Each prompt's tool calls as one line on its first call, `Searched for 1 pattern, read 2 files, ran 2 shell commands · 1 failed`, the rest hidden; `Ctrl+O` expands them. Off by default; `"viewMode": "focus"` in `hud.json` keeps it on. |
 
 ## OMP
 
-No status line: OMP's native statusline owns the context, model and repository segments, and hud sets no `setStatus` key. hud adds the reference rule and the reply rewrites. The rewrites are a synchronous assistant-text renderer: display only, interactive mode only, needing OMP's `extensionRenderers.assistantText` feature, with the stored message and provider context unchanged; hud returns Markdown with no terminal gate and OMP draws the links per its own `tui.hyperlinks` and `tui.showLinkUrl` settings; a status over RPC does not prove the renderer is on. Settings are read from `hud.json` in the directory OMP's `getAgentDir` returns (profiles and OMP's environment are OMP's; XDG data, state and cache do not move it). No band, pane or spinner. Restart OMP after installing; `/reload-plugins` does not load a new extension.
+No status line: OMP's native statusline owns the context, model and repository segments, and hud sets no `setStatus` key. hud adds the reference rule, the reply rewrites and the focus view. The rewrites are a synchronous assistant-text renderer: display only, interactive mode only, needing OMP's `extensionRenderers.assistantText` feature, with the stored message and provider context unchanged; hud returns Markdown with no terminal gate and OMP draws the links per its own `tui.hyperlinks` and `tui.showLinkUrl` settings; a status over RPC does not prove the renderer is on. The focus view (`/focus`) is a transcript presenter, display only, asked while `extensionRenderers.transcriptPresenters` is on; with that setting unset, focus turns it on for the running process ([docs/hud.md](../../docs/hud.md#omp)). Settings are read from `hud.json` in the directory OMP's `getAgentDir` returns (profiles and OMP's environment are OMP's; XDG data, state and cache do not move it). No band, pane or spinner. Restart OMP after installing; `/reload-plugins` does not load a new extension.
 
 ## Install
 
