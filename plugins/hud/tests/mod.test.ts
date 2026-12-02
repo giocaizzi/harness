@@ -300,6 +300,44 @@ test('a failing usage source leaves the status line drawn from the rest', async 
   await ui.unmount()
 })
 
+// Strict x-failures: each asserts the bug as it stands, so it fails once the source is fixed; then flip the
+// assertion and drop the `xfail:` prefix.
+
+// `columns` is a top-level row's; a nested row's connector takes two a level (AgentRow.columns), so a child's
+// body drawn `columns` wide is cut at the row's edge and loses the end of its right-hand facts (the cost).
+test('xfail: a nested agent row fits the columns its connector leaves', async ($, on) => {
+  mock.clock(on)
+  let body = ''
+  on('ui.render', { component: 'AgentRow' }, ($$, e) => {
+    body = bare(e.props.body ?? '')
+    return $$.ui.resolve(e).Text({ children: [body] })
+  })
+  const parent = agent({ id: 'p', type: 'driver' })
+  const child = agent({ parentId: 'p', cost: { usd: 0.456 } })
+  on('agent.list', () => ({ value: [parent, child] as never }))
+  const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'AgentRow', requestId: 'a1', props: { ...child, rowIds: ['p', 'a1'], columns: 80 } } as never)
+  expect(body).toMatch(/\$0\.46$/)
+  expect(body.length > 80 - 2).toBe(true) // fixed: body.length <= 78
+  await ui.unmount()
+})
+
+// A step on a model without effort carries none (TurnStepInput.effort); the line keeps the last model's level.
+test('xfail: the status line drops the effort once the model takes none', async ($, on) => {
+  mock.clock(on)
+  drawStatus(on)
+  let model = 'claude-opus-5-5'
+  on('session.model', () => ({ value: model }))
+  on('turn.step', async function* ($$, e) {
+    return { turnId: e.turnId, index: e.index, answer: '', toolUses: [] } as never
+  })
+  for await (const chunk of $.turn.step({ turnId: 't', index: 0, model, effort: 'high', messageCount: 1 } as never)) void chunk
+  model = 'claude-haiku-4-5'
+  for await (const chunk of $.turn.step({ turnId: 't2', index: 0, model, messageCount: 1 } as never)) void chunk
+  const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', ...STATUS })
+  expect(await ui.find({ type: 'Text', text: /Haiku 4\.5 · high/ })).toBeDefined() // fixed: toBeUndefined()
+  await ui.unmount()
+})
+
 test('/subagents lists the agents of the session with their state and cost', async ($, on) => {
   mock.clock(on)
   on('agent.list', () => ({ value: [agent({ cost: { usd: 0.5 } }), agent({ id: 'a2', type: 'Explore', status: 'completed', name: 'finder', tokenSamples: [5] })] as never }))
