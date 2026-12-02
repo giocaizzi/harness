@@ -218,7 +218,9 @@ Order the status-line segments like hud's line: model, mode, context %, usage, c
 
 The mod draws the status line and the agent-panel rows; no settings entry is needed. They need a Nerd Font in the terminal (icons show as boxes otherwise). A Claude Code build without the `StatusLine` and `AgentRow` render components keeps the engine's own rows.
 
-Upgrading from 0.18: remove `statusLine` and `subagentStatusLine` from `~/.claude/settings.json`. While either is set, hud passes the command's output through and draws nothing of its own for that row. The 0.18 status line showed the session name; it is gone.
+Upgrading from 0.18: remove `statusLine` and `subagentStatusLine` from `~/.claude/settings.json`. A command that prints something is drawn instead of hud's line or rows (hud passes it through). One left pointing at the deleted `hooks/statusline.mjs` prints nothing, so hud draws its own line and rows (checked live with both entries set), but Claude Code still runs the failing `node` on every refresh. The 0.18 status line showed the session name; it is gone.
+
+Known limits: a Claude Code build whose engine refuses the `StatusLine` or `AgentRow` matcher at registration fails the whole mod to load, not only these rows (each hook's fallback covers a failing hook, not a refused registration); builds 2.1.332 to 2.1.334 (checked) have both components. A subagent that inherits the session's effort shows no effort in its row until its first request carries one.
 
 OMP: `omp plugin install hud@giocaizzi-harness`, then restart ([install.md](install.md#omp)); the reply rewrites also need `extensionRenderers.assistantText`.
 

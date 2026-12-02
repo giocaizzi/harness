@@ -236,6 +236,6 @@ Each sound picks from `off`, `chime`, `ping`, `alert`, `warn`, `error`, `done`, 
 |---|---|
 | Nothing from guard, a hook denies every call, Codex hooks silent | [guard.md](guard.md#troubleshooting) |
 | Icons are boxes | Install a Nerd Font in the terminal, or set `glyphs` to false. |
-| Status line missing | The hud plugin enabled and mods loaded ([hud.md](hud.md#install)). A leftover `statusLine` setting takes precedence: remove it. |
+| Status line missing, or not hud's | The hud plugin enabled and mods loaded ([hud.md](hud.md#install)). A leftover `statusLine` or `subagentStatusLine` command that prints something is drawn instead of hud's line or rows: remove it. One that points at the deleted 0.18 script prints nothing, so hud draws, but Claude Code still runs the failing command on every refresh: remove it too. |
 | No sounds | macOS only; check the `sounds.*` rows in `/config`. |
 | A merged change does not show | Update both the marketplace and the plugin, then restart (above). |
