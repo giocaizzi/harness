@@ -189,8 +189,9 @@ export function detectHarnessName(
     }
     return "other";
   }
-  if (env.CLAUDE_PLUGIN_DATA) return "claude";
+  // Copilot CLI sets the Claude variables too (it runs Claude-format plugins), so its own come first (#457).
   if (env.COPILOT_PLUGIN_DATA) return "copilot";
+  if (env.CLAUDE_PLUGIN_DATA) return "claude";
   if (env.CLAUDE_PLUGIN_ROOT) return "vscode";
   return "other";
 }

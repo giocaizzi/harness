@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { canonicalHarnessName } from "./harnesses.mjs";
+import { pluginDataDir } from "./data.mjs";
 import {
   appendDecision,
   commandHash,
@@ -44,6 +45,17 @@ void test("harnessName: the --harness flag wins, then the data dir each harness 
   assert.equal(harnessName([], { COPILOT_PLUGIN_DATA: "/d" }), "copilot");
   assert.equal(harnessName([], { CLAUDE_PLUGIN_ROOT: "/r" }), "vscode");
   assert.equal(harnessName([], {}), "other");
+});
+
+void test("Copilot CLI, which sets the Claude variables too, is Copilot, with its own data dir (#457)", () => {
+  const env = {
+    COPILOT_PLUGIN_DATA: "/copilot",
+    CLAUDE_PLUGIN_DATA: "/claude",
+    CLAUDE_PLUGIN_ROOT: "/r",
+  };
+  assert.equal(harnessName([], env), "copilot");
+  assert.equal(pluginDataDir(env), "/copilot");
+  assert.equal(pluginDataDir({ CLAUDE_PLUGIN_DATA: "/claude" }), "/claude");
 });
 
 void test("canonicalHarnessName: every internal alias maps to its telemetry identity", () => {
