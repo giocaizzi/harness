@@ -16,7 +16,7 @@ import {
   safeRemoteDelete,
   safeRemoval,
 } from "./deletes.mjs";
-import { forgeRead, pollLoop, watchRead } from "./poll-loop.mjs";
+import { sleepRead, pollLoop, watchRead } from "./poll-loop.mjs";
 import { leaseCurrent, leaseProtected, leaseTargets } from "./lease-push.mjs";
 import type {
   PipelinePart,
@@ -77,11 +77,18 @@ export const riskyMatch = (r: RiskyRule, command: string) =>
 const CHECKS: Record<NonNullable<DenyRule["check"]>, (c: string) => boolean> = {
   "poll-loop": pollLoop,
   "watch-read": watchRead,
-  "sleep-read": forgeRead,
+  "sleep-read": sleepRead,
 };
-const denyHit = (r: DenyRule, command: string) =>
-  new RegExp(r.match, "i").test(matchable(command)) &&
-  (!r.check || CHECKS[r.check](command));
+// A rule with a `check` prefilters on the command with its quotes and escapes removed too (`'gh'`, `"sleep"`): the
+// check reads the words itself.
+const denyHit = (r: DenyRule, command: string) => {
+  const re = new RegExp(r.match, "i");
+  return r.check
+    ? (re.test(matchable(command)) ||
+        re.test(command.replace(/["'\\]/g, ""))) &&
+        CHECKS[r.check](command)
+    : re.test(matchable(command));
+};
 
 // The deny rule a command hits, so adapters gather repo facts (the Python manager) only when one applies.
 export const deniedBy = (

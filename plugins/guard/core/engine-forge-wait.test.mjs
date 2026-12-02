@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evaluateCommand } from "./engine.mjs";
+import { pollLoop } from "./features/poll-loop.mjs";
 import { rules } from "./rules.mjs";
 const fresh = () => ({ reminded: new Set() });
 const calm = { load1: 2, freeGb: 100 };
@@ -142,6 +143,46 @@ void test("forge-listen: a PR-state listen reminds of forge-watch --pr, other ev
         "",
     ])
         assert.notEqual(remind(e).rule, "forge-listen", e);
+});
+void test("forge-wait: a long command is scanned in linear time and, past the cap, is let through", () => {
+    const loop = "while true; do gh pr view 5; sleep 5; done";
+    const body = (bytes) => "echo x;".repeat(Math.ceil(bytes / 7));
+    // Under the cap: a 60 KB command and a long loop body still find their poll, in well under a second.
+    const long = `while true; do ${"echo x; ".repeat(7000)}gh pr view 5; sleep 5; done`;
+    for (const command of [`${body(60_000)}${loop}`, long]) {
+        const t = performance.now();
+        assert.equal(pollLoop(command), true);
+        assert.ok(performance.now() - t < 1000, "scan under 1 s");
+        assert.equal(judge(command).action, "deny");
+    }
+    // Over the cap (64 KB): the predicate is false, so the command is allowed. The bound covers the whole engine
+    // (its other rules cost about half a second here), so it is loose.
+    const over = `${body(150_000)}${loop}`;
+    const t = performance.now();
+    assert.equal(pollLoop(over), false);
+    const d = judge(over);
+    const ms = performance.now() - t;
+    assert.notEqual(d.action, "deny");
+    assert.ok(ms < 3000, `150 KB took ${ms.toFixed(0)} ms`);
+});
+void test("forge-wait: command position, quoted or wrapped words and payloads decide", () => {
+    for (const command of [
+        "while true; do echo gh pr view 5; sleep 5; done",
+        "echo sleep 30 && gh pr view 5",
+        "command -v gh; sleep 30",
+        'echo "while true; do gh pr view 5; sleep 5; done"',
+    ])
+        assert.notEqual(judge(command).action, "deny", command);
+    for (const command of [
+        'while true; do "gh" pr view 5; sleep 5; done',
+        'sleep 30 && "gh" pr view 5',
+        "echo `while true; do gh pr view 5; sleep 5; done`",
+        'pwsh -Command "while (`$true) { gh pr view 5; Start-Sleep 5 }"',
+        "while sleep 5; do gh pr view 5; done",
+        "until (gh pr checks 5 | grep -q pass); do sleep 5; done",
+        "while true; do gh pr view 5; timeout 10 sleep 5; done",
+    ])
+        assert.equal(judge(command).action, "deny", command);
 });
 void test("gh event subscription delete asks", () => {
     const d = judge("gh event subscription delete 123");
