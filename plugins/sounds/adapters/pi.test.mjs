@@ -53,3 +53,27 @@ void test("the extension plays, notifies and rings on agent_settled", () => {
     handlers.agent_settled?.({ aborted: true }, ctx);
     assert.equal(rang, 1, "an aborted run does not ring");
 });
+void test("a dialog waiting on the person plays the needs-input chime and rings", () => {
+    const handlers = {};
+    const played = [];
+    let rang = 0;
+    soundsExtension({
+        on: (event, handler) => {
+            handlers[event] = handler;
+        },
+    }, {
+        play: (clip) => {
+            played.push(clip);
+        },
+        bell: () => {
+            rang++;
+        },
+    });
+    const ui = { notify: () => undefined };
+    handlers.ui_prompt_start?.({}, { hasUI: true, ui });
+    assert.deepEqual(played, ["chime"]);
+    assert.equal(rang, 1);
+    handlers.ui_prompt_start?.({}, { hasUI: false, ui });
+    assert.deepEqual(played, ["chime", "chime"]);
+    assert.equal(rang, 1, "no terminal to ring without a UI");
+});
