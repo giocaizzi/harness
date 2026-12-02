@@ -22,7 +22,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell|Skill|Edit|Write|MultiEdit|Agent|Task|bash|powershell|skill|edit|create|task|spawn_agent",
+        "matcher": "Bash|PowerShell|Skill|Edit|Write|MultiEdit|Agent|Task|bash|powershell|skill|edit|create|create_file|apply_patch|task|spawn_agent",
         "hooks": [
           {
             "type": "command",
@@ -34,7 +34,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|edit|create",
+        "matcher": "Edit|Write|MultiEdit|edit|create|create_file|apply_patch",
         "hooks": [
           {
             "type": "command",
