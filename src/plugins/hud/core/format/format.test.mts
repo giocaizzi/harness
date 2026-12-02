@@ -240,7 +240,10 @@ void test("subagentRow says the state, tools and cost, and shows the effort a re
   const base: TaskItem = { agentType: "scout", label: "x", tokenCount: 10 };
   const row = (extra: TaskItem): string =>
     plain(subagentRow({ ...base, ...extra }, { now: 5000 }));
-  assert.equal(row({ status: "running", startTime: 2000 }), "scout  x  3s · ↓ 10 tokens");
+  assert.equal(
+    row({ status: "running", startTime: 2000 }),
+    "scout  x  3s · ↓ 10 tokens",
+  );
   assert.equal(row({ status: "waiting" }), "scout  x  waiting · ↓ 10 tokens");
   assert.equal(row({ status: "failed" }), "scout  x  failed · ↓ 10 tokens");
   assert.equal(row({ status: "killed" }), "scout  x  killed · ↓ 10 tokens");
@@ -308,7 +311,11 @@ void test("statusInput maps the session's facts, converting an ISO reset to epoc
     usage: {
       context: { percent: 41.5 },
       rateLimits: [
-        { kind: "five_hour", percentUsed: 30, resetsAt: "2030-01-01T00:00:00Z" },
+        {
+          kind: "five_hour",
+          percentUsed: 30,
+          resetsAt: "2030-01-01T00:00:00Z",
+        },
         { kind: "seven_day", percentUsed: 5, resetsAt: "nonsense" },
         { kind: "other", percentUsed: 9 },
       ],
@@ -341,7 +348,11 @@ void test("a statusInput feeds claudeStatusline end to end", async () => {
         usage: {
           context: { percent: 41 },
           rateLimits: [
-            { kind: "five_hour", percentUsed: 30, resetsAt: "2030-01-01T00:00:00Z" },
+            {
+              kind: "five_hour",
+              percentUsed: 30,
+              resetsAt: "2030-01-01T00:00:00Z",
+            },
           ],
           cost: { usd: 2 },
         },

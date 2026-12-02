@@ -237,7 +237,11 @@ void test("statusInput maps the session's facts, converting an ISO reset to epoc
         usage: {
             context: { percent: 41.5 },
             rateLimits: [
-                { kind: "five_hour", percentUsed: 30, resetsAt: "2030-01-01T00:00:00Z" },
+                {
+                    kind: "five_hour",
+                    percentUsed: 30,
+                    resetsAt: "2030-01-01T00:00:00Z",
+                },
                 { kind: "seven_day", percentUsed: 5, resetsAt: "nonsense" },
                 { kind: "other", percentUsed: 9 },
             ],
@@ -267,7 +271,11 @@ void test("a statusInput feeds claudeStatusline end to end", async () => {
         usage: {
             context: { percent: 41 },
             rateLimits: [
-                { kind: "five_hour", percentUsed: 30, resetsAt: "2030-01-01T00:00:00Z" },
+                {
+                    kind: "five_hour",
+                    percentUsed: 30,
+                    resetsAt: "2030-01-01T00:00:00Z",
+                },
             ],
             cost: { usd: 2 },
         },
