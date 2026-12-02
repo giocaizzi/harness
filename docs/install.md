@@ -52,7 +52,7 @@ git clone https://github.com/giocaizzi/harness ~/.local/share/giocaizzi-harness
 make -C ~/.local/share/giocaizzi-harness install HARNESS=opencode
 ```
 
-That copies the skills to `~/.config/opencode/skills/`, the agents to `~/.config/opencode/agents/`, and writes `~/.config/opencode/plugins/giocaizzi-guard.js`, `giocaizzi-mesh.js` and `giocaizzi-sounds.js`, stubs that load `plugins/guard/hooks/opencode.mjs`, `plugins/mesh/hooks/opencode.mjs` and `plugins/sounds/hooks/opencode.mjs` from the checkout, and adds hud's TUI plugin (`plugins/hud/hooks/opencode-tui.mjs`) to the `plugin` list of `~/.config/opencode/tui.json`, keeping the rest of that file (one with comments is left alone, with the entry to add printed) (`$XDG_CONFIG_HOME` moves all of them). A skill or agent of the same name already there is replaced; the installer records what it wrote in `.giocaizzi-harness.json` and removes what a later run no longer ships.
+That copies the skills to `~/.config/opencode/skills/`, the agents to `~/.config/opencode/agents/`, writes `~/.config/opencode/plugins/giocaizzi-guard.js` and `giocaizzi-mesh.js`, server plugin stubs that load `plugins/guard/hooks/opencode.mjs` and `plugins/mesh/hooks/opencode.mjs` from the checkout, and `plugins/giocaizzi-hud/tui.js` and `plugins/giocaizzi-sounds/tui.js`, TUI plugin stubs that load `plugins/hud/hooks/opencode-tui.mjs` and `plugins/sounds/hooks/opencode.mjs` (`$XDG_CONFIG_HOME` moves all of them). It takes out the hud entry an earlier install added to `tui.json`, leaving the rest of that file. A skill or agent of the same name already there is replaced; the installer records what it wrote in `.giocaizzi-harness.json` and removes what a later run no longer ships. These plugins need opencode 2: on opencode 1 the guard, sounds and hud do not load, so the guard does not run there.
 
 Update: `git pull` in the checkout (the guard updates with it), then the `make install` line again for skills and agents. Check: `opencode debug skill` lists `ship`; `opencode agent list` shows `scout`.
 
@@ -153,10 +153,10 @@ make check   # manifests, generated files, skills, README sync, harness parity, 
 make e2e     # Copilot CLI, Codex, opencode, pi, OMP against a scripted model; no login needed
 ```
 
-`make e2e` skips a CLI that is not on `PATH`, and opencode 2, whose plugin API the guard, sounds and hud plugins do not speak yet ([#456](https://github.com/giocaizzi/harness/issues/456)); `E2E_REQUIRE=1` makes either fail. CI runs the exact versions in `E2E_CLIS` (`.github/workflows/ci.yml`). `make e2e E2E_HARNESSES=omp` runs only OMP. OMP uses the native 19.2.1 executable from the [official release](https://github.com/can1357/oh-my-pi/releases/tag/v19.2.1), not the npm package (which also needs Bun). CI pins its checksum on each OS. To run the four npm CLIs without a global install, let `npx` fetch them into its cache and put them on `PATH` for one run:
+`make e2e` skips a CLI that is not on `PATH`, and opencode 1, whose plugin API the guard, sounds and hud plugins no longer speak; `E2E_REQUIRE=1` makes either fail. CI runs the exact versions in `E2E_CLIS` (`.github/workflows/ci.yml`). `make e2e E2E_HARNESSES=omp` runs only OMP. OMP uses the native 19.2.1 executable from the [official release](https://github.com/can1357/oh-my-pi/releases/tag/v19.2.1), not the npm package (which also needs Bun). CI pins its checksum on each OS. To run the four npm CLIs without a global install, let `npx` fetch them into its cache and put them on `PATH` for one run:
 
 ```bash
-npx -y -p @github/copilot -p @openai/codex -p opencode-ai -p @earendil-works/pi-coding-agent -c "make e2e"
+npx -y -p @github/copilot -p @openai/codex -p @opencode/cli -p @earendil-works/pi-coding-agent -c "make e2e"
 ```
 
 OMP's smoke installs all marketplace plugins, then proves direct and eval-wrapped

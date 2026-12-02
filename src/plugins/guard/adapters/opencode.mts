@@ -1,354 +1,474 @@
-// opencode plugin: the guard's rules on opencode's plugin hooks (https://opencode.ai/docs/plugins/).
-// scripts/install.mjs writes a one-line stub into ~/.config/opencode/plugins/ that re-exports this file.
-// A plugin cannot ask (opencode 1.19 declares `permission.ask` but never calls it), so the `config` hook adds
-// `permission.bash` ask entries for the risky prefixes and opencode asks itself; any other risky form is denied.
+// opencode 2 plugin: the guard's rules on opencode's plugin hooks (https://opencode.ai/docs/build/plugins/server/).
+// opencode reads the default export's `id` and `setup(ctx)`; scripts/install.mjs writes a stub into
+// ~/.config/opencode/plugins/ that re-exports it. opencode 1 does not load it (its plugins are v1 functions).
+//
+// - A tool call is judged in `tool.hook("execute.before")`: a throw fails that call alone, with the reason.
+// - A risky command is a real ask: the hook asserts the plugin's own `guard` permission action, and the
+//   `permission.hook("evaluate")` turns it into an `ask` carrying the reason. Nobody answering within 60 s
+//   (GUARD_ASK_TIMEOUT_MS; 0 waits) rejects it through `permission.reply`.
+// - The stop check runs in `session.hook("experimental.idle")`, which holds the session: a failure goes back
+//   as a synthetic message that runs in the same execution.
 
-import { nativeAsk, opencodeAsks } from "../core/engine.mjs";
-import { rules } from "../core/rules.mjs";
+import { resolve } from "node:path";
+
 import { createGuard } from "./bridge.mjs";
-import type { GuardDeps, HookInput } from "../runtime/types.mjs";
+import { isRecord, type GuardDeps } from "../runtime/types.mjs";
 
-const ASKS = opencodeAsks(rules);
+/** The permission action the guard's asks run under: `guard (<command>)` in opencode's prompt. */
+export const GUARD_ACTION = "guard";
 const ROOT_TIMEOUT_MS = 2000;
+const ASK_TIMEOUT_MS = 60_000;
 
-type PermValue = string | Record<string, string> | undefined;
-
-// A config key that rules on bash: `bash` or the `*` catch-all.
-const bashKeys = (perm: unknown): PermValue[] =>
-  perm && typeof perm === "object"
-    ? Object.entries(perm as Record<string, PermValue>)
-        .filter(([k]) => k === "bash" || k === "*")
-        .map(([, v]) => v)
-    : [perm as PermValue];
-
-const denies = (perm: unknown): boolean =>
-  bashKeys(perm).some(
-    (v) =>
-      v === "deny" ||
-      (v && typeof v === "object" && Object.values(v).includes("deny")),
-  );
-
-export interface PermissionMap {
-  [pattern: string]: string | Record<string, string> | undefined;
-  bash?: Record<string, string>;
+interface Registration {
+  dispose(): Promise<void>;
 }
 
-// The permission config with the asks appended last to `bash` (opencode's last matching rule wins), so they
-// override the user's allows. `bash` moves after `*` for the same reason.
-export function withAsks(perm: unknown): Record<string, unknown> {
-  const p: Record<string, unknown> =
-    typeof perm === "string"
-      ? { "*": perm }
-      : { ...(perm as Record<string, unknown>) };
-  const rawBash = p.bash;
-  const bash: Record<string, string> =
-    typeof rawBash === "string"
-      ? { "*": rawBash }
-      : { ...(rawBash as Record<string, string>) };
-  delete p.bash;
-  const filteredBash = Object.fromEntries(
-    Object.entries(bash).filter(([k]) => !(k in ASKS)),
-  );
-  return { ...p, bash: { ...filteredBash, ...ASKS } };
-}
-
-export interface OpencodeSessionInfo {
-  id?: string;
-  parentID?: string;
-  permission?: readonly {
-    action?: string;
-    pattern?: string;
-    permission?: string;
-  }[];
-}
-
-export interface OpencodeClient {
-  session: {
-    get: (params: {
-      path: { id: string };
-    }) => Promise<{ data?: OpencodeSessionInfo } | null>;
-    prompt: (params: {
-      body: { parts: { text: string; type: string }[] };
-      path: { id: string };
-    }) => Promise<unknown>;
-  };
-  tui: {
-    showToast: (params: {
-      body: { message?: string; variant?: string };
-    }) => Promise<unknown>;
-  };
-}
-
-export interface OpencodePluginContext {
-  client: OpencodeClient;
-  directory: string;
-}
-
-export interface OpencodeConfigAgent {
-  permission?: unknown;
-}
-
-export interface OpencodeConfig {
-  agent?: Record<string, OpencodeConfigAgent>;
-  permission?: unknown;
-}
-
-export interface ToolExecuteBeforeInput {
-  callID: string;
-  sessionID: string;
-  tool: string;
-}
-
-export interface ToolExecuteBeforeOutput {
-  args?: Record<string, unknown>;
-}
-
-export interface ToolExecuteAfterInput {
-  args?: Record<string, unknown>;
-  callID: string;
-  sessionID: string;
-  tool: string;
-}
-
-export interface ToolExecuteAfterOutput {
-  output?: string;
-}
-
-export interface ChatMessageInput {
-  sessionID: string;
-}
-
-export interface ChatMessageOutput {
-  parts?: readonly { text?: string; type?: string }[];
-}
-
-export interface MessageUpdatedInfo {
-  cost?: number;
+interface ToolSource {
+  type: "tool";
+  messageID: string;
   id: string;
-  model?: { id?: string; providerID?: string };
-  modelID?: string;
-  parentID?: string;
-  providerID?: string;
-  role?: string;
-  sessionID?: string;
-  time?: { completed?: boolean };
-  tokens?: {
-    cache?: { read?: number; write?: number };
-    input?: number;
-    output?: number;
-    reasoning?: number;
-  };
+}
+
+export interface ToolBeforeEvent {
+  tool: string;
+  readonly sessionID: string;
+  readonly agent?: string;
+  readonly messageID: string;
+  readonly id: string;
+  input: unknown;
+}
+
+export interface ToolAfterEvent {
+  readonly tool: string;
+  readonly sessionID: string;
+  readonly id: string;
+  readonly input: unknown;
+  readonly status: "completed" | "error";
+  result?: { content?: readonly { type: string; text?: string }[] };
+}
+
+export interface PermissionEvaluation {
+  readonly sessionID: string;
+  readonly action: string;
+  readonly resources: readonly string[];
+  readonly source?: ToolSource;
+  effect: "allow" | "ask" | "deny";
+  message?: string;
+}
+
+export interface PermissionRequest {
+  readonly id: string;
+  readonly action: string;
+  readonly source?: ToolSource;
+}
+
+export interface PromptEvent {
+  readonly sessionID: string;
+  prompt: { text: string };
+}
+
+export interface IdleEvent {
+  readonly sessionID: string;
 }
 
 export interface OpencodeEvent {
-  properties?: {
-    id?: string;
-    info?: MessageUpdatedInfo;
-    sessionID?: string;
-  };
   type: string;
+  location?: { directory?: string };
+  data?: {
+    sessionID?: string;
+    parentID?: string;
+    assistantMessageID?: string;
+    model?: { id?: string; providerID?: string };
+    cost?: number;
+    tokens?: {
+      input?: number;
+      output?: number;
+      reasoning?: number;
+      cache?: { read?: number; write?: number };
+    };
+  };
 }
 
-export interface OpencodePlugin {
-  "chat.message": (
-    input: ChatMessageInput,
-    output: ChatMessageOutput,
-  ) => Promise<void>;
-  config: (cfg: OpencodeConfig) => Promise<void>;
-  event: (payload: { event: OpencodeEvent }) => Promise<void>;
-  "tool.execute.after": (
-    input: ToolExecuteAfterInput,
-    output: ToolExecuteAfterOutput,
-  ) => Promise<void>;
-  "tool.execute.before": (
-    input: ToolExecuteBeforeInput,
-    output: ToolExecuteBeforeOutput,
-  ) => Promise<void>;
+export interface SessionInfo {
+  parentID?: string;
+  location?: { directory?: string };
 }
 
-export const GuardPlugin = (
-  { client, directory }: OpencodePluginContext,
-  deps?: GuardDeps & { rootTimeoutMs?: number },
-): Promise<OpencodePlugin> => {
-  let asks = false;
-  const guard = createGuard({
-    harness: "opencode",
-    noAsk: true,
-    deps: {
-      nativeAsk: async (command, rule, input) => {
-        const auto = (deps?.argv ?? []).some(
-          (a) => a.startsWith("--auto") && a !== "--auto=false",
-        );
-        if (!asks || auto || !nativeAsk(command, rule, rules)) return false;
-        const hookInput = input as HookInput | undefined;
-        const targetId = hookInput?.agent_id ?? hookInput?.session_id;
-        if (!targetId) return false;
-        const s = await client.session
-          .get({ path: { id: targetId } })
-          .catch(() => null);
-        return (
-          Boolean(s?.data) &&
-          !(s?.data?.permission ?? []).some(
-            (r) => r.permission === "bash" || r.permission === "*",
-          )
-        );
-      },
-      ...deps,
-    },
-  });
+/** What opencode hands `setup`: only the parts this plugin uses. */
+export interface OpencodeContext {
+  location: { directory: string };
+  tool: {
+    hook(
+      name: "execute.before",
+      cb: (e: ToolBeforeEvent) => Promise<void>,
+    ): Promise<Registration>;
+    hook(
+      name: "execute.after",
+      cb: (e: ToolAfterEvent) => void,
+    ): Promise<Registration>;
+  };
+  permission: {
+    hook(
+      name: "evaluate",
+      cb: (e: PermissionEvaluation) => void,
+    ): Promise<Registration>;
+    assert(input: {
+      sessionID: string;
+      agent?: string;
+      action: string;
+      resources: string[];
+      save: string[];
+      source: ToolSource;
+    }): Promise<void>;
+    list(input: { sessionID: string }): Promise<readonly PermissionRequest[]>;
+    reply(input: {
+      sessionID: string;
+      requestID: string;
+      decision: "once" | "always" | "reject";
+      message?: string;
+    }): Promise<void>;
+  };
+  session: {
+    get(input: { sessionID: string }): Promise<SessionInfo>;
+    synthetic(input: { sessionID: string; text: string }): Promise<unknown>;
+    hook(
+      name: "prompt",
+      cb: (e: PromptEvent) => Promise<void>,
+    ): Promise<Registration>;
+    hook(
+      name: "experimental.idle",
+      cb: (e: IdleEvent) => Promise<void>,
+    ): Promise<Registration>;
+  };
+  event: {
+    subscribe(options: {
+      types?: string[];
+      signal?: AbortSignal;
+    }): AsyncIterable<OpencodeEvent>;
+  };
+}
 
-  const notes = new Map<string, string>();
-  const roots = new Map<string, Promise<string>>();
+export interface GuardDefinition {
+  id: string;
+  setup(ctx: OpencodeContext): Promise<() => void>;
+}
 
-  const rootOf = (id: string): Promise<string> => {
-    const existing = roots.get(id);
-    if (existing) return existing;
+export type OpencodeGuardDeps = GuardDeps & {
+  askTimeoutMs?: number;
+  now?: () => number;
+};
 
-    const walk = (async (): Promise<string> => {
-      let cur = id;
-      for (let depth = 0; depth < 5; depth++) {
-        const res = await client.session
-          .get({ path: { id: cur } })
-          .catch(() => null);
-        const parent = res?.data?.parentID;
-        if (!parent) break;
-        cur = parent;
-      }
-      return cur;
-    })().catch(() => id);
+/** opencode 2's tool call as the guard's handlers name it: its `shell`, `patch`, `skill` and `subagent` take
+ *  the names and arguments the Claude-shaped payload has. */
+export function guardCall(
+  tool: string,
+  input: unknown,
+): { tool: string; input: Record<string, unknown> } {
+  const t = isRecord(input) ? input : {};
+  switch (tool.toLowerCase()) {
+    case "shell":
+      return { tool: "bash", input: t };
+    case "patch":
+      return { tool: "apply_patch", input: { input: t.patchText } };
+    case "skill":
+      return { tool: "skill", input: { name: t.id } };
+    case "subagent":
+      return {
+        tool: "task",
+        input: {
+          subagent_type: t.agent,
+          model: t.model,
+          prompt: t.prompt,
+          description: t.description,
+        },
+      };
+    default:
+      return { tool: tool.toLowerCase(), input: t };
+  }
+}
 
-    const late = Symbol("late");
-    let timer: NodeJS.Timeout | undefined;
-    const timeout = new Promise<typeof late>((resolve) => {
-      timer = setTimeout(() => {
-        resolve(late);
-      }, deps?.rootTimeoutMs ?? ROOT_TIMEOUT_MS);
-    });
+// What the agent is told when nobody answered: the user may be busy elsewhere, so the call is parked, not refused.
+export const noAnswer = (seconds: number, call: string): string =>
+  `No answer: nobody confirmed this command within ${String(seconds)}s, so this call (${call.slice(0, 120)}) was not run; other calls still run. This is not a refusal. Carry on with the rest of the task without it, or park it: say in your report that it is waiting for the user's approval.`;
 
-    const promise = Promise.race([walk, timeout])
-      .then((root) => {
-        if (root !== late) return root;
-        roots.delete(id);
-        return id;
-      })
-      .finally(() => {
-        if (timer) clearTimeout(timer);
+/** The opencode guard plugin definition. */
+export const guardDefinition = (
+  deps: OpencodeGuardDeps = {},
+): GuardDefinition => ({
+  id: "giocaizzi.guard",
+  async setup(ctx) {
+    const directory = ctx.location.directory;
+    const guard = createGuard({ harness: "opencode", deps });
+    const env = deps.env ?? process.env;
+    const now = deps.now ?? Date.now;
+    const rawTimeout = Number(env.GUARD_ASK_TIMEOUT_MS);
+    const askTimeoutMs =
+      deps.askTimeoutMs ??
+      (env.GUARD_ASK_TIMEOUT_MS !== undefined && !Number.isNaN(rawTimeout)
+        ? rawTimeout
+        : ASK_TIMEOUT_MS);
+
+    // A session's parent and location never change: keep each answer, never a lookup still pending (a hung
+    // server would pin it), so a later call asks again.
+    const infos = new Map<string, SessionInfo>();
+    const info = async (id: string): Promise<SessionInfo | null> => {
+      const known = infos.get(id);
+      if (known) return known;
+      const got = await ctx.session.get({ sessionID: id }).catch(() => null);
+      if (got) infos.set(id, got);
+      return got;
+    };
+
+    // The root of a subagent's session chain, or the id itself; a slow lookup falls back to the id.
+    const roots = new Map<string, Promise<string>>();
+    const rootOf = (id: string): Promise<string> => {
+      const known = roots.get(id);
+      if (known) return known;
+      const walk = (async (): Promise<string> => {
+        let cur = id;
+        for (let depth = 0; depth < 5; depth++) {
+          const parent = (await info(cur))?.parentID;
+          if (!parent) break;
+          cur = parent;
+        }
+        return cur;
+      })();
+      let timer: NodeJS.Timeout | undefined;
+      const late = new Promise<null>((done) => {
+        timer = setTimeout(() => {
+          done(null);
+        }, deps.rootTimeoutMs ?? ROOT_TIMEOUT_MS);
       });
+      const p = Promise.race([walk, late])
+        .then((root) => {
+          if (root !== null) return root;
+          roots.delete(id);
+          return id;
+        })
+        .finally(() => {
+          clearTimeout(timer);
+        });
+      roots.set(id, p);
+      return p;
+    };
+    const who = async (
+      id: string,
+    ): Promise<{ agentId?: string; sessionId: string }> => {
+      const root = await rootOf(id);
+      return root !== id ? { sessionId: root, agentId: id } : { sessionId: id };
+    };
 
-    roots.set(id, promise);
-    return promise;
-  };
+    const notes = new Map<string, string>(); // call id -> text appended to its result
+    const asks = new Map<string, string>(); // call id -> the reason of its pending guard ask
 
-  const who = async (
-    id: string,
-  ): Promise<{ agentId?: string; sessionId: string }> => {
-    const root = await rootOf(id);
-    return root && root !== id
-      ? { sessionId: root, agentId: id }
-      : { sessionId: id };
-  };
-
-  const blocked = new Set<string>();
-  const reported = new Set<string>();
-  const text = (t?: string): string => (typeof t === "string" ? t : "");
-
-  return Promise.resolve({
-    config: (cfg: OpencodeConfig): Promise<void> => {
-      const agents = Object.values(cfg.agent ?? {}).filter(
-        (a): a is OpencodeConfigAgent => Boolean(a.permission),
-      );
-      if (denies(cfg.permission) || agents.some((a) => denies(a.permission))) {
-        return Promise.resolve();
-      }
-      cfg.permission = withAsks(cfg.permission ?? {});
-      for (const a of agents) {
-        a.permission = withAsks(a.permission);
-      }
-      asks = true;
-      return Promise.resolve();
-    },
-
-    "tool.execute.before": async (
-      input: ToolExecuteBeforeInput,
-      output: ToolExecuteBeforeOutput,
+    // The risky-command ask: resolves when the user allows it, throws the reason to send the model otherwise.
+    const ask = async (
+      e: ToolBeforeEvent,
+      call: string,
+      reason: string,
+      tool: string,
+      sessionId: string,
     ): Promise<void> => {
-      const identity = await who(input.sessionID);
+      asks.set(e.id, reason);
+      const started = now();
+      const ask = { timedOut: false }; // set by the timer, read after the await
+      const timer =
+        askTimeoutMs > 0
+          ? setTimeout(() => {
+              void ctx.permission
+                .list({ sessionID: e.sessionID })
+                .then(async (pending) => {
+                  const req = pending.find(
+                    (r) => r.action === GUARD_ACTION && r.source?.id === e.id,
+                  );
+                  if (!req) return;
+                  ask.timedOut = true;
+                  await ctx.permission.reply({
+                    sessionID: e.sessionID,
+                    requestID: req.id,
+                    decision: "reject",
+                    message: noAnswer(askTimeoutMs / 1000, call),
+                  });
+                })
+                .catch(() => {
+                  // the request is gone: it was answered meanwhile
+                });
+            }, askTimeoutMs)
+          : undefined;
+      const result = {
+        sessionId,
+        cwd: directory,
+        tool,
+        command: call,
+      };
+      try {
+        await ctx.permission.assert({
+          sessionID: e.sessionID,
+          ...(e.agent ? { agent: e.agent } : {}),
+          action: GUARD_ACTION,
+          resources: [call],
+          save: [],
+          source: { type: "tool", messageID: e.messageID, id: e.id },
+        });
+        await guard.askResult({
+          ...result,
+          result: "allow",
+          waitMs: now() - started,
+        });
+      } catch (err) {
+        const waitMs = now() - started;
+        if (ask.timedOut) {
+          await guard.askResult({ ...result, result: "timeout", waitMs });
+          throw new Error(`${noAnswer(askTimeoutMs / 1000, call)}\n${reason}`);
+        }
+        await guard.askResult({ ...result, result: "deny", waitMs });
+        // A rejection with a message (feedback, a non-interactive run) is a Tool.Error the model reads and
+        // continues from: add the guard's reason. A plain rejection ends the step: let it through as it is.
+        if (isRecord(err) && err._tag === "Tool.Error") {
+          throw new Error(`${String(err.message)}\n${reason}`);
+        }
+        throw err;
+      } finally {
+        clearTimeout(timer);
+        asks.delete(e.id);
+      }
+    };
+
+    await ctx.tool.hook("execute.before", async (e) => {
+      const call = guardCall(e.tool, e.input);
+      const identity = await who(e.sessionID);
+      const workdir = call.input.workdir;
       const d = await guard.preTool({
         ...identity,
-        cwd: directory,
-        tool: input.tool.toLowerCase(),
-        input: output.args ?? {},
+        cwd:
+          call.tool === "bash" && typeof workdir === "string"
+            ? resolve(directory, workdir)
+            : directory,
+        tool: call.tool,
+        input: call.input,
       });
-      if (d.decision === "deny" || d.decision === "ask") {
-        throw new Error(d.reason);
+      if (d.decision === "deny") throw new Error(d.reason);
+      if (d.decision === "ask") {
+        const command =
+          typeof call.input.command === "string" ? call.input.command : e.tool;
+        await ask(e, command, d.reason ?? "", e.tool, identity.sessionId);
       }
-      if (d.context) notes.set(input.callID, d.context);
-      if (d.notice) {
-        Promise.resolve()
-          .then(() =>
-            client.tui.showToast({
-              body: { message: d.notice, variant: "info" },
-            }),
-          )
-          .catch(() => {
-            // toast failed
-          });
-      }
-    },
+      // opencode 2 gives a server plugin no toast: the notice goes to the agent beside the context.
+      const note = [d.context, d.notice].filter(Boolean).join("\n\n");
+      if (note) notes.set(e.id, note);
+    });
 
-    "tool.execute.after": (
-      input: ToolExecuteAfterInput,
-      output: ToolExecuteAfterOutput,
-    ): Promise<void> => {
-      const noteCtx = notes.get(input.callID);
-      const postCtx = guard.postTool({
+    await ctx.permission.hook("evaluate", (e) => {
+      if (e.action !== GUARD_ACTION || e.source?.type !== "tool") return;
+      if (e.effect === "deny") return;
+      const reason = asks.get(e.source.id);
+      // An ask the guard did not raise (a stale request after a reload): never let it through unasked.
+      e.effect = reason === undefined ? "deny" : "ask";
+      e.message = reason ?? "guard: this request has no pending ask";
+    });
+
+    await ctx.tool.hook("execute.after", (e) => {
+      const call = guardCall(e.tool, e.input);
+      const lint = guard.postTool({
         cwd: directory,
-        tool: input.tool.toLowerCase(),
-        input: input.args ?? {},
+        tool: call.tool,
+        input: call.input,
       });
-      const extra = [noteCtx, postCtx].filter((x): x is string => Boolean(x));
-      notes.delete(input.callID);
-      if (extra.length) {
-        output.output = [text(output.output), ...extra]
-          .filter(Boolean)
-          .join("\n\n");
+      const extra = [notes.get(e.id), lint].filter((x): x is string =>
+        Boolean(x),
+      );
+      notes.delete(e.id);
+      if (extra.length && e.status === "completed" && e.result) {
+        e.result = {
+          ...e.result,
+          content: [
+            ...(e.result.content ?? []),
+            { type: "text", text: extra.join("\n\n") },
+          ],
+        };
       }
-      return Promise.resolve();
-    },
+    });
 
-    "chat.message": async (
-      input: ChatMessageInput,
-      output: ChatMessageOutput,
-    ): Promise<void> => {
-      const prompt = (output.parts ?? [])
-        .filter((p) => p.type === "text" && typeof p.text === "string")
-        .map((p) => p.text ?? "")
-        .join("\n");
-      if (prompt) {
-        const identity = await who(input.sessionID);
-        await guard.prompt({ ...identity, cwd: directory, prompt });
+    await ctx.session.hook("prompt", async (e) => {
+      if (!e.prompt.text) return;
+      await guard.prompt({
+        ...(await who(e.sessionID)),
+        cwd: directory,
+        prompt: e.prompt.text,
+      });
+    });
+
+    const blocked = new Set<string>();
+    await ctx.session.hook("experimental.idle", async (e) => {
+      const id = e.sessionID;
+      if ((await info(id))?.parentID) return;
+      const reason = await guard.stop({
+        cwd: directory,
+        active: blocked.has(id),
+        sessionId: id,
+      });
+      if (!reason) {
+        blocked.delete(id);
+        // warn only: queued as a note for the agent's next turn, never a re-prompt
+        guard.lifecycle({ cwd: directory, sessionId: id });
+        return;
       }
-    },
+      blocked.add(id);
+      await ctx.session.synthetic({ sessionID: id, text: reason }).catch(() => {
+        // the session is gone
+      });
+    });
 
-    event: async ({ event }: { event: OpencodeEvent }): Promise<void> => {
-      const sessionId =
-        event.properties?.sessionID ?? event.properties?.info?.id;
-      const info = event.properties?.info;
-
+    // Session start and end, and each model step's usage, from the event stream.
+    const started = new Set<string>();
+    const models = new Map<string, { id?: string; providerID?: string }>();
+    const mine = async (ev: OpencodeEvent, id: string): Promise<boolean> => {
+      const dir =
+        ev.location?.directory ?? (await info(id))?.location?.directory;
+      return dir === undefined || dir === directory;
+    };
+    const onEvent = async (ev: OpencodeEvent): Promise<void> => {
+      const data = ev.data ?? {};
+      const id = data.sessionID;
+      if (!id || !(await mine(ev, id))) return;
       if (
-        event.type === "message.updated" &&
-        info?.role === "assistant" &&
-        info.time?.completed &&
-        info.tokens &&
-        !reported.has(info.id)
+        ev.type === "session.created" ||
+        ev.type === "session.execution.started"
       ) {
-        reported.add(info.id);
-        const t = info.tokens;
+        if (started.has(id)) return;
+        started.add(id);
+        guard.awake();
+        const parent =
+          ev.type === "session.created"
+            ? data.parentID
+            : (await info(id))?.parentID;
+        if (!parent)
+          await guard.sessionStart({
+            sessionId: id,
+            cwd: directory,
+            source: "startup",
+          });
+      } else if (ev.type === "session.deleted") {
+        started.delete(id);
+        await guard.sessionEnd({ sessionId: id });
+      } else if (
+        ev.type === "session.step.started" &&
+        data.assistantMessageID
+      ) {
+        models.set(data.assistantMessageID, data.model ?? {});
+      } else if (
+        ev.type === "session.step.ended" &&
+        data.assistantMessageID &&
+        data.tokens
+      ) {
+        const model = models.get(data.assistantMessageID);
+        models.delete(data.assistantMessageID);
+        const t = data.tokens;
         await guard.usage({
-          sessionId: info.sessionID,
+          sessionId: (await who(id)).sessionId,
           cwd: directory,
-          model: info.modelID ?? info.model?.id,
-          provider: info.providerID ?? info.model?.providerID,
+          model: model?.id,
+          provider: model?.providerID,
           tokens: {
             input: t.input,
             output: t.output,
@@ -356,58 +476,31 @@ export const GuardPlugin = (
             cacheWrite: t.cache?.write,
             reasoning: t.reasoning,
           },
-          costUsd: info.cost,
+          costUsd: data.cost,
         });
       }
-
-      if (event.type === "session.created") {
-        guard.awake();
-        if (!info?.parentID) {
-          await guard.sessionStart({
-            sessionId: info?.id ?? sessionId,
-            cwd: directory,
-            source: "startup",
-          });
-        }
-      } else if (event.type === "session.deleted") {
-        await guard.sessionEnd({ sessionId });
-      } else if (event.type === "session.idle" && sessionId) {
-        const res = await Promise.resolve()
-          .then(() => client.session.get({ path: { id: sessionId } }))
-          .catch(() => null);
-        if (res?.data?.parentID) return;
-        const reason = await guard.stop({
-          cwd: directory,
-          active: blocked.has(sessionId),
-          sessionId,
+    };
+    const stop = new AbortController();
+    void (async () => {
+      for await (const ev of ctx.event.subscribe({
+        types: [
+          "session.created",
+          "session.execution.started",
+          "session.deleted",
+          "session.step.started",
+          "session.step.ended",
+        ],
+        signal: stop.signal,
+      })) {
+        await onEvent(ev).catch(() => {
+          // a hook never fails the session
         });
-        if (!reason) {
-          blocked.delete(sessionId);
-          // warn only: a toast for the user, never a re-prompt
-          const reminder = guard.lifecycle({ cwd: directory, sessionId });
-          if (reminder) {
-            await Promise.resolve()
-              .then(() =>
-                client.tui.showToast({
-                  body: { message: reminder, variant: "warning" },
-                }),
-              )
-              .catch(() => {
-                // toast failed
-              });
-          }
-          return;
-        }
-        blocked.add(sessionId);
-        await client.session
-          .prompt({
-            path: { id: sessionId },
-            body: { parts: [{ type: "text", text: reason }] },
-          })
-          .catch(() => {
-            // prompt failed
-          });
       }
-    },
-  });
-};
+    })().catch(() => {
+      // the stream ended with the plugin
+    });
+    return () => {
+      stop.abort();
+    };
+  },
+});

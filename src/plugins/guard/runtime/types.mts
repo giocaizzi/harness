@@ -37,7 +37,6 @@ export interface HarnessConfig {
   readonly kind: ExecutionKind;
   readonly name: HarnessName;
   readonly readTools: readonly string[];
-  readonly requiresAutoApprovalDeny?: boolean;
   readonly shellTools: readonly string[];
   readonly supportsNativeAsk: boolean;
   readonly taskTools: readonly string[];
@@ -201,7 +200,6 @@ export interface GuardBridge {
 }
 
 export interface GuardDeps {
-  argv?: string[];
   dataDir?: string;
   emit?: (
     event: string,

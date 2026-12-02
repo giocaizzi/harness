@@ -1,11 +1,14 @@
 import { ICON } from "./format/display.mjs";
 
+// The opencode 2 events that change a subagent row: a child session's creation, agent, model (its variant is the
+// effort), busy state and removal.
 export const EVENTS = [
   "session.created",
-  "session.updated",
-  "session.deleted",
-  "message.updated",
+  "session.agent.selected",
+  "session.model.selected",
+  "session.step.started",
   "session.status",
+  "session.deleted",
 ] as const;
 
 export interface OpencodeKid {
@@ -16,20 +19,19 @@ export interface OpencodeKid {
   variant?: string;
 }
 
+export interface OpencodeModelRef {
+  id?: string;
+  variant?: string;
+}
+
 export interface OpencodeEvent {
   type?: string;
-  properties?: {
+  data?: {
     sessionID?: string;
+    parentID?: string;
+    agent?: string;
+    model?: OpencodeModelRef;
     status?: { type?: string };
-    info?: {
-      id?: string;
-      sessionID?: string;
-      parentID?: string;
-      agent?: string;
-      role?: string;
-      modelID?: string;
-      variant?: string;
-    };
   };
 }
 
@@ -40,44 +42,45 @@ export interface ChildrenTracker {
 
 export function createChildren(): ChildrenTracker {
   const kids = new Map<string, OpencodeKid>();
+  const pick = (kid: OpencodeKid, model?: OpencodeModelRef): void => {
+    if (model?.id)
+      Object.assign(kid, { model: model.id, variant: model.variant });
+  };
   return {
     on(e?: OpencodeEvent): boolean {
-      const type = e?.type;
-      const p = e?.properties ?? {};
-      const info = p.info ?? {};
-      const targetId =
-        type === "message.updated"
-          ? (info.sessionID ?? "")
-          : (info.id ?? p.sessionID ?? "");
-      const kid = kids.get(targetId);
-      if (
-        (type === "session.created" || type === "session.updated") &&
-        info.parentID &&
-        info.id
-      ) {
-        kids.set(info.id, {
+      const d = e?.data ?? {};
+      const id = d.sessionID ?? "";
+      if (e?.type === "session.created" && d.parentID && id) {
+        const kid: OpencodeKid = {
           busy: true,
-          ...kid,
-          parent: info.parentID,
-          agent: info.agent ?? kid?.agent,
-        });
+          parent: d.parentID,
+          agent: d.agent,
+        };
+        pick(kid, d.model);
+        kids.set(id, kid);
         return true;
       }
+      const kid = kids.get(id);
       if (!kid) return false;
-      if (type === "session.deleted") {
-        return info.id ? kids.delete(info.id) : false;
+      switch (e?.type) {
+        case "session.deleted":
+          return kids.delete(id);
+        case "session.agent.selected":
+          kid.agent = d.agent ?? kid.agent;
+          return true;
+        case "session.model.selected":
+          pick(kid, d.model);
+          return true;
+        case "session.step.started":
+          kid.agent = d.agent ?? kid.agent;
+          pick(kid, d.model);
+          return true;
+        case "session.status":
+          kid.busy = d.status?.type !== "idle";
+          return true;
+        default:
+          return false;
       }
-      if (type === "message.updated" && info.role === "assistant") {
-        Object.assign(kid, {
-          model: info.modelID ?? kid.model,
-          variant: info.variant ?? kid.variant,
-        });
-      } else if (type === "session.status") {
-        kid.busy = p.status?.type !== "idle";
-      } else {
-        return false;
-      }
-      return true;
     },
     parts(session: string): string {
       return [...kids.values()]

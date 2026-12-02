@@ -1,3 +1,4 @@
-// opencode loads every exported function of this file as a plugin, and `scripts/install.mjs` writes a stub that
-// re-exports it: export the plugin and nothing else.
-export { SoundsPlugin } from "../adapters/opencode.mjs";
+// opencode 2 loads this file's default export as a TUI plugin definition (`id`, `setup`); `scripts/install.mjs` writes
+// a `tui.js` stub that re-exports it.
+import { soundsDefinition } from "../adapters/opencode.mjs";
+export default soundsDefinition();
