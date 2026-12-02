@@ -99,7 +99,7 @@ void test("colors: a heading or quote keeps its own colour", () => {
     assert.equal(show(on("## x **y**")), "{warning b|x {warning b|y}}");
     assert.equal(show(on("> a **b**")), "{remember|│ }{remember i|a {remember b i|b}}");
 });
-void test("colors: inline code is permission, as Claude Code draws it; off keeps success", () => {
-    assert.equal(show(markdownRows(el, 40, true)("run `ls` now")), "run {permission|ls} now");
+void test("colors: inline code is suggestion, OMP's blue; off keeps success", () => {
+    assert.equal(show(markdownRows(el, 40, true)("run `ls` now")), "run {suggestion|ls} now");
     assert.equal(show(markdownRows(el, 40, false)("run `ls` now")), "run {success|ls} now");
 });
