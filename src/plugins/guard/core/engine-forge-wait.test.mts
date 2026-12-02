@@ -202,6 +202,41 @@ void test("forge-wait: command position, quoted or wrapped words and payloads de
     assert.equal(judge(command).action, "deny", command);
 });
 
+void test("forge-wait: assignment prefixes and gh's repo flag do not hide a poll", () => {
+  for (const command of [
+    "while true; do GH_REPO=o/r gh pr view 5; sleep 5; done",
+    "until NO_COLOR=1 gh pr checks 5; do sleep 5; done",
+    "sleep 30 && GH_REPO=o/r gh pr view 5",
+    "A=1 B=2 bash -c 'while true; do gh pr view 5; sleep 5; done'",
+    "while true; do gh pr view 5; LC_ALL=C sleep 5; done",
+    "while true; do gh -R o/r pr view 5; sleep 5; done",
+    "while true; do gh --repo o/r pr checks 5; sleep 5; done",
+    "while true; do gh --repo=o/r pr view 5; sleep 5; done",
+  ])
+    assert.equal(judge(command).action, "deny", command);
+  for (const command of [
+    "GH_REPO=o/r gh pr view 5",
+    "X=1 echo sleep 30; gh pr view 5",
+  ])
+    assert.notEqual(judge(command).action, "deny", command);
+});
+
+void test("forge-wait: heredoc bodies are text, a real poll around them is not", () => {
+  for (const command of [
+    "gh pr comment 5 --body \"$(cat <<'EOF'\nuntil gh pr checks 5; do sleep 5; done\nEOF\n)\"",
+    "gh issue create --body-file - <<'EOF'\nsleep 30 && gh pr view 5\nEOF",
+    "gh pr review 5 --comment -F - <<'EOF'\nwhile true; do gh pr view 5; sleep 5; done\nEOF",
+    "cat > poll.sh <<-EOF\n\twhile true; do gh pr view 5; sleep 5; done\n\tEOF",
+    "cat <<EOF\nunterminated\nsleep 30 && gh pr view 5",
+  ])
+    assert.notEqual(judge(command).action, "deny", command);
+  for (const command of [
+    "cat > x <<'EOF'\nwhile true; do gh pr view 5; sleep 5; done\nEOF\nwhile true; do gh pr view 5; sleep 5; done",
+    "cat <<'EOF' | tee x\ntext\nEOF\nsleep 30 && gh pr view 5",
+  ])
+    assert.equal(judge(command).action, "deny", command);
+});
+
 void test("gh event subscription delete asks", () => {
   const d = judge("gh event subscription delete 123");
   assert.equal(d.action, "ask");

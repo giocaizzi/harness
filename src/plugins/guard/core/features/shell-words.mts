@@ -84,6 +84,36 @@ export function tokenize(src: string): Tok[] {
     emit();
     return i;
   };
+  // Heredoc delimiters read on the current line: their bodies (data, not code) start after its newline.
+  const pending: { word: string; dash: boolean }[] = [];
+  // From `from` (just past a newline): skip each pending body, through its delimiter line.
+  const skipBodies = (from: number): number => {
+    let i = from;
+    for (const { word, dash } of pending.splice(0)) {
+      while (i < src.length) {
+        let e = src.indexOf("\n", i);
+        if (e < 0) e = src.length;
+        const line = src.slice(i, e);
+        const done = (dash ? line.replace(/^\t+/, "") : line) === word;
+        // Stop on the newline after the delimiter line, which the caller reads.
+        i = done ? e : Math.min(e + 1, src.length);
+        if (done) break;
+      }
+    }
+    return i;
+  };
+  // `<<[-]WORD` at `i`: record the delimiter and return the index after it, or -1 (a here-string has none).
+  const heredoc = (i: number): number => {
+    if (src[i + 2] === "<") return -1;
+    const dash = src[i + 2] === "-";
+    const from = i + (dash ? 3 : 2);
+    const m = /^[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|(){}<>'"]+))/.exec(
+      src.slice(from, from + 200),
+    );
+    if (!m) return -1;
+    pending.push({ word: m[1] ?? m[2] ?? m[3] ?? "", dash });
+    return from + m[0].length;
+  };
   // Code from `from`; with `stop` set, up to and past its closing `)` or backtick.
   const code = (from: number, stop: ")" | "`" | ""): number => {
     let i = from;
@@ -120,11 +150,21 @@ export function tokenize(src: string): Tok[] {
           add(c);
         else sep(c);
         i++;
+      } else if (c === "<" && src[i + 1] === "<") {
+        const after = heredoc(i);
+        if (after < 0) {
+          add(c);
+          i++;
+        } else {
+          flush();
+          i = after;
+        }
       } else if (";|{}()\n".includes(c)) {
         if (c === "(") depth++;
         if (c === ")") depth--;
         sep(c);
         i++;
+        if (c === "\n" && pending.length) i = skipBodies(i);
       } else if (/\s/.test(c)) {
         flush();
         i++;

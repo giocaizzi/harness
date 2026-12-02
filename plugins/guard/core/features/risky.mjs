@@ -1,5 +1,5 @@
 import { defined } from "../command/util.mjs";
-import { gitPlain, matchable, pipelines } from "../command/analysis.mjs";
+import { HEREDOC, gitPlain, matchable, pipelines, } from "../command/analysis.mjs";
 import { NO_TARGET, REMOTE_DIR, UNKNOWN_DIR, segments, } from "../command/segments.mjs";
 import { REMOVAL, branchTargets, plainArgs, removalTargets, safeBranchDelete, safeRefDelete, safeRemoteDelete, safeRemoval, } from "./deletes.mjs";
 import { sleepRead, pollLoop, watchRead } from "./poll-loop.mjs";
@@ -45,7 +45,7 @@ const denyHit = (r, command) => {
     const re = new RegExp(r.match, "i");
     return r.check
         ? (re.test(matchable(command)) ||
-            re.test(command.replace(/["'\\]/g, ""))) &&
+            re.test(command.replace(HEREDOC, "$1").replace(/["'\\]/g, ""))) &&
             CHECKS[r.check](command)
         : re.test(matchable(command));
 };

@@ -44,10 +44,16 @@ function skipWrapper(toks, from, wrapper) {
     }
     return wrapper.endsWith("timeout") ? j + 1 : j;
 }
-// The command word a command runs, past its wrappers: an index, or -1.
+// A leading `VAR=value` word sets a variable for the command after it, as `env VAR=value` does.
+const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// The command word a command runs, past its assignments and wrappers: an index, or -1.
 function resolve(toks, from) {
     let j = from;
     for (let tk = word(toks, j); tk; tk = word(toks, j)) {
+        if (ASSIGN.test(tk.w)) {
+            j++;
+            continue;
+        }
         const b = base(tk.w);
         if (!WRAPPERS.has(b))
             return j;
@@ -63,8 +69,12 @@ const args = (toks, from) => {
 };
 // A forge read: `gh pr view|checks|status`, `gh run view|list`, `gh api` on pulls, actions/runs, check-runs,
 // commits/<x>/status, or graphql unless the call holds a mutation (a write, quoted or not).
-function isRead(rest) {
-    const [a, b, ...more] = rest;
+function isRead(words) {
+    // gh's repo flag may come before the subcommand: `gh -R o/r pr view 5`, `gh --repo=o/r pr view 5`.
+    let k = 0;
+    while (words[k]?.startsWith("-"))
+        k += words[k] === "-R" || words[k] === "--repo" ? 2 : 1;
+    const [a, b, ...more] = words.slice(k);
     if (a === "pr")
         return b === "view" || b === "checks" || b === "status";
     if (a === "run")

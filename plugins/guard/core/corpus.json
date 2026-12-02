@@ -736,5 +736,10 @@
   ["gh pr comment 5 --body \"$(cat <<'EOF'\nRepro:\n\n    until gh pr checks 5; do sleep 5; done\nEOF\n)\"","allow","G60","review #487 r4: a poll quoted in a heredoc body is text (r1-r3 allowed)"],
   ["gh pr review 5 --comment --body \"$(cat <<'EOF'\nsleep 30; gh pr view 5 is denied\nEOF\n)\"","allow","G60","review #487 r4: a sleep-and-read quoted in a heredoc body is text (r1-r3 allowed)"],
   ["cat > poll.sh <<'EOF'\nwhile true; do gh pr view 5; sleep 5; done\nEOF","allow","G60","review #487 r4: a heredoc written to a file is text (r1-r3 allowed)"],
-  ["gh pr comment 5 --body-file - <<'EOF'\nsleep 30 && gh pr view 5\nEOF","allow","G60","review #487 r4: a heredoc body on stdin is text (r1-r3 allowed)"]
+  ["gh pr comment 5 --body-file - <<'EOF'\nsleep 30 && gh pr view 5\nEOF","allow","G60","review #487 r4: a heredoc body on stdin is text (r1-r3 allowed)"],
+  ["A=1 B=2 bash -c 'while true; do gh pr view 5; sleep 5; done'","deny:forge-wait-loop","G60","review #487 r4: several prefixes before a shell -c payload"],
+  ["while true; do gh -R o/r pr view 5; sleep 5; done","deny:forge-wait-loop","G60","review #487 r4: gh's repo flag before the subcommand"],
+  ["gh issue create --body-file - <<'EOF'\nsleep 30 && gh pr view 5\nEOF","allow","G60","review #487 r4: a heredoc body on stdin of gh issue create is text"],
+  ["git commit -F - <<'EOF'\nfix(guard): note\n\nwhile true; do gh pr view 5; sleep 5; done\nEOF","allow","G60","review #487 r4: a commit message heredoc is text"],
+  ["cat > x <<'EOF'\nwhile true; do gh pr view 5; sleep 5; done\nEOF\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G60","review #487 r4: a real poll after a heredoc is still denied"]
 ]
