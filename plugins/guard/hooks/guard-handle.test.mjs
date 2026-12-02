@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, mkdirSync, existsSync, readFileSync, } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import { fallbackDataDir } from "../runtime/services/data.mjs";
 import { handle } from "../runtime/handlers/handle.mjs";
@@ -541,7 +541,9 @@ void test("a registration that fails denies every tool with run-registration, wh
         assert.ok(d, String(input.tool_name));
         assert.equal(d.permissionDecision, "deny", String(input.tool_name));
         assert.match(d.permissionDecisionReason ?? "", /^Run registration failed: /);
-        assert.doesNotMatch(d.permissionDecisionReason ?? "", /r1/);
+        // the run id is not echoed; the temp dir's random name (in any spelling of its path) can hold "r1", so it is cut
+        // out first
+        assert.doesNotMatch((d.permissionDecisionReason ?? "").replaceAll(basename(dir), ""), /r1/);
     }
     const lines = readFileSync(events, "utf8")
         .trim()
