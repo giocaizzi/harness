@@ -4,7 +4,8 @@
 // transcripts becomes a row here.
 // Row: [command, expected ('allow' | 'allow:<hint>' | 'ask:<rule>' | 'deny:<rule>'), bug id, source, options?]
 // options: { leak: true } gitleaks finds a planted key in the commits a push sends; { squashed: true } the branch or worktree is a squash-merged worker's; { pr: 'open' | 'closed-3d' } the remote branch's PR state.
-// options: { python: 'uv' } the repo's Python manager; { hints: true } the read and edit hints not yet shown;
+// options: { python: 'uv' } the repo's Python manager; { hints: true } the read and edit hints not yet shown; { host: true } the
+// once-a-session heavy-command reminder (rule host) not yet shown;
 // { read: false } the command must not get the plain-read allow (`pureRead`), so the harness's own prompt decides.
 // { run: 'registered' | 'configured' | 'unsure' | 'protected' } a registered unattended run: example labels and protected paths, other label names (for 'configured'), a registration that requires labels but names none, or one protecting only a label.
 // { branch: 'main' } the current branch the fake git reports for a bare lease push (default 'feat/x'; null: unreadable).
@@ -138,7 +139,7 @@ const RUN = {
     protected: { labels: { protected: ["acme-parked"] }, protect: PROTECT },
     unsure: { unsure: true },
 };
-const decide = async (command, { branch = "feat/x", python = null, hints = false, run: runOption = null, stack = null, prBatch = {}, early = null, leak, squashed, pr, } = {}) => {
+const decide = async (command, { branch = "feat/x", python = null, hints = false, host = false, run: runOption = null, stack = null, prBatch = {}, early = null, leak, squashed, pr, } = {}) => {
     const base = squashed ? squashedRun : pr ? prRun(pr) : run;
     // The current branch the fake git reports for a bare lease push (`branch`, a feature branch unless a row says so).
     const pushRun = (argv) => argv.includes("--abbrev-ref") && argv.includes("HEAD")
@@ -155,7 +156,12 @@ const decide = async (command, { branch = "feat/x", python = null, hints = false
         remoteDeleteFacts(command, rules, base, env),
     ]);
     const pushScan = await pushScanFacts(command, rules, pushScanRun(leak === true), env);
-    const state = { reminded: new Set(hints ? [] : ["read", "edit"]) };
+    const state = {
+        reminded: new Set([
+            ...(hints ? [] : ["read", "edit"]),
+            ...(host ? [] : ["host"]),
+        ]),
+    };
     const d = evaluateCommand({
         command,
         loadedSkills,
@@ -219,6 +225,7 @@ function isOptions(value) {
             value.python === null ||
             typeof value.python === "string") &&
         (value.hints === undefined || typeof value.hints === "boolean") &&
+        (value.host === undefined || typeof value.host === "boolean") &&
         (value.read === undefined || typeof value.read === "boolean") &&
         (value.leak === undefined || typeof value.leak === "boolean") &&
         (value.squashed === undefined || typeof value.squashed === "boolean") &&

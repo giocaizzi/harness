@@ -32,7 +32,8 @@ const decision = (out) => {
     return parsed.hookSpecificOutput;
 };
 void test("VS Code task tools are judged by the command they run", async () => {
-    const h = setup();
+    // the task commands include a build: the host rule's once-a-session routing (#437) is not what this judges
+    const h = setup({ env: { GUARD_HOST_CHECK: "off" } });
     const ws = mkdtempSync(join(tmpdir(), "guard-test-"));
     mkdirSync(join(ws, ".vscode"));
     writeFileSync(join(ws, ".vscode", "tasks.json"), '{\n  // build tasks\n  "version": "2.0.0",\n  "tasks": [\n    { "label": "wipe", "type": "shell", "command": "rm", "args": ["-rf", "src"], },\n  ],\n}\n');

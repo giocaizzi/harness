@@ -256,7 +256,8 @@ void test("parallel hooks keep every loaded skill: facts are appended, not rewri
     assert.deepEqual(sessionStore(dataDir, "p").load().loaded.sort(), [...names].sort());
 });
 void test("Copilot CLI: a subagent hook names its own session and the parent in parent_agent_id; skills are shared, reminders its own (#172)", async () => {
-    const h = setup();
+    // pytest is heavy: the host rule's once-a-session routing (#437) is not what this judges
+    const h = setup({ env: { GUARD_HOST_CHECK: "off" } });
     const child = {
         session_id: "c1",
         agent_id: "c1",

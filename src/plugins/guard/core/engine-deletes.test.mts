@@ -18,7 +18,8 @@ function defined<T>(value: T | undefined | null): T {
   return value;
 }
 
-const fresh = () => ({ reminded: new Set<string>() });
+// The once-a-session heavy-command reminder (rule host) is already shown: these tests judge deletes.
+const fresh = () => ({ reminded: new Set<string>(["host"]) });
 const calm = { load1: 2, freeGb: 100 };
 
 const decide = (command: string, facts: Partial<CommandEvaluationInput> = {}) =>

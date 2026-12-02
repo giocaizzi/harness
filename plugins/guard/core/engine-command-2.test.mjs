@@ -602,7 +602,13 @@ void test("run: a command that resolves to gh without spelling it is denied (#27
     assert.equal(run("GH api user", null).action, "allow", "no run");
 });
 void test("wrappers: each one's options are read with its own table, so the command behind it is judged (#282)", () => {
-    const run = (command) => evaluateCommand({ command, state: fresh(), host: calm, rules });
+    // the heavy-command reminder already shown: `make test` behind a wrapper is judged as itself
+    const run = (command) => evaluateCommand({
+        command,
+        state: { reminded: new Set(["host"]) },
+        host: calm,
+        rules,
+    });
     const asks = [
         ["sudo -E bash -c 'rm -rf /x'", "rm"],
         ["sudo -n bash -c 'rm -rf /x'", "rm"],

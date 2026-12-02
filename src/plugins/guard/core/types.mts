@@ -35,6 +35,8 @@ export interface HostFacts {
   cpuPercent?: number;
   freeGb?: number;
   load1?: number;
+  // dev-tools' heavy wrapper (host-hygiene's scripts/heavy.sh, heavy.ps1 on Windows) when it is installed.
+  heavyScript?: string;
 }
 
 export interface DocsOnlyRule {
@@ -617,6 +619,8 @@ export interface CorpusOptions {
   branch?: string | null;
   python?: string | null;
   hints?: boolean;
+  // the once-a-session heavy-command reminder (rule host) not yet shown
+  host?: boolean;
   run?: "registered" | "configured" | "unsure" | "protected" | null;
   stack?: StackFact | null;
   early?: StackEarlyFact | null;

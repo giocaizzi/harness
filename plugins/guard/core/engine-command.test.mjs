@@ -390,36 +390,65 @@ void test("heavy command through the heavy wrapper is not denied, and the deny p
         rules,
     }).reason), /scripts\/heavy\.sh.*scripts\/lease\.sh/);
 });
-void test("heavy command on a healthy host passes; low disk counts as strained", () => {
-    assert.equal(evaluateCommand({ command: "eas build", state: fresh(), host: calm, rules })
-        .action, "allow");
+void test("a bare heavy command is routed through the wrapper once a session, calm host or not (#437)", () => {
+    const state = fresh();
+    const first = evaluateCommand({
+        command: "eas build",
+        state,
+        host: {
+            ...calm,
+            heavyScript: "/p/dev-tools/2.9.3/skills/host-hygiene/scripts/heavy.sh",
+        },
+        rules,
+    });
+    assert.deepEqual([first.action, first.rule], ["deny", "host"]);
+    assert.match(defined(first.reason), /once a session\. Run it as `"\/p\/dev-tools\/2\.9\.3\/skills\/host-hygiene\/scripts\/heavy\.sh" eas build`/);
+    assert.doesNotMatch(defined(first.reason), /strained/);
+    // once a session: the same command then runs
+    assert.equal(evaluateCommand({ command: "eas build", state, host: calm, rules }).action, "allow");
+    // already through the wrapper: no deny
     assert.equal(evaluateCommand({
+        command: "scripts/heavy.sh eas build",
+        state: fresh(),
+        host: calm,
+        rules,
+    }).action, "allow");
+    // without dev-tools installed the deny names the skill
+    assert.match(defined(evaluateCommand({
+        command: "eas build",
+        state: fresh(),
+        host: calm,
+        rules,
+    }).reason), /Load the `host-hygiene` skill/);
+    // heavy.ps1 runs through PowerShell
+    assert.match(defined(evaluateCommand({
+        command: "npm test",
+        state: fresh(),
+        host: { ...calm, heavyScript: "C:\\p\\heavy.ps1" },
+        rules,
+    }).reason), /`pwsh -NoProfile -File "C:\\p\\heavy\.ps1" npm test`/);
+});
+void test("low disk counts as strained; Windows hosts are judged on cpu percent instead of load average", () => {
+    assert.match(defined(evaluateCommand({
         command: "eas build",
         state: fresh(),
         host: { load1: 1, freeGb: 5 },
         rules,
-    }).action, "deny");
-});
-void test("Windows hosts are judged on cpu percent instead of load average", () => {
-    assert.equal(evaluateCommand({
-        command: "npm run build",
-        state: fresh(),
-        host: { cpuPercent: 97, freeGb: 100 },
-        rules,
-    }).action, "deny");
-    assert.equal(evaluateCommand({
-        command: "npm run build",
-        state: fresh(),
-        host: { cpuPercent: 40, freeGb: 100 },
-        rules,
-    }).action, "allow");
+    }).reason), /^The host is strained/);
     const d = evaluateCommand({
         command: "npm run build",
         state: fresh(),
         host: { cpuPercent: 97, freeGb: 100 },
         rules,
     });
+    assert.equal(d.action, "deny");
     assert.match(defined(d.reason), /cpu 97%/);
+    assert.doesNotMatch(defined(evaluateCommand({
+        command: "npm run build",
+        state: fresh(),
+        host: { cpuPercent: 40, freeGb: 100 },
+        rules,
+    }).reason), /strained/);
 });
 void test("text that only mentions a risky phrase does not trigger it", () => {
     const ask = (command) => evaluateCommand({ command, state: fresh(), host: calm, rules }).action;
@@ -677,6 +706,8 @@ void test("secret reads ask every time, naming secrets-handling; look-alikes and
         assert.notEqual(decide(command).action, "ask", command);
 });
 void test("remind rules hint once per session and never deny", () => {
+    // these test commands (pytest, go test) are heavy: the once-a-session host reminder is already shown
+    const fresh = () => ({ reminded: new Set(["host"]) });
     const state = fresh();
     const first = evaluateCommand({
         command: "gh pr view 12 --comments",
@@ -788,7 +819,7 @@ void test("infra commands remind once, never deny, and stay quiet with the skill
         ["kubectl -n prod rollout status deploy/x", "k8s-local", "kubernetes"],
     ];
     for (const [command, id, skill] of cases) {
-        const state = fresh();
+        const state = { reminded: new Set(["host"]) }; // docker build is heavy too: its reminder already shown
         const first = evaluateCommand({ command, state, host: calm, rules });
         assert.equal(first.rule, id, command);
         assert.equal(first.action, "allow", command);

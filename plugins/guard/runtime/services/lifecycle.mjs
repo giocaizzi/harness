@@ -43,7 +43,9 @@ function repoDirs(run, cwd) {
 }
 // Off by GUARD_LIFECYCLE or by GUARD_RULES (core/toggles).
 const off = (env) => !ruleOn(env, "lifecycle");
-function resolveScript(pluginRoot, cwd) {
+// A dev-tools file (`rel` under its root) beside this plugin, the way stale.mjs finds sibling plugins: the installed
+// version in a versioned cache (installed_plugins.json), the sibling directory in a checkout. Null when it is missing.
+export function devToolsFile(pluginRoot, cwd, rel) {
     const versioned = SEMVER.test(basename(pluginRoot));
     const plugins = versioned
         ? dirname(dirname(pluginRoot))
@@ -55,9 +57,10 @@ function resolveScript(pluginRoot, cwd) {
             return null;
         dir = join(dir, version);
     }
-    const script = join(dir, SWEEP_SCRIPT);
-    return existsSync(script) ? script : null;
+    const file = join(dir, rel);
+    return existsSync(file) ? file : null;
 }
+const resolveScript = (pluginRoot, cwd) => devToolsFile(pluginRoot, cwd, SWEEP_SCRIPT);
 function spawnDetached(script, repo) {
     const child = spawn(process.execPath, [script, "--auto", "--repo", repo], {
         detached: true,
