@@ -102,22 +102,24 @@ void test("Read: relative path, line count, partial range, error, running", () =
     assert.deepEqual(running.sections, []);
 });
 void test("Grep: content mode tree, stats and singulars", () => {
-    const d = must(describe(call("Grep", { pattern: "TODO", path: "/repo/src" }, {
+    const d = must(describe(call("Grep", 
+    // The fixture greps for NOTE, not the to-do keyword: the repo's to-do workflow reads that word anywhere.
+    { pattern: "NOTE", path: "/repo/src" }, {
         mode: "content",
         filenames: [],
         numFiles: 0,
         numLines: 3,
-        content: "/repo/src/app.ts:9:// TODO: remove\n/repo/src/b.ts:1:TODO a\n/repo/src/b.ts:4:\tTODO b",
+        content: "/repo/src/app.ts:9:// NOTE: remove\n/repo/src/b.ts:1:NOTE a\n/repo/src/b.ts:4:\tNOTE b",
     }), ctx));
     assert.equal(d.framed, false);
-    assert.equal(plain(d.title), "Grep: TODO in src");
+    assert.equal(plain(d.title), "Grep: NOTE in src");
     assert.equal(plain(d.stats), "3 matches · 2 files");
     assert.deepEqual(body(d), [
         "├─ src/app.ts",
-        "   *9│// TODO: remove",
+        "   *9│// NOTE: remove",
         "└─ src/b.ts",
-        "   *1│TODO a",
-        "   *4│  TODO b",
+        "   *1│NOTE a",
+        "   *4│  NOTE b",
     ]);
     assert.equal(sec(d, 0)?.keep, "head");
     assert.equal(at(d, 0, 1, 0)?.tone, "claude");
