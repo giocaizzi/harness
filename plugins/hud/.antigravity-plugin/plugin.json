@@ -243,11 +243,16 @@
       "default": true
     },
     "toolOutputColor": {
-      "type": "boolean",
+      "type": "string",
       "title": "Tools: output colour",
-      "description": "A command's own foreground colours and bold, dim, italic and underline in card output; every other escape sequence, backgrounds, inverse, conceal and blink are stripped. Off: plain output.",
+      "description": "A command's own foreground colours and bold, dim, italic and underline in card output; every other escape sequence, backgrounds, inverse, conceal and blink are stripped. on: 256-colour and truecolor foregrounds become the nearest of the 16 ANSI colours, which the terminal's palette keeps readable; full: exact colours (output can then pick the card's fill and hide its text); off: plain output.",
       "required": false,
-      "default": true
+      "default": "on",
+      "options": [
+        "on",
+        "full",
+        "off"
+      ]
     },
     "toolCardFailFrame": {
       "type": "string",

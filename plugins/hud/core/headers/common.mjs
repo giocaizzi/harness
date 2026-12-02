@@ -33,9 +33,9 @@ export const accent = (label) => ({
 });
 export const bold = (label) => ({ text: label, bold: true });
 export const dim = (s) => ({ text: s, dim: true });
-// Output rows; with `colour` the output's own SGR colours are kept (look/sgr.mts), `tone` as the base.
+// Output rows; with a `colour` palette the output's own SGR colours are kept (look/sgr.mts), `tone` as the base.
 export const textRows = (s, tone, colour = false) => colour
-    ? colourRows(s, tone)
+    ? colourRows(s, tone, colour)
     : rows(s).map((t) => (tone ? [{ text: t, tone }] : [{ text: t }]));
 // An errored call's output is its message as a string.
 export function errorSection(output, label) {
