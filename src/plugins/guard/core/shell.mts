@@ -10,6 +10,7 @@
 
 export { codeOf, scan } from "./shell/scan.mjs";
 export { commandWords, wrapped } from "./shell/wrappers.mjs";
+export { dynamicText, reservedEnd } from "./shell/reserved.mjs";
 export { analyze, units } from "./shell/analyze.mjs";
 
 export { WRAPPER_OPTIONS, WRAPPERS } from "./constants.mjs";

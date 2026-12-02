@@ -1,9 +1,8 @@
 import { ABS_DIR, UNKNOWN_DIR, segments } from "../command/segments.mjs";
 import { defined } from "../command/util.mjs";
 import { globMatches } from "./gh-obfuscation.mjs";
-import { dropReserved, dynamicText } from "./label-guard.mjs";
 import { NOT_A_FILE, inPlaceFiles } from "./shell-edit.mjs";
-import { commandWords } from "../shell.mjs";
+import { commandWords, dynamicText } from "../shell.mjs";
 // A shell write, in a registered run, to a protected path (#213): `protect.globs` (the floor `rules.run.protectedPaths`
 // plus AGENT_RUN_PROTECTED_PATHS, never waived) and `protect.registered` (the registration's globs), each over paths relative to the repo root (`protect.root`; the cwd when unknown). Writes are output redirections of any command, `tee`, `sed -i`/`perl -pi`, Set-Content, Add-Content,
 // Out-File and Tee-Object, the operands of rm, Remove-Item and their aliases, the sources and destination of mv and
@@ -286,8 +285,8 @@ function scanWrites(command, env, count, hits) {
                     hits(defined(t), dir, resolve, false))
                     return t;
         }
-        // Past reserved words (`then rm …`, `{ cp …`, `! tee …`), as the hidden-gh check reads them.
-        const cw = commandWords(dropReserved(words));
+        // Past reserved words (`then rm …`, `{ cp …`, `! tee …`): commandWords reads them as the shell does.
+        const cw = commandWords(words);
         if (!cw.length)
             continue;
         const name = defined(cw[0])
