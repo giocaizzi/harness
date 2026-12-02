@@ -126,7 +126,10 @@ export function subagentRow(task, opts) {
         parts.push([elapsed(opts.now - task.startTime), C.grey]);
     parts.push([`↓ ${tokens(task.tokenCount ?? 0)} tokens`, C.grey]);
     if (task.tools)
-        parts.push([`${String(task.tools)} tools`, C.grey]);
+        parts.push([
+            `${String(task.tools)} ${task.tools === 1 ? "tool" : "tools"}`,
+            C.grey,
+        ]);
     if (task.cost != null)
         parts.push([`$${task.cost.toFixed(2)}`, C.grey]);
     const right = parts
