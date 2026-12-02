@@ -236,6 +236,6 @@ Each sound picks from `off`, `chime`, `ping`, `alert`, `warn`, `error`, `done`, 
 |---|---|
 | Nothing from guard, a hook denies every call, Codex hooks silent | [guard.md](guard.md#troubleshooting) |
 | Icons are boxes | Install a Nerd Font in the terminal, or set `glyphs` to false. |
-| Status line missing | The `statusLine` entry in settings ([hud.md](hud.md#install)); `node` 22+ on PATH. |
+| Status line missing | The hud plugin enabled and mods loaded ([hud.md](hud.md#install)). A leftover `statusLine` setting takes precedence: remove it. |
 | No sounds | macOS only; check the `sounds.*` rows in `/config`. |
 | A merged change does not show | Update both the marketplace and the plugin, then restart (above). |
