@@ -16,7 +16,7 @@ Constraints found in the repo (each one removes an option):
 | Tests are discovered by non-recursive globs | `Makefile`: `plugins/*/core/*.test.mjs plugins/*/hooks/*.test.mjs plugins/*/pi/*.test.mjs` | A test moved into a new directory silently stops running. Test discovery is fixed first (step P0). |
 | CI names test files and counts | `.github/workflows/ci.yml` Windows job: `result.test.mjs checker.test.mjs session.test.mjs` with `--test-name-pattern='^result check:'` and `# tests 26`; `registration.test.mjs` x2 + `kit.test.mjs` with a floor of 30; `win32.test.mjs` with `# tests 2`; `tests/repo-sweep.test.mjs` with `# tests 23` | Splitting a test file means updating these paths in the same PR; the counts prove nothing was lost. Only CI's Windows leg verifies them (not runnable locally). |
 | Modules compute paths from their own location | `contract.mts:23`, `describe.mts:176` (`new URL("..")` = plugin root), `stale.mts:18` (`PLUGIN_ROOT`), `telemetry.mts:34` (guard version), `guard.mts:242`, `checker.mts:268`, `dev-tools/pi/constants.mts:5`, `sounds/hooks/play.mts:8` (clips dir) | Moving one of these one directory deeper breaks it silently. Step G1 centralises them in one `pluginRoot` helper per plugin before anything moves. |
-| Entry code lives inside library modules | `import.meta.url === argv[1]` blocks in `guard.mts:1968`, `stop.mts:1222`, `lint.mts:152`, `awake.mts:160`, `statusline.mts:233`, `codex.mts:132`, `repo-sweep.mts:1508`, `memory-lint.mts:156` | The entry block moves to a thin entry file at the pinned path; the library moves. Tests import the library, so they stay free of side effects. |
+| Entry code lives inside library modules | `import.meta.url === argv[1]` blocks in `guard.mts:1968`, `stop.mts:1222`, `lint.mts:152`, `awake.mts:160`, `codex.mts:132`, `repo-sweep.mts:1508`, `memory-lint.mts:156` | The entry block moves to a thin entry file at the pinned path; the library moves. Tests import the library, so they stay free of side effects. |
 
 ## 2. Audit
 
@@ -95,7 +95,7 @@ Test files (move with the code they test): `engine.test.mts` 5186 (130 tests, fl
 | `rewrite.mts` | 1164 | settings parse (25-122), glyph tables (123-199), markdown scan (200-253), seven entity transforms (secrets 275-296, urls 297-445, work items 446-523, paths 524-683, commits 684-733, times 734-810, statuses 811-945), cache (`createFacts`, 946-1018), **forge API client** (`fetchState`, 1023-1140: gh/glab/az argv and JSON), orchestration (`rewrite`, 1145). docs/hud.md calls it "pure"; `fetchState` runs through an injected runner, but belongs in an adapter. `isRecord` at 1019 is exported and reused. |
 | `weather.mts` | 418 | name hides content: clocks and token/duration formatting (21, 228-241), glyph/battery (51-80), forge payload parsers (`githubPr`, `gitlabMr`, `azurePr`, `forgeOf`, 89-182), repo state (183), footer text (242), edit stat, sparkline and forecast math (331-418). Five authored `.mjs` files and `statusline.mts` import it. |
 | `pi.mts` | 419 | pi adapter plus `readRepo` (git/gh I/O via `execFile`, 82-179), `rewriteMessage`, option parsing, pi API types (256+) |
-| `statusline.mts` | 270 | ANSI painting and formatting (11-40, 146-230), `gitState` (`execFileSync`, 45), effort temp-file state (230), entry block (233) |
+| `statusline.mts` | 270 | ANSI painting and formatting (11-40, 146-230) |
 | `markup.mts` 368, `links.mts` 144, `types.mts` 143, `opencode-agents.mts` 92 | | single concern each (pure); `links.mts` imports `weather.mjs` for one glyph |
 
 ### 2.3 sounds (small; consistent shape is the only goal)
@@ -179,9 +179,9 @@ hud/
     rewrite/ settings.mts glyphs.mts scan.mts secrets.mts urls.mts work-items.mts paths.mts commits.mts times.mts statuses.mts facts.mts rewrite.mts
     markup.mts opencode-agents.mts types.mts ansi.mts (from statusline: rgb, paint, tone) statusline-format.mts (remaining, elapsed, modelName, subagentRows)
   adapters/
-    forge-state.mts (fetchState from rewrite.mts) repo-facts.mts (readRepo from pi.mts, gitState from statusline.mts) effort-file.mts
-    claude-statusline.mts pi.mts
-  hooks/    mod.mjs agents.mjs context.mjs footer.mjs tools.mjs pi-entry.mjs opencode-tui.mjs (authored, pinned) statusline.mts (thin entry) hooks.json
+    forge-state.mts (fetchState from rewrite.mts) repo-facts.mts (readRepo from pi.mts)
+    pi.mts
+  hooks/    mod.mjs agents.mjs context.mjs footer.mjs tools.mjs pi-entry.mjs opencode-tui.mjs (authored, pinned) hooks.json
 ```
 
 Authored importers to update in the same PR as the module they import: `mod.mjs` (`links`, `markup`, `rewrite`, `weather`), `context.mjs`, `footer.mjs`, `agents.mjs`, `tools.mjs` (all `./weather.mjs`), `pi-entry.mjs` (`./pi.mjs`), `opencode-tui.mjs` (`./opencode-agents.mjs`). `plugins/hud/tests/mod.test.ts` (`claude plugin test`) must stay green.
@@ -202,7 +202,7 @@ Authored importers to update in the same PR as the module they import: `mod.mjs`
 | `isRecord` | `guard/hooks/types.mts:58`, `hud/hooks/rewrite.mts:1019`, `sounds/hooks/codex.mts:21`, `repo-sweep.mts:122`, `core/registration.mts` (`isObj`) | duplicate (one line each); within a plugin one definition in `core/` |
 | `NEVER_REGEN` | `core/engine.mts:2659`, `repo-sweep.mts:724` ("copied") | stays duplicated (different plugins); a sync test reads both and asserts equal |
 | process runner over `execFile` | `guard/guard.mts:495` (`run`), `lifecycle.mts`, `hud/pi.mts:82`, `repo-sweep.mts:109`, `dev-tools/pi/subagent.mts:161` | one per plugin in its I/O layer; no cross-plugin sharing |
-| plugin data dir fallback | `guard/hooks/data.mts:18` (`guard-plugin-<uid>`), `sounds/hooks/codex.mts:146`, `hud/statusline.mts:231` | one function per plugin |
+| plugin data dir fallback | `guard/hooks/data.mts:18` (`guard-plugin-<uid>`), `sounds/hooks/codex.mts:146` | one function per plugin |
 | harness detection from env | `guard/hooks/harnesses.mts`, `hud/hooks/pi.mts:219` | guard only; hud keeps its one `PI_CODING_AGENT_DIR` read |
 | plugin-root path arithmetic | seven sites listed in section 1 | one `pluginRoot()` per plugin |
 | `CODEX_RULES` name | `guard.mts:1770`, read by `install.mts` | move to `core/constants.mts` |
@@ -230,7 +230,7 @@ Rules for every step: behaviour-preserving; one PR; existing tests must pass **u
 | **G7** guard tests and docs | Split `guard.test` (3322), `adapters.test` (2524), `session.test` (2486) by subject next to the module; fix `ci.yml` Windows steps (paths, patterns, counts); remove temporary re-exports; `docs/guard.md` Architecture table, AGENTS.md | `guard/**/*.test.mts`, `.github/workflows/ci.yml`, docs | per-file test counts preserved; Windows leg counts (26, 30+, 2) unchanged | test-only + docs |
 | **H1** hud rewrite | `rewrite.mts` into `core/rewrite/*`, `adapters/forge-state.mts`; `isRecord` local; authored `mod.mjs` import updated | `hud/hooks/{rewrite,mod.mjs}` + `rewrite.test.mts` | `rewrite.test`, `markup.test`, `links.test`, `plugins/hud/tests/mod.test.ts` | ~1.2k lines |
 | **H2** hud display | `weather.mts` into `core/format/*`, `core/forge/*`; `links.mts` stops importing `weather`; authored `agents/context/footer/tools/mod.mjs` imports | `hud/hooks/{weather,links}` + 5 authored files | `weather.test`, `links.test`, mod tests | ~0.5k lines |
-| **H3** hud adapters | `pi.mts` (`readRepo` out), `statusline.mts` (entry block out, `gitState` and effort file to `adapters/`), `opencode-agents` to `core/`; `pi-entry.mjs`, `opencode-tui.mjs` imports | `hud/hooks/{pi,statusline,opencode-agents}` + 2 authored | `pi.test`, `opencode-agents.test`, e2e (pi) | ~0.7k lines |
+| **H3** hud adapters | `pi.mts` (`readRepo` out), `opencode-agents` to `core/`; `pi-entry.mjs`, `opencode-tui.mjs` imports | `hud/hooks/{pi,opencode-agents}` + 2 authored | `pi.test`, `opencode-agents.test`, e2e (pi) | ~0.7k lines |
 | **K1** sounds | Layout of 3.4; entry block out of `codex.mts`; `isRecord` local | `sounds/hooks/*` | `alerts`, `opencode`, `codex` tests, e2e | small |
 | **D1** repo-sweep | 3.5 split; entry stays | `host-hygiene/scripts/repo-sweep.mts` only (+ `scripts/sweep/*`) | `tests/repo-sweep.test.mjs` (black box, Windows count 23), `tests/repo-sweep-stores.test.mjs`, `host-hygiene` shell tests | ~1.5k lines |
 | **D2** pi subagent | 3.5 split; `parity.mts:11` imports `loadAgents` from `agents.mjs`; `NEVER_REGEN` sync test (needs G2) | `dev-tools/pi/*`, `src/scripts/parity.mts` | `subagent.test`, `ask-question.test`, `parity.test` | small |
