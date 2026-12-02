@@ -177,9 +177,8 @@ void test("Claude status line: two lines of `[icon value]` parts", async () => {
   assert.equal(plain(claudeStatusline({}, { now: 0 })), `┌\n└[${p} ~]\n`);
 });
 
-void test("subagentRows adds model and effort to each agent-panel row", async () => {
-  const { elapsed, modelName, subagentRows } =
-    await import("../statusline.mjs");
+void test("modelName and elapsed read ids and durations", async () => {
+  const { elapsed, modelName } = await import("../statusline.mjs");
   assert.equal(modelName("claude-opus-5-5"), "Opus 5.5");
   assert.equal(modelName("claude-haiku-4-5-20251001"), "Haiku 4.5");
   assert.equal(modelName("gpt-x"), "gpt-x");
@@ -188,77 +187,174 @@ void test("subagentRows adds model and effort to each agent-panel row", async ()
     "3m 49s",
     "1h 12m",
   ]);
-  const input = {
-    columns: 80,
-    tasks: [
-      {
-        id: "a",
-        name: "ticket-103",
-        agentType: "general-purpose",
-        status: "running",
-        label: "Ticket-run #103",
-        startTime: 1000,
-        model: "claude-sonnet-5-5",
-        effort: "high",
-        tokenCount: 286_100,
-      },
-      {
-        id: "b",
-        agentType: "Explore",
-        status: "completed",
-        label: "Find the status line config and its tests",
-        startTime: 0,
-        tokenCount: 40_800,
-      },
-    ],
+});
+
+void test("subagentRow aligns the name, label and right side to the columns", async () => {
+  const { subagentRow } = await import("../statusline.mjs");
+  const running: TaskItem = {
+    id: "a",
+    name: "ticket-103",
+    agentType: "general-purpose",
+    status: "running",
+    label: "Ticket-run #103\nsecond line",
+    startTime: 1000,
+    model: "claude-sonnet-5-5",
+    effort: "high",
+    tokenCount: 286_100,
   };
-  const rows = subagentRows(input, 230_000)
-    .trim()
-    .split("\n")
-    .map((l) => JSON.parse(l) as { id: string; content: string });
-  assert.deepEqual(
-    rows.map((r) => r.id),
-    ["a", "b"],
-  );
-  assert.deepEqual(
-    rows.map((r) => plain(r.content)),
-    [
-      `ticket-103  Ticket-run #103${" ".repeat(9)}Sonnet 5.5 · high · 3m 49s · ↓ 286.1k tokens`,
-      `Explore     Find the status line config and its tests${" ".repeat(13)}↓ 40.8k tokens`,
-    ],
-  );
-  assert.ok(rows.every((r) => plain(r.content).length === 80));
-  const task0 = input.tasks[0];
-  assert.ok(task0);
-  const task1 = input.tasks[1];
-  assert.ok(task1);
-  const single = JSON.parse(
-    subagentRows({ columns: 40, tasks: [task1] }, 0),
-  ) as { content: string };
+  const done: TaskItem = {
+    id: "b",
+    agentType: "Explore",
+    status: "completed",
+    label: "Find the status line config and its tests",
+    startTime: 0,
+    tokenCount: 40_800,
+  };
+  const opts = { now: 230_000, columns: 80, nameWidth: 10 };
+  const a = plain(subagentRow(running, opts));
+  const b = plain(subagentRow(done, opts));
   assert.equal(
-    plain(single.content),
-    "Explore  Find the statu…  ↓ 40.8k tokens",
+    a,
+    `ticket-103  Ticket-run #103${" ".repeat(9)}Sonnet 5.5 · high · 3m 49s · ↓ 286.1k tokens`,
   );
-  assert.equal(subagentRows({}, 0), "");
-  // An unset effort is the session's; CLAUDE_CODE_EFFORT_LEVEL beats every one.
-  const effortOf = (
-    task: TaskItem,
-    effort?: { forced?: string; session?: string },
-  ): string => {
-    const res = JSON.parse(subagentRows({ tasks: [task] }, 0, effort)) as {
-      content: string;
-    };
-    return plain(res.content);
+  assert.equal(
+    b,
+    `Explore     Find the status line config and its tests${" ".repeat(6)}done · ↓ 40.8k tokens`,
+  );
+  assert.equal(a.length, 80);
+  assert.equal(b.length, 80);
+  // The name column defaults to the row's own name; no columns: a gap of two.
+  assert.equal(
+    plain(subagentRow(done, { now: 0 })),
+    "Explore  Find the status line config and its tests  done · ↓ 40.8k tokens",
+  );
+  // A label too long for the room is cut with an ellipsis.
+  const cut = plain(subagentRow(done, { now: 0, columns: 40 }));
+  assert.equal(cut.length, 40);
+  assert.match(cut, /^Explore {2}Find th…/);
+  assert.match(cut, / {2}done · ↓ 40\.8k tokens$/);
+});
+
+void test("subagentRow says the state, tools and cost, and shows the effort a request carried", async () => {
+  const { subagentRow } = await import("../statusline.mjs");
+  const base: TaskItem = { agentType: "scout", label: "x", tokenCount: 10 };
+  const row = (extra: TaskItem): string =>
+    plain(subagentRow({ ...base, ...extra }, { now: 5000 }));
+  assert.equal(row({ status: "running", startTime: 2000 }), "scout  x  3s · ↓ 10 tokens");
+  assert.equal(row({ status: "waiting" }), "scout  x  waiting · ↓ 10 tokens");
+  assert.equal(row({ status: "failed" }), "scout  x  failed · ↓ 10 tokens");
+  assert.equal(row({ status: "killed" }), "scout  x  killed · ↓ 10 tokens");
+  assert.equal(row({ status: "idle" }), "scout  x  idle · ↓ 10 tokens");
+  assert.equal(row({ status: "pending" }), "scout  x  pending · ↓ 10 tokens");
+  assert.equal(
+    row({ status: "completed", tools: 12, cost: 0.456 }),
+    "scout  x  done · ↓ 10 tokens · 12 tools · $0.46",
+  );
+  assert.equal(row({ tools: 0 }), "scout  x  ↓ 10 tokens");
+  assert.equal(row({ effort: 32_000 }), "scout  x  32.0k · ↓ 10 tokens");
+  // The status words are coloured: red for a failure, yellow for a wait.
+  const raw = subagentRow({ ...base, status: "failed" }, { now: 0 });
+  assert.ok(raw.includes("\x1b[38;2;243;139;168mfailed"));
+});
+
+void test("agentTask reads an agent as a row item", async () => {
+  const { agentTask } = await import("../statusline.mjs");
+  const info = {
+    id: "a1",
+    type: "scout",
+    status: "running",
+    label: "Reading\nmore",
+    description: "find the bug",
+    startTime: 7,
+    model: "claude-haiku-4-5",
+    tokenCount: 99,
+    lastRequest: { effort: "medium" },
+    cost: { usd: 0.5 },
   };
-  assert.match(
-    effortOf(task1, { session: "xhigh" }),
-    / xhigh · ↓ 40.8k tokens$/,
+  assert.deepEqual(agentTask(info, 3), {
+    id: "a1",
+    agentType: "scout",
+    model: "claude-haiku-4-5",
+    effort: "medium",
+    status: "running",
+    startTime: 7,
+    tokenCount: 99,
+    label: "Reading",
+    description: "find the bug",
+    cost: 0.5,
+    tools: 3,
+  });
+  const bare = agentTask({
+    ...info,
+    name: "n",
+    label: "",
+    effort: 8000,
+    lastRequest: undefined,
+    cost: undefined,
+  });
+  assert.equal(bare.name, "n");
+  assert.equal(bare.label, "find the bug");
+  assert.equal(bare.effort, 8000);
+  assert.ok(!("cost" in bare) && !("tools" in bare));
+});
+
+void test("statusInput maps the session's facts, converting an ISO reset to epoch seconds", async () => {
+  const { statusInput } = await import("../statusline.mjs");
+  assert.deepEqual(statusInput({}), {});
+  const input = statusInput({
+    model: "claude-opus-5-5",
+    effort: 32_000,
+    cwd: "/r",
+    usage: {
+      context: { percent: 41.5 },
+      rateLimits: [
+        { kind: "five_hour", percentUsed: 30, resetsAt: "2030-01-01T00:00:00Z" },
+        { kind: "seven_day", percentUsed: 5, resetsAt: "nonsense" },
+        { kind: "other", percentUsed: 9 },
+      ],
+      cost: { usd: 1.234 },
+    },
+  });
+  assert.deepEqual(input, {
+    model: { display_name: "Opus 5.5" },
+    effort: { level: "32.0k" },
+    workspace: { current_dir: "/r" },
+    context_window: { used_percentage: 41.5 },
+    rate_limits: {
+      five_hour: { used_percentage: 30, resets_at: 1_893_456_000 },
+      seven_day: { used_percentage: 5 },
+    },
+    cost: { total_cost_usd: 1.234 },
+  });
+  assert.equal(statusInput({ effort: "high" }).effort?.level, "high");
+});
+
+void test("a statusInput feeds claudeStatusline end to end", async () => {
+  const { claudeStatusline, statusInput } = await import("../statusline.mjs");
+  const now = 1_893_456_000 - 3 * 3600;
+  const out = plain(
+    claudeStatusline(
+      statusInput({
+        model: "claude-opus-5-5",
+        effort: "high",
+        cwd: "/home/u/r",
+        usage: {
+          context: { percent: 41 },
+          rateLimits: [
+            { kind: "five_hour", percentUsed: 30, resetsAt: "2030-01-01T00:00:00Z" },
+          ],
+          cost: { usd: 2 },
+        },
+      }),
+      { now, home: "/home/u", git: { branch: "main", dirty: true } },
+    ),
   );
-  assert.match(effortOf(task0, { session: "xhigh" }), /Sonnet 5.5 · high · /);
-  assert.match(
-    effortOf(task0, { forced: "low", session: "xhigh" }),
-    /Sonnet 5.5 · low · /,
-  );
+  assert.match(out, /Opus 5\.5 · high/);
+  assert.match(out, /41%/);
+  assert.match(out, /5h 30% 3h0m/);
+  assert.match(out, /2\.00\]/);
+  assert.match(out, /~\/r\]/);
+  assert.match(out, /main \*/);
 });
 
 void test("spinner activity: an icon and a verb per tool, nothing for the rest", () => {

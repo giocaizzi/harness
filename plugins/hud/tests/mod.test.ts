@@ -184,19 +184,141 @@ test('a tool row gets a status icon, the edit size and the call time', { options
   await ui.unmount()
 })
 
-test('/subagents lists each spawned subagent and how it ended', async ($, on) => {
-  mock.clock(on)
-  on('agent.spawn', () => ({ model: 'haiku', agentId: 'a1' }))
-  on('turn.complete', () => ({ text: 'ok' }))
-  await $.agent.spawn({ prompt: 'x', description: 'find the bug', subagentType: 'scout' } as never)
-  const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'Pane', requestId: 'subagents', props: {} })
-  expect(await ui.find({ type: 'Text', text: /\u2026/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /find the bug · haiku/ })).toBeDefined()
+const agent = (over: Record<string, unknown> = {}) => ({
+  id: 'a1',
+  description: 'find the bug',
+  type: 'scout',
+  status: 'running',
+  kind: 'local_agent',
+  taskStatus: 'running',
+  label: 'Reading the code\nsecond line',
+  startTime: 0,
+  cwd: '/r',
+  model: 'claude-haiku-4-5',
+  tokenCount: 2500,
+  tokenSamples: [100, 800, 2500],
+  hasRow: true,
+  ...over,
+})
+
+// The engine's own drawing beneath the plugins: the row's body and the status line's text, colours stripped.
+const bare = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
+const drawRow = (on: Parameters<Parameters<typeof test>[1]>[1]) => on('ui.render', { component: 'AgentRow' }, ($$, e) => $$.ui.resolve(e).Text({ children: [bare(e.props.body ?? '')] }))
+const drawStatus = (on: Parameters<Parameters<typeof test>[1]>[1]) => on('ui.render', { component: 'StatusLine' }, ($$, e) => $$.ui.resolve(e).Box({ flexDirection: 'column', children: (e.props.text ?? '').split('\n').map((l) => $$.ui.resolve(e).Text({ children: [bare(l)] })) }))
+
+const ROW = (over: Record<string, unknown> = {}, props: Record<string, unknown> = {}) =>
+  ({ plugin: 'hud', surface: 'terminal', component: 'AgentRow', requestId: 'a1', props: { ...agent(over), rowIds: ['a1'], columns: 100, ...props } }) as never
+
+
+test('an agent row says the model, effort, tokens, tool calls and cost', async ($, on) => {
+  const clock = mock.clock(on)
+  drawRow(on)
+  on('agent.list', () => ({ value: [agent({ lastRequest: { effort: 'high' }, cost: { usd: 0.456 } })] as never }))
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false } }) as never)
+  await clock.advance(65_000)
+  await $.tool.call({ tool: 'Bash', input: { command: 'ls' }, agentId: 'a1' } as never)
+  await $.tool.call({ tool: 'Bash', input: { command: 'ls' }, agentId: 'a1' } as never)
+  const ui = await $.ui.mount(ROW({ lastRequest: { effort: 'high' }, cost: { usd: 0.456 } }))
+  expect(await ui.find({ type: 'Text', text: /scout {2}Reading the code/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /second line/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Haiku 4\.5 · high · 1m 5s · ↓ 2\.5k tokens · 2 tools · \$0\.46/ })).toBeDefined()
   await ui.unmount()
-  await $.turn.complete({ ...turn(10, 0, 10), agentId: 'a1' })
-  const done = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'Pane', requestId: 'subagents', props: {} })
-  expect(await done.find({ type: 'Text', text: /\u2713/ })).toBeDefined()
-  await done.unmount()
+})
+
+test('an agent row says a waiting agent, and passes a body the settings already drew', async ($, on) => {
+  mock.clock(on)
+  drawRow(on)
+  on('agent.list', () => ({ value: [agent({ status: 'waiting' })] as never }))
+  const ui = await $.ui.mount(ROW({ status: 'waiting' }))
+  expect(await ui.find({ type: 'Text', text: /Haiku 4\.5 · waiting · ↓ 2\.5k tokens/ })).toBeDefined()
+  await ui.unmount()
+  const drawn = await $.ui.mount(ROW({}, { body: 'from settings' }))
+  expect(await drawn.find({ type: 'Text', text: 'from settings' })).toBeDefined()
+  expect(await drawn.find({ type: 'Text', text: /Haiku/ })).toBeUndefined()
+  await drawn.unmount()
+})
+
+test('an agent row still draws when the agent list is unavailable', async ($, on) => {
+  mock.clock(on)
+  drawRow(on)
+  on('agent.list', () => {
+    throw new Error('no list')
+  })
+  const ui = await $.ui.mount(ROW())
+  expect(await ui.find({ type: 'Text', text: /scout {2}Reading the code/ })).toBeDefined()
+  await ui.unmount()
+})
+
+const STATUS = { component: 'StatusLine', props: { text: null, isManaged: false, isWorking: false, maxRows: 2, columns: 100 } } as const
+
+test('the status line is drawn from the session: model and effort, context, windows, cost and path', async ($, on) => {
+  mock.clock(on)
+  drawStatus(on)
+  mock.env(on, { HOME: '/home/u' })
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.cwd', () => ({ value: '/home/u/r' }))
+  on('session.usage', () => ({
+    value: { startedAt: 0, context: { tokens: 0, window: 1000000, percent: 42 }, rateLimits: [{ kind: 'five_hour', percentUsed: 30, resetsAt: '2030-01-01T00:00:00Z' }], cost: { usd: 1.5 } },
+  }))
+  on('turn.step', async function* () {
+    return { turnId: 't', index: 0, answer: '', toolUses: [] } as never
+  })
+  for await (const chunk of $.turn.step({ turnId: 't', index: 0, model: 'claude-opus-5-5', effort: 'high', messageCount: 1 } as never)) void chunk
+  const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', ...STATUS })
+  expect(await ui.find({ type: 'Text', text: /Opus 5\.5 · high/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /42%/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /5h 30%/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /1\.50/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /~\/r/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a status line a settings command draws, or managed settings, is left alone', async ($, on) => {
+  mock.clock(on)
+  drawStatus(on)
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  for (const props of [{ ...STATUS.props, text: 'from settings' }, { ...STATUS.props, isManaged: true }, { ...STATUS.props, maxRows: 0 }]) {
+    const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'StatusLine', props })
+    expect(await ui.find({ type: 'Text', text: /Opus/ })).toBeUndefined()
+    await ui.unmount()
+  }
+  const kept = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'StatusLine', props: { ...STATUS.props, text: 'from settings' } })
+  expect(await kept.find({ type: 'Text', text: 'from settings' })).toBeDefined()
+  await kept.unmount()
+})
+
+test('a failing usage source leaves the status line drawn from the rest', async ($, on) => {
+  mock.clock(on)
+  drawStatus(on)
+  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.usage', () => {
+    throw new Error('no usage')
+  })
+  const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', ...STATUS })
+  expect(await ui.find({ type: 'Text', text: /Opus 5\.5/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /%/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('/subagents lists the agents of the session with their state and cost', async ($, on) => {
+  mock.clock(on)
+  on('agent.list', () => ({ value: [agent({ cost: { usd: 0.5 } }), agent({ id: 'a2', type: 'Explore', status: 'completed', name: 'finder', tokenSamples: [5] })] as never }))
+  const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'Pane', requestId: 'subagents', props: {} })
+  expect(await ui.find({ type: 'Text', text: /^… $/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Reading the code · Haiku 4\.5 · .*2\.5k tok · \$0\.50/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^✓ $/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^finder $/ })).toBeDefined()
+  expect(await ui.find({ type: 'Raster' })).toBeDefined()
+  expect(await ui.find({ type: 'Button', text: /Close/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('/subagents says so when there are none', async ($, on) => {
+  mock.clock(on)
+  on('agent.list', () => ({ value: [] }))
+  const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'Pane', requestId: 'subagents', props: {} })
+  expect(await ui.find({ type: 'Text', text: /No subagents yet\./ })).toBeDefined()
+  await ui.unmount()
 })
 
 test('a merged PR says merged instead of its checks', async ($, on) => {
