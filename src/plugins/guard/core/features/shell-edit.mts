@@ -1,7 +1,7 @@
 import { defined } from "../command/util.mjs";
 import { executable } from "../command/analysis.mjs";
 import { isTempPath } from "../command/temp-paths.mjs";
-import { expandPath, inDir, segments } from "../command/segments.mjs";
+import { FD_DUP, expandPath, inDir, segments } from "../command/segments.mjs";
 import { plainArgs } from "./deletes.mjs";
 import type { GuardEnv } from "../types.mjs";
 
@@ -59,7 +59,7 @@ export function shellEdit(command: string, env: GuardEnv = {}): boolean {
     if (remote) continue;
     const at = (t: string) => inDir(dir, resolve(t));
     const seg = c
-      .replace(/\d*[<>]&\d+/g, " ")
+      .replace(FD_DUP, " ")
       .replace(/&>/g, ">")
       .replace(/<<-?\S*/g, " ")
       .trim();
