@@ -3,7 +3,7 @@
 // (all owners, every authenticated host). Aggregates only; --repos adds a per-repo table for local reading. Runbook: docs/agent-review.md.
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 const execFileAsync = promisify(execFile);
 const DAY = 86400000;
@@ -554,7 +554,7 @@ export async function run(
   await main(argv, runner, now);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
   run().catch((e: unknown) => {
     console.error(errorLine(e));
     process.exit(1);

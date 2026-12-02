@@ -65,7 +65,7 @@ import { homedir } from "node:os";
 import { AUTO_INTERVAL } from "./constants.mjs";
 import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 /** Run the CLI; returns the exit code. */
 export function main(argv: string[], env: NodeJS.ProcessEnv): number {
@@ -114,6 +114,6 @@ export function main(argv: string[], env: NodeJS.ProcessEnv): number {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exitCode = main(process.argv.slice(2), process.env);
 }

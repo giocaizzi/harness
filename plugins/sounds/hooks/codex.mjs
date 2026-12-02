@@ -5,12 +5,12 @@
 // `systemMessage`, which Codex shows as a warning. Named only by .generated/codex/hooks.json (from
 // hooks/codex-only.json); never fails the hook.
 import { isCodexHookPayload, isRecord, stop } from "../adapters/codex.mjs";
-import { pathToFileURL } from "node:url";
+import { isMain } from "../adapters/is-main.mjs";
 import { CLIPS } from "../core/alerts.mjs";
 import { afplay } from "../adapters/play.mjs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
     let input = "";
     process.stdin.on("data", (chunk) => {
         input += typeof chunk === "string" ? chunk : chunk.toString("utf8");
