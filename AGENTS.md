@@ -104,7 +104,7 @@ Every plugin with TypeScript (`guard`, `hud`, `mesh`, `sounds`; `dev-tools` for 
 
 | Layer | Directory | Holds | May import |
 |---|---|---|---|
-| Entries | `hooks/` (dev-tools: `pi/subagent.mts`, `skills/*/scripts/*.mts` entries) | The thin files other tools name by path (`hooks.json`, `package.json` `pi.extensions`, the opencode stub, a user's `statusLine.command`). They read argv and stdin, call one adapter or handler and write the answer. **Their paths never move**; `make validate` checks they exist. | everything below |
+| Entries | `hooks/` (dev-tools: `pi/subagent.mts`, `skills/*/scripts/*.mts` entries) | The thin files other tools name by path (`hooks.json`, `package.json` `pi.extensions` and the opencode stub). They read argv and stdin, call one adapter or handler and write the answer. **Their paths never move**; `make validate` checks they exist. | everything below |
 | Adapters | `adapters/` | One host's wire format or API: opencode, pi, Codex, Antigravity, the in-process bridge; I/O clients (`hud`: forge state, git state). | `runtime/`, `core/` |
 | Runtime | `runtime/handlers/`, `runtime/services/` (guard) | Node I/O and use-cases with no harness knowledge: handlers decide, services do the files, processes, env and telemetry. | `core/`; handlers also `services/` |
 | Core | `core/` | Pure logic and text: no `fs`, `child_process`, `os`, `net`, `process` or `fetch`; facts come in as arguments or through an injected runner. | `core/` only |
