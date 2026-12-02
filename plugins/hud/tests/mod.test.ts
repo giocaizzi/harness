@@ -225,7 +225,7 @@ test('an agent row says the model, effort, tokens, tool calls and cost', async (
   await ui.unmount()
 })
 
-test('an agent row says a waiting agent, and passes a body the settings already drew', async ($, on) => {
+test('an agent row says a waiting agent, and replaces a body the settings drew', async ($, on) => {
   mock.clock(on)
   drawRow(on)
   on('agent.list', () => ({ value: [agent({ status: 'waiting' })] as never }))
@@ -233,8 +233,8 @@ test('an agent row says a waiting agent, and passes a body the settings already 
   expect(await ui.find({ type: 'Text', text: /Haiku 4\.5 · waiting · ↓ 2\.5k tokens/ })).toBeDefined()
   await ui.unmount()
   const drawn = await $.ui.mount(ROW({}, { body: 'from settings' }))
-  expect(await drawn.find({ type: 'Text', text: 'from settings' })).toBeDefined()
-  expect(await drawn.find({ type: 'Text', text: /Haiku/ })).toBeUndefined()
+  expect(await drawn.find({ type: 'Text', text: 'from settings' })).toBeUndefined()
+  expect(await drawn.find({ type: 'Text', text: /Haiku/ })).toBeDefined()
   await drawn.unmount()
 })
 
@@ -273,18 +273,19 @@ test('the status line is drawn from the session: model and effort, context, wind
   await ui.unmount()
 })
 
-test('a status line a settings command draws, or managed settings, is left alone', async ($, on) => {
+test('managed settings or no room leave the status line to the engine; a settings command is replaced', async ($, on) => {
   mock.clock(on)
   drawStatus(on)
   on('session.model', () => ({ value: 'claude-opus-5-5' }))
-  for (const props of [{ ...STATUS.props, text: 'from settings' }, { ...STATUS.props, isManaged: true }, { ...STATUS.props, maxRows: 0 }]) {
+  for (const props of [{ ...STATUS.props, isManaged: true }, { ...STATUS.props, maxRows: 0 }]) {
     const ui = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'StatusLine', props })
     expect(await ui.find({ type: 'Text', text: /Opus/ })).toBeUndefined()
     await ui.unmount()
   }
-  const kept = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'StatusLine', props: { ...STATUS.props, text: 'from settings' } })
-  expect(await kept.find({ type: 'Text', text: 'from settings' })).toBeDefined()
-  await kept.unmount()
+  const replaced = await $.ui.mount({ plugin: 'hud', surface: 'terminal', component: 'StatusLine', props: { ...STATUS.props, text: 'from settings' } })
+  expect(await replaced.find({ type: 'Text', text: 'from settings' })).toBeUndefined()
+  expect(await replaced.find({ type: 'Text', text: /Opus 5\.5/ })).toBeDefined()
+  await replaced.unmount()
 })
 
 test('a failing usage source leaves the status line drawn from the rest', async ($, on) => {

@@ -252,7 +252,7 @@ export interface StatusFacts {
   };
 }
 
-// What a settings status-line command would be handed, from what the mod reads.
+// The status line's input, from what the mod reads.
 export function statusInput(facts: StatusFacts): ClaudeStatusInput {
   const input: ClaudeStatusInput = {};
   if (facts.model) input.model = { display_name: modelName(facts.model) };

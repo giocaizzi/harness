@@ -145,7 +145,7 @@ export function subagentRow(task, opts) {
         : 2;
     return `${name}${label}${" ".repeat(gap)}${right}`;
 }
-// What a settings status-line command would be handed, from what the mod reads.
+// The status line's input, from what the mod reads.
 export function statusInput(facts) {
     const input = {};
     if (facts.model)
