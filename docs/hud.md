@@ -175,7 +175,7 @@ Hook order: tool detail first, then cards, then the existing tool-row decoration
 - **Per-tool headers.** Bash, Read, Grep, Glob, Edit, MultiEdit, Write, NotebookEdit, Agent (Task), WebFetch and WebSearch have their own; any other tool (MCP and the rest) gets a generic one: the tool name, its input's intent, its output.
 - **Diff gutter.** Rows come from the Edit result's `structuredPatch`: new line numbers, `-` and `+` markers, leading spaces as dim `·`, backgrounds from the theme's diff keys, the changed words of a lone removed and added pair marked. Off: the engine's diff under a compact header.
 - **Markdown.** hud draws its own rows for headings, lists, quotes, rules and paragraphs; tables stay the engine's, and inline code is `suggestion` with `markdownColors` (blue `#89b4fa` in hud's theme, OMP's inline code colour; on another theme, that theme's suggestion colour), `success` green without. `isSummary` blocks are left alone, and the look stands down under `colour: false` or `NO_COLOR`, where the reply stays plain markdown for the engine. Known gap: rarer inline forms (strikethrough, images, HTML) show as written, and each source line is its own row, so hard-wrapped paragraphs do not reflow and 4-space indented code (or a fence indented more than 3 spaces) is drawn as text rows. A fence closes only with a run of the same character at least as long as its opening.
-- **Code frame.** A `CodeBlock` hook on the engine's path, keeping the engine's highlighting; the same hairline is drawn inside styled replies. The hairline is `╌` and falls back to `-` with `toolGlyphs: none`. The lowest Claude Code version with the `CodeBlock` render site is unverified (the changelog does not name it): it works on 2.1.332, while the 2.1.309 test kit that CI pins cannot mount `CodeBlock`, so there the CodeBlock tests log `skip:` and end early ([#478](https://github.com/giocaizzi/harness/issues/478)).
+- **Code frame.** A `CodeBlock` hook on the engine's path, keeping the engine's highlighting; the same hairline is drawn inside styled replies. The hairline is `╌` and falls back to `-` with `toolGlyphs: none`. The lowest Claude Code version with the `CodeBlock` render site is unverified (the changelog does not name it): it works on 2.1.332, the version CI pins, whose test kit mounts it; an older kit cannot, and there the CodeBlock tests log `skip:` and end early ([#478](https://github.com/giocaizzi/harness/issues/478)).
 - **Notices.** The `InfoNotice` hook tints by tone.
 - **Spinner.** The running tool's icon and verb, as before; `native` hands the word back to the engine.
 
@@ -216,7 +216,7 @@ Order the status-line segments like hud's line: model, mode, context %, usage, c
 /plugin install hud@giocaizzi-harness          # Claude Code
 ```
 
-The mod draws the status line and the agent-panel rows; no settings entry is needed. They need a Nerd Font in the terminal (icons show as boxes otherwise).
+The mod needs Claude Code 2.1.332 or later (the first with the `StatusLine` and `AgentRow` render components). It draws the status line and the agent-panel rows; no settings entry is needed. They need a Nerd Font in the terminal (icons show as boxes otherwise).
 
 Remove `statusLine` and `subagentStatusLine` from `~/.claude/settings.json`.
 
