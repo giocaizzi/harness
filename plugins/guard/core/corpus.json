@@ -728,5 +728,13 @@
   ["while true; do env X=1 gh pr view 5; sleep 5; done","deny:forge-wait-loop","G59","review #487 r3: env wraps gh"],
   ["bash -lc 'while true; do gh pr view 5; sleep 5; done'","deny:forge-wait-loop","G59","review #487 r3: a -lc payload"],
   ["sh -ec -- 'while true; do gh pr view 5; sleep 5; done'","deny:forge-wait-loop","G59","review #487 r3: a -ec -- payload"],
-  ["if sleep 5; then gh pr view 5; fi; while true; do :; done","allow","G59","review #487 r3: no loop holds both"]
+  ["if sleep 5; then gh pr view 5; fi; while true; do :; done","allow","G59","review #487 r3: no loop holds both"],
+  ["while true; do GH_REPO=o/r gh pr view 5 --json state; sleep 5; done","deny:forge-wait-loop","G60","review #487 r4: a VAR=v prefix hides the read (r1-r3 denied)"],
+  ["until NO_COLOR=1 gh pr checks 5; do sleep 5; done","deny:forge-wait-loop","G60","review #487 r4: a VAR=v prefix in the condition (r1-r3 denied)"],
+  ["while true; do gh pr view 5; LC_ALL=C sleep 5; done","deny:forge-wait-loop","G60","review #487 r4: a VAR=v prefix hides the sleep (r1-r2 denied)"],
+  ["sleep 30 && GH_REPO=o/r gh pr view 5","deny:forge-wait-sleep","G60","review #487 r4: a VAR=v prefix hides the read after a long sleep (r1-r3 denied)"],
+  ["gh pr comment 5 --body \"$(cat <<'EOF'\nRepro:\n\n    until gh pr checks 5; do sleep 5; done\nEOF\n)\"","allow","G60","review #487 r4: a poll quoted in a heredoc body is text (r1-r3 allowed)"],
+  ["gh pr review 5 --comment --body \"$(cat <<'EOF'\nsleep 30; gh pr view 5 is denied\nEOF\n)\"","allow","G60","review #487 r4: a sleep-and-read quoted in a heredoc body is text (r1-r3 allowed)"],
+  ["cat > poll.sh <<'EOF'\nwhile true; do gh pr view 5; sleep 5; done\nEOF","allow","G60","review #487 r4: a heredoc written to a file is text (r1-r3 allowed)"],
+  ["gh pr comment 5 --body-file - <<'EOF'\nsleep 30 && gh pr view 5\nEOF","allow","G60","review #487 r4: a heredoc body on stdin is text (r1-r3 allowed)"]
 ]
