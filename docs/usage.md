@@ -161,8 +161,8 @@ Claude Code shows everything; pi and opencode a subset ([compatibility.md](compa
 
 | Part | Where | Shows |
 |---|---|---|
-| Status line | bottom two lines | user@host, branch and dirty mark, GCP project, session; path, model, context %, 5h and 7d limits with reset time, cost |
-| Agent-panel rows | under the prompt, one per subagent | the default row (name, task, time, tokens) with the subagent's model and effort |
+| Status line | bottom two lines | model and effort, context %, 5h and 7d limits with reset time, cost; path, branch and dirty mark |
+| Agent-panel rows | under the prompt, one per subagent | name, task, status, model and effort, time while running, tokens, tool count and cost |
 | Band | above the prompt | cache hit %, prompt-cache countdown, context sparkline; the branch's PR with CI (click to open); unpushed and uncommitted work; a forecast when a limit will fill before it resets; running subagents |
 | Spinner | while a tool runs | the tool's verb |
 | Turn footer | under a turn | duration, tokens in and out, cache hit %, cost |
@@ -175,10 +175,10 @@ Commands:
 |---|---|---|
 | `/weather` | Claude Code | context chart, per-turn table, last turn's tokens, 5h and 7d history, cache TTL |
 | `/ctx` | Claude Code | the context breakdown as a coloured grid |
-| `/subagents` | Claude Code | every subagent: type, task, model, time, tokens, outcome |
+| `/subagents` | Claude Code | every subagent: status, name, task, model and effort, time while running, tokens, tool count, cost, token sparkline |
 | `/refresh-refs` | Claude Code, pi | forgets cached PR/issue states, files and commits so replies look them up again |
 
-The status line needs one line in settings; see [hud.md](hud.md#install).
+The `hud` mod draws the status line and the agent-panel rows; no settings entry is needed ([hud.md](hud.md#install)).
 
 Settings: Claude Code `/config`, rows `hud.*`; pi `~/.pi/agent/hud.json`. Each `reply*` setting takes `on`, `off`, `no-glyph`, `no-colour` or `plain`.
 

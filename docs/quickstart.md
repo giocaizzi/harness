@@ -21,7 +21,7 @@ Start `claude` in a git repository and send any prompt.
 
 | Where | What | Plugin |
 |---|---|---|
-| Bottom two lines | Status line: user, host, branch, GCP project, path, model, context %, 5h and 7d limits, cost | `hud` |
+| Bottom two lines | Status line: model and effort, context %, 5h and 7d limits, cost; path, branch | `hud` |
 | Above the prompt | Band: cache hit %, prompt-cache countdown, context sparkline, the branch's PR with its CI, unpushed and uncommitted work | `hud` |
 | While a tool runs | Spinner naming it: `Running`, `Editing`, `Searching` | `hud` |
 | Under each turn | Footer: duration, tokens in and out, cache hit, cost | `hud` |
