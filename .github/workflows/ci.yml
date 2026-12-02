@@ -210,7 +210,7 @@ jobs:
         with:
           node-version: 22 # guard plugin tests: node --test
       - run: npm ci # TypeScript build, lint and format tooling
-      - run: npm install -g @anthropic-ai/claude-code@2.1.332 # validate.py runs `claude plugin validate`; pinned like the e2e CLIs
+      - run: npm install -g @anthropic-ai/claude-code@2.1.334 # validate.py runs `claude plugin validate`; pinned like the e2e CLIs
       - run: make check # PSScriptAnalyzer lints the .ps1 files here: the runner ships pwsh with it
 
   # Required status check, and only an aggregate: `if: always()` so a failed, cancelled or skipped
