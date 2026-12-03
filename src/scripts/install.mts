@@ -132,29 +132,42 @@ export function plan(harness: string): PlanItem[] {
   throw new Error(`unknown harness ${harness}: codex, opencode or antigravity`);
 }
 
-// Before opencode 2, install.mjs listed hud's TUI plugin in tui.json; opencode 2 finds it in plugins/ instead. The old
-// entry is taken out, the rest of the file left alone; a tui.json that is not plain JSON (comments) is not touched.
-export function dropOldTuiPlugin(dir: string): void {
-  const file = join(dir, "tui.json");
+// Before opencode 2, install.mjs listed hud's TUI plugin in tui.json (`plugin`); opencode 2 finds it in plugins/ instead
+// and, on its first start without a cli.json, migrates tui.json into cli.json (`plugins`: a string, or an object with a
+// `package`). The old entry is taken out of both, the rest of each file left alone; a file that is not plain JSON
+// (comments) is not touched, and neither file is ever created (a cli.json would stop opencode's one-time migration).
+const OLD_HUD_ENTRY = "/plugins/hud/hooks/opencode-tui.mjs";
+
+function dropHudEntry(file: string, key: "plugin" | "plugins"): void {
   let config: unknown;
   try {
     config = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     return;
   }
-  const plugin = (config as { plugin?: unknown } | null)?.plugin;
-  if (!Array.isArray(plugin)) return;
-  const kept = plugin.filter(
-    (p) =>
-      !String(Array.isArray(p) ? p[0] : p).endsWith(
-        "/plugins/hud/hooks/opencode-tui.mjs",
-      ),
-  );
-  if (kept.length === plugin.length) return;
+  if (typeof config !== "object" || config === null || Array.isArray(config))
+    return;
+  const entries: unknown = (config as Record<string, unknown>)[key];
+  if (!Array.isArray(entries)) return;
+  const kept = entries.filter((entry: unknown) => {
+    const spec =
+      typeof entry === "object" && entry !== null && !Array.isArray(entry)
+        ? (entry as { package?: unknown }).package
+        : Array.isArray(entry)
+          ? (entry as unknown[])[0]
+          : entry;
+    return !(typeof spec === "string" && spec.endsWith(OLD_HUD_ENTRY));
+  });
+  if (kept.length === entries.length) return;
   writeFileSync(
     file,
-    JSON.stringify({ ...(config as object), plugin: kept }, null, 2) + "\n",
+    JSON.stringify({ ...config, [key]: kept }, null, 2) + "\n",
   );
+}
+
+export function dropOldTuiPlugin(dir: string): void {
+  dropHudEntry(join(dir, "tui.json"), "plugin");
+  dropHudEntry(join(dir, "cli.json"), "plugins");
 }
 
 const isInside = (root: string, path: string): boolean => {
