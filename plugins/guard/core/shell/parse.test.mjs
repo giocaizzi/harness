@@ -10,10 +10,12 @@ function defined(value) {
 }
 function commands(parsed) {
     const found = [];
-    for (const { offset, script } of parsed.fragments) {
+    for (const { offset, end, script } of parsed.fragments) {
         const walk = (node) => {
             const n = node;
-            if (n.type === "Command" && n.name !== undefined) {
+            if (n.type === "Command" &&
+                n.name !== undefined &&
+                offset + n.pos < end) {
                 found.push({ name: n.name.text, pos: n.pos, offset });
             }
             forEachChild(node, walk);

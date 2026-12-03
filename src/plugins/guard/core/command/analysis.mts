@@ -1,5 +1,5 @@
 import { defined } from "./util.mjs";
-import { SIMPLE_QUOTED } from "./segments.mjs";
+import { unquoteSimple } from "./segments.mjs";
 import type {
   ShellAnalysis,
   ExecutableOptions,
@@ -74,9 +74,9 @@ export const gitDirs = (seg: string) =>
     ),
   ].map((m) => defined(m[1]));
 // What rules match: the executable text with git's global options removed. A double-quoted word holding only a
-// variable or a plain word (`"$TOKEN"`, `".env"`) is that word, so a rule can see it (SIMPLE_QUOTED, below).
+// variable or a plain word (`"$TOKEN"`, `".env"`) is that word, so a rule can see it (`unquoteSimple`).
 export const matchable = (command: string, opts?: ExecutableOptions) =>
-  gitPlain(executable(command.replace(SIMPLE_QUOTED, "$1"), opts));
+  gitPlain(executable(unquoteSimple(command), opts));
 
 // Every pipeline of a command at every level, with its code and its text as written: { code, raw, depth,
 // siblings, host, top }, where `siblings` counts the commands at its level and `top` those of the whole command.
@@ -84,7 +84,7 @@ export function pipelines(
   command: string,
   { injected = true }: ExecutableOptions = {},
 ) {
-  const a = analysis(command.replace(SIMPLE_QUOTED, "$1"));
+  const a = analysis(unquoteSimple(command));
   const count = (level: ShellAnalysis) =>
     level.commands.filter((c) => !c.keyword).length;
   const top = count(a);

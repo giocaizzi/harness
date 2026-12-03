@@ -43,12 +43,17 @@ export function expandLoops(command: string): string {
         if (n.type !== "For") return true;
         const { wordlist, body } = n;
         const first = body.commands[0];
-        const last = body.commands.at(-1);
+        const text = script.source ?? command.slice(offset);
+        // The body runs to its `done`, past its last statement: a heredoc body there belongs to it.
+        const close =
+          first === undefined
+            ? null
+            : /^([^]*?)(?<=[\s;&])done\s*$/.exec(text.slice(first.pos, n.end));
+        const bodyText = close?.[1]?.replace(/\s*;?\s*$/, "");
         if (
           wordlist === undefined ||
           wordlist.length === 0 ||
-          first === undefined ||
-          last === undefined ||
+          bodyText === undefined ||
           n.end <= n.pos ||
           wordlist.some(
             (w) =>
@@ -59,8 +64,6 @@ export function expandLoops(command: string): string {
         )
           return false;
         const name = n.name.text;
-        const text = script.source ?? command.slice(offset);
-        const bodyText = text.slice(first.pos, last.end);
         const ref = new RegExp(
           `(?<!\\\\)\\$(?:${name}(?!\\w)|\\{${name}\\})`,
           "g",
@@ -80,15 +83,7 @@ export function expandLoops(command: string): string {
   } catch {
     return command;
   }
-  edits.sort((x, y) => x.start - y.start);
-  let out = "";
-  let at = 0;
-  for (const e of edits) {
-    if (e.start < at) continue;
-    out += command.slice(at, e.start) + e.text;
-    at = e.end;
-  }
-  return out + command.slice(at);
+  return splice(command, edits);
 }
 
 // The simple commands of a command (after loop expansion, redirections dropped, git's global options removed), each
@@ -103,8 +98,51 @@ export function expandLoops(command: string): string {
 // winning. A prefix assignment (`NAME=v cmd`) holds for that command only, so it is never followed. An unset or
 // external variable, `~user` or a value that is not a plain path stays as written and asks.
 // A double-quoted word with no spaces or other expansions ("$TMPDIR/x", "$S") is that word: unquote it so the
-// temp check can resolve it instead of seeing the blanked string.
-export const SIMPLE_QUOTED = /"((?:\$\{?\w+\}?)?[^"\s$`\\]*)"/g;
+// temp check can resolve it instead of seeing the blanked string. The quotes are found on the AST, so an escaped quote
+// (`"a\"b"`) or one inside a substitution never pairs with another.
+const SIMPLE_QUOTED = /^"((?:\$\{?\w+\}?)?[^"\s$`\\]*)"$/;
+export function unquoteSimple(command: string): string {
+  const parsed = parseShell(command);
+  if (parsed === null) return command;
+  const edits: { start: number; end: number; text: string }[] = [];
+  const visit = (n: SyntaxNode, offset: number): void => {
+    if (n.type === "DoubleQuoted") {
+      const m = SIMPLE_QUOTED.exec(n.text);
+      if (m) {
+        edits.push({
+          start: offset + n.pos,
+          end: offset + n.end,
+          text: m[1] ?? "",
+        });
+        return;
+      }
+    }
+    forEachChild(n, (child) => {
+      visit(child, offset);
+    });
+  };
+  try {
+    for (const { offset, script } of parsed.fragments) visit(script, offset);
+  } catch {
+    return command;
+  }
+  return splice(command, edits);
+}
+// `command` with each edit's span replaced, in order, an edit overlapping an earlier one dropped.
+function splice(
+  command: string,
+  edits: { start: number; end: number; text: string }[],
+): string {
+  edits.sort((x, y) => x.start - y.start);
+  let out = "";
+  let at = 0;
+  for (const e of edits) {
+    if (e.start < at) continue;
+    out += command.slice(at, e.start) + e.text;
+    at = e.end;
+  }
+  return out + command.slice(at);
+}
 export const UNKNOWN_DIR = "<cd?>";
 export const REMOTE_DIR = "<remote>";
 export const NO_TARGET = "<none>";
@@ -296,7 +334,7 @@ function levelSegments(
   return out;
 }
 const prepared = (command: string) =>
-  analysis(expandLoops(command).replace(SIMPLE_QUOTED, "$1"));
+  analysis(unquoteSimple(expandLoops(command)));
 export function segments(command: string, env: GuardEnv = {}) {
   return levelSegments(prepared(command), "", false, env);
 }

@@ -16,7 +16,8 @@ export const CAP = 64 * 1024;
 const base = (w: string) => w.slice(w.lastIndexOf("/") + 1).toLowerCase();
 
 // A forge read: `gh pr view|checks|status`, `gh run view|list`, `gh api` on pulls, actions/runs, check-runs,
-// commits/<x>/status, or graphql unless the call holds a mutation (a write, quoted or not).
+// commits/<x>/status, or graphql unless the call holds a mutation (a write, quoted or not) or reads its query from a
+// file (`query=@q.graphql`, `--input`), which may be one.
 function isRead(words: string[]): boolean {
   // gh's repo flag may come before the subcommand: `gh -R o/r pr view 5`, `gh --repo=o/r pr view 5`.
   let k = 0;
@@ -31,18 +32,33 @@ function isRead(words: string[]): boolean {
     /\b(?:pulls|actions\/runs|check-runs)\b|commits\/[^\s/]+\/status\b/.test(
       all,
     ) ||
-    (/\bgraphql\b/.test(all) && !/mutation/i.test(all))
+    (/\bgraphql\b/.test(all) &&
+      !/mutation|\bquery=@|(?:^|\s)--input\b/i.test(all))
   );
 }
 
 const SLEEPS = new Set(["sleep", "start-sleep"]);
 const LOOPS = new Set(["While", "For", "Select", "ArithmeticFor"]);
 const PS_LOOPS = new Set(["foreach", "while", "for", "do", "until"]);
+// PowerShell's pipeline loop: `1..10 | ForEach-Object { … }`, its block read as a command of its own.
+const PS_EACH = new Set(["foreach-object", "%"]);
 const MAX_DEPTH = 3;
 
 // A sleep of 10 seconds or more: `10`, `10s`, `1m`, `0.5h`, `1d` (what `sleepRead` waits for; a loop needs no length).
 const LONG_SLEEP =
   /^(?:\d{2,}(?:\.\d+)?[smhd]?|[1-9](?:\.\d+)?[mhd]|0?\.[2-9]\d*m|0?\.\d+[hd])$/;
+
+// Whether a sleep's arguments wait 10 seconds or more: `sleep 30`, `Start-Sleep -Seconds 30`,
+// `Start-Sleep -Milliseconds 15000`.
+function longSleep(args: readonly string[]): boolean {
+  let ms = false;
+  for (const a of args) {
+    if (/^-(?:m|milliseconds?)$/i.test(a)) ms = true;
+    else if (!a.startsWith("-"))
+      return ms ? Number(a) >= 10_000 : LONG_SLEEP.test(a);
+  }
+  return false;
+}
 
 interface Level {
   poll: boolean;
@@ -97,7 +113,8 @@ function loopRanges(src: string, a: ShellAnalysis): [number, number][] {
     if (PS_LOOPS.has(text.toLowerCase())) ranges.push([pos, src.length]);
   for (const c of a.commands) {
     const first = c.words[0];
-    if (!c.keyword && first && PS_LOOPS.has(first.val.toLowerCase()))
+    const name = first?.val.toLowerCase() ?? "";
+    if (!c.keyword && (PS_LOOPS.has(name) || PS_EACH.has(name)))
       ranges.push([c.start, src.length]);
   }
   return ranges;
@@ -115,11 +132,15 @@ function level(src: string, a: ShellAnalysis, depth: number): Level {
   for (const c of a.commands) {
     if (c.keyword) continue;
     const fact: Fact = { pos: c.start, read: false, sleep: false };
-    const words = runWords(c.words);
+    let words = runWords(c.words);
+    if (PS_EACH.has(base(words[0]?.val ?? ""))) {
+      const open = words.findIndex((w) => w.val === "{");
+      if (open > 0) words = runWords(words.slice(open + 1));
+    }
     const name = base(words[0]?.val ?? "");
     if (SLEEPS.has(name)) {
       fact.sleep = true;
-      out.long ||= LONG_SLEEP.test(words[1]?.val ?? "");
+      out.long ||= longSleep(words.slice(1).map((w) => w.val));
     } else if (name === "gh" && isRead(words.slice(1).map((w) => w.val)))
       fact.read = true;
     const watching = wrapped(c.words).heads.some(

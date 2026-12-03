@@ -3,6 +3,8 @@
 // (`keyword: true`) around the commands of its bodies. Pure; positions are absolute (a fragment's offset is added).
 import { arithmeticSubsts, assignmentOf, plain, wordOf, } from "./words.mjs";
 // Pieces of code joined by one space, except next to a redirection's own padding.
+// A token the parser rejected that is shell syntax rather than a command name.
+const SYNTAX = /^(?:[;&|(){}]+|then|else|elif|fi|do|done|esac|in)$/;
 function glue(codes) {
     let s = "";
     for (const c of codes)
@@ -19,11 +21,17 @@ export function emit(src, parsed, inner) {
     const out = [];
     let fsrc = src;
     let offset = 0;
+    // Where the current fragment's text ends: a command past it is read again by the next fragment.
+    let limit = Infinity;
     // The separator the next emitted command takes, and a `time`/`!` prefix that joins it.
     let pending = null;
     let lead = null;
     const word = (w) => wordOf(w, inner);
     function push(m) {
+        if (offset + m.pos >= limit) {
+            lead = null;
+            return;
+        }
         const words = lead ? [...lead.words, ...m.words] : m.words;
         const code = (lead?.code ?? "") + m.code;
         const cmd = {
@@ -327,11 +335,13 @@ export function emit(src, parsed, inner) {
             }
         }
     }
-    parsed.fragments.forEach((f, k) => {
+    for (const f of parsed.fragments) {
         offset = f.offset;
         fsrc = src.slice(offset);
+        limit = f.end;
         statements(f.script.commands);
-        const skipped = parsed.skipped[k];
+        limit = Infinity;
+        const skipped = f.skip;
         if (skipped) {
             offset = 0;
             pending = ";";
@@ -340,8 +350,10 @@ export function emit(src, parsed, inner) {
                 code: skipped.text,
                 pos: skipped.pos,
                 end: skipped.pos + skipped.text.length,
+                // A rejected `fi`, `done`, `)` or `;` is syntax, not a command: it never counts as a step.
+                ...(SYNTAX.test(skipped.text) ? { keyword: true } : {}),
             });
         }
-    });
+    }
     return out;
 }

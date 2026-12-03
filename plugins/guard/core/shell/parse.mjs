@@ -1,9 +1,9 @@
 // The guard's one shared shell parse entry point (pure: no I/O).
 //
-// unbash is a tolerant bash parser, but on some non-bash input (PowerShell `do { ... } until (...)`,
-// `foreach (...) { ... }`) it stops early and drops the rest. parseShell resynchronises: it parses, finds where the
-// parser gave up, skips one token and parses the remainder as a further fragment, so commands after the foreign
-// syntax are still seen. Each fragment's positions are relative to its own slice; add `offset` to index `src`.
+// unbash is a tolerant bash parser, but on input it rejects (PowerShell `do { ... } until (...)`, zsh's `for i (a b)
+// cmd`, an empty `then;`) it may drop what follows the error. parseShell resynchronises: it parses, and from the first
+// error parses the remainder again as a further fragment (skipping one token when the error is at the fragment's start),
+// so no text is left unread: commands after or inside the foreign syntax are still seen. Each fragment's positions are relative to its own slice; add `offset` to index `src`.
 //
 // Failure: parse throwing (a RangeError on deep nesting, should unbash ever raise one) or more than RESYNC_LIMIT fragments returns null. Callers
 // treat null as unreadable: opaque for risk rules, no match for deny checks.
@@ -43,20 +43,37 @@ function parseUncached(original) {
             at = 0;
             continue;
         }
-        fragments.push({ offset: at, script });
-        let resume = 0;
-        for (const statement of script.commands) {
-            resume = Math.max(resume, statement.end);
-        }
-        for (const error of errors) {
-            resume = Math.max(resume, error.pos);
-        }
+        const fragment = { offset: at, end: Infinity, script };
+        fragments.push(fragment);
+        // Resume at the first error outside a statement the parser closed: what follows it may be dropped from this
+        // fragment's AST (`for i (a b) rm -rf ~/x`, `then; rm …`), so it is parsed again rather than skipped. An error
+        // inside a closed statement (`x=(`) was recovered there; then the text after the last statement is read next.
+        // Only a token the parser rejects at the very start of a fragment is skipped (PowerShell's `do`, a stray `)` or
+        // `fi`), and it is kept as a command of its own.
+        const closed = script.commands.filter((c) => c.end > c.pos);
+        const open = errors
+            .map((e) => e.pos)
+            .filter((p) => !closed.some((c) => c.pos <= p && p < c.end));
+        const resume = open.length
+            ? Math.min(...open)
+            : Math.max(0, ...closed.map((c) => c.end));
         if (errors.length === 0 || resume >= rest.trimEnd().length) {
             return { fragments, skipped };
         }
-        const token = /^[^\s;]+/.exec(rest.slice(resume))?.[0] ?? rest[resume] ?? "";
-        skipped.push({ pos: at + resume, text: token });
-        at += resume + Math.max(token.length, 1);
+        if (resume > 0) {
+            at += resume;
+            fragment.end = at;
+            continue;
+        }
+        const lead = /^\s*/.exec(rest)?.[0].length ?? 0;
+        const unexpected = errors
+            .map((e) => /^unexpected token '(.+)'$/.exec(e.message)?.[1])
+            .find((t) => t !== undefined && rest.startsWith(t, lead));
+        const token = unexpected ?? rest.slice(lead, lead + 1);
+        fragment.end = at + lead;
+        fragment.skip = { pos: at + lead, text: token };
+        skipped.push(fragment.skip);
+        at += lead + Math.max(token.length, 1);
     }
 }
 export function parseShell(src) {
