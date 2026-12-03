@@ -66,10 +66,12 @@ The durable channel is a PR review or MR comment with a fixed marker (`Review ro
 
 | Channel | Claude Code | Copilot CLI | Codex | opencode | pi | Antigravity |
 |---|---|---|---|---|---|---|
-| Subagent brief and report | yes | yes | yes | yes (`task`) | yes (`subagent` tool) | yes (`invoke_subagent`) |
-| Fork, background agents | yes | not verified ([#107](https://github.com/giocaizzi/harness/issues/107)) | not verified | not verified | no | yes (`invoke_subagent`, asynchronous by default) |
-| Message agents in this session | yes (`SendMessage`) | yes (`list_agents`, `write_agent`) | not documented | no | no | yes (`manage_subagents`, `send_message`) |
+| Subagent brief and report | yes | yes | yes | yes (`task`; opencode 2: `subagent`) | yes (`subagent` tool) | yes (`invoke_subagent`) |
+| Fork, background agents | yes | background agents, yes; fork: `/fork` branches the session, a user command | parallel subagents; the main thread waits for all their results; no fork | opencode 2: subagents always run in the background and report when idle; a session can be forked from the client | no | yes (`invoke_subagent`, asynchronous by default) |
+| Message agents in this session | yes (`SendMessage`) | yes (`list_agents`, `write_agent`, `read_agent`; a background agent goes idle waiting for `write_agent`) | yes: ask Codex to steer, stop or close a running subagent | opencode 2: call `subagent` again with its `sessionID`; a follow-up to a running child joins its run | no | yes (`manage_subagents`, `send_message`; an idle subagent wakes on a message) |
 | List and message other sessions | yes (`ListAgents`, `SendMessage`; same machine, or Remote Control) | no | through the shell: `codex agents`, `codex queue --thread` | through a known server: `opencode serve` HTTP API | no (RPC to a child process only) | yes: discover `conversationId` in `~/.gemini/antigravity*/brain/` and message via `send_message` |
 | Mesh: list and message any session on this machine (`mesh` plugin; delivered at the next prompt or tool call; a direct message wakes an idle Claude Code, OMP or pi session, capped) | yes | yes | yes | yes | yes | yes (enrolled at its first tool call) |
 | Docs, artifacts, artifact database | yes, when the Artifact or Claude Docs tools are loaded | no | no | no | no | yes (`<appDataDir>/brain/<conversation-id>` markdown artifacts) |
 | Files, worktrees, GitHub | yes | yes | yes | yes | yes | yes (`Workspace: "branch"` or `"share"` on `invoke_subagent`) |
+
+The Copilot CLI, Codex and opencode cells of the first three rows come from each harness's documentation (2026-12-02), not a live probe: [Copilot hooks reference](https://docs.github.com/en/copilot/reference/hooks-reference) and [changelog](https://github.com/github/copilot-cli/blob/main/changelog.md), [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents), [opencode tools](https://opencode.ai/docs/tools) and [server plugins](https://opencode.ai/docs/build/plugins/server).

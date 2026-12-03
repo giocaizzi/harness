@@ -3,7 +3,9 @@
 // packaging, not just exist on disk. Each harness's delivery is read from what it actually consumes: the marketplace
 // and per-harness plugin manifests (Claude Code, Copilot CLI, Codex, OMP), scripts/install.mjs's plan (Codex agents,
 // opencode) and package.json's `pi` key plus the subagent tool's loader (pi). VS Code reads the Claude format, so the
-// Claude delivery covers it (validate.mjs checks its format rules). Usage: node scripts/parity.mjs
+// Claude delivery covers it (validate.mjs checks its format rules). Parity here means delivery: every skill and agent
+// reaches every harness. Feature parity of hooks and UI is stated per cell in docs/compatibility.md with the gap
+// vocabulary ("What counts as a gap") and is not checked here. Usage: node scripts/parity.mjs
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
