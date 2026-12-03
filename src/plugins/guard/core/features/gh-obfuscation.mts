@@ -1,8 +1,7 @@
 import { defined } from "../command/util.mjs";
-import { dropReserved, dynamicText } from "./label-guard.mjs";
 import { plainGh } from "./gh-reader.mjs";
 import type { ShellWord, GuardRules } from "../types.mjs";
-import { units, analyze, wrapped } from "../shell.mjs";
+import { units, analyze, wrapped, dynamicText } from "../shell.mjs";
 
 // Whether one glob alternative matches `target` (lowercase), ignoring case as macOS and Windows do. Linear: the pattern is
 // read once into tokens, runs of `*` collapse, and a table over the short target replaces regex backtracking (a word of
@@ -112,7 +111,7 @@ export function ghHidden(command: string): boolean {
   const plain = (w: ShellWord | undefined) =>
     w !== undefined && !w.val.startsWith("-") && !/^[A-Za-z_]\w*=/.test(w.val);
   for (const { cmd } of units(analyze(command))) {
-    const words = dropReserved(cmd.words);
+    const words = cmd.words;
     const run = wrapped(words);
     const read = run.unsure ? words : run.heads.map((i) => defined(words[i]));
     if (read.some((w) => plain(w) && hidesGh(defined(w)))) return true;

@@ -1,4 +1,4 @@
-import { stackTargets } from "./stack.mjs";
+import { stackTarget } from "./stack.mjs";
 import { segments } from "../command/segments.mjs";
 import { PLAIN_PATH } from "./deletes.mjs";
 import type {
@@ -61,7 +61,8 @@ function splitReason(
 
 // Facts for every PR-creating command: its Split-Reason, and the other open PRs of the author that share a file with
 // it (not a lockfile, CHANGELOG or plugin manifest). Any read error, no forge, a bot branch or no overlap is no
-// overlap (fail open). A reason that is given makes the reads unnecessary.
+// overlap (fail open). A reason that is given makes the reads unnecessary. Keyed by directory; a second PR command in
+// the same directory is `<dir>#2`, and so on, so each one of a chained command is judged on its own base.
 export async function prBatchFacts(
   command: string,
   rules: GuardRules,
@@ -73,31 +74,102 @@ export async function prBatchFacts(
   const re = rule && new RegExp(rule.match, "i");
   if (!rule || !re) return {};
   const out: Record<string, PrBatchFact | undefined> = {};
-  const creates = stackTargets(command, rules, env).filter(
-    (t) => t.verb === "create",
-  );
-  for (const { seg, dir, remote } of segments(command, env)) {
+  const seen = new Map<string, number>();
+  for (const { seg, words, dir, remote } of segments(command, env)) {
     if (remote || !re.test(seg)) continue;
+    const n = (seen.get(dir) ?? 0) + 1;
+    seen.set(dir, n);
     const reason = splitReason(command, seg, dir, rule.reasons, read);
-    // Which open PRs below this one are no overlap: a `gh stack submit` bases each layer on the one below; a
-    // `gh pr create` only when its base already holds the layer; glab and az never.
-    const layer: LayerExempt = /\bgh\s+stack\s+submit\b/.test(seg)
-      ? "any"
-      : /\bgh\s+pr\s+create\b/.test(seg)
-        ? { base: creates.find((t) => t.dir === dir)?.base ?? null }
-        : "none";
-    out[dir] = {
+    const reads = reason.kind === "none" && PLAIN_PATH.test(dir || ".");
+    // Which open PRs below this one are no overlap: a `gh stack submit` opens a PR for each layer of its own stack
+    // (read from gh-stack's state), so those are this submission; a `gh pr create` only when its own base already
+    // holds the layer; glab and az never.
+    const layer: LayerExempt = !reads
+      ? "none"
+      : /\bgh\s+stack\s+submit\b/.test(seg)
+        ? { stack: await stackLayers(dir, run, read) }
+        : /\bgh\s+pr\s+create\b/.test(seg)
+          ? { base: stackTarget(words, dir)?.base ?? null }
+          : "none";
+    out[n === 1 ? dir : `${dir}#${String(n)}`] = {
       reason,
-      overlaps:
-        reason.kind === "none" && PLAIN_PATH.test(dir || ".")
-          ? await openOverlaps(dir, rule.ignore, run, layer)
-          : [],
+      overlaps: reads ? await openOverlaps(dir, rule.ignore, run, layer) : [],
     };
   }
   return out;
 }
 
-type LayerExempt = "any" | "none" | { base: string | null };
+// What a PR command is based on: a create's base (null: the default branch), the stack a `gh stack submit` submits,
+// or nothing.
+interface StackLayers {
+  layers: ReadonlySet<string>;
+  trunk: string | null;
+}
+type LayerExempt = "none" | { base: string | null } | { stack: StackLayers };
+
+// gh-stack's state file, as far as it is read here: every field may be missing or of another type.
+interface StackState {
+  schemaVersion?: unknown;
+  stacks?: unknown;
+}
+interface StackEntry {
+  trunk?: { branch?: unknown } | null;
+  branches?: unknown;
+}
+// The stacks of a state file, bottom layer first, with their trunk; null when it is not schema 1.
+function parseStacks(
+  text: string,
+): { trunk: string | null; layers: string[] }[] | null {
+  const state = JSON.parse(text) as StackState | null;
+  // A number, string or array parses too: none has `schemaVersion` 1.
+  if (state?.schemaVersion !== 1 || !Array.isArray(state.stacks)) return null;
+  return (state.stacks as (StackEntry | null)[]).map((s) => ({
+    trunk: typeof s?.trunk?.branch === "string" ? s.trunk.branch : null,
+    layers: Array.isArray(s?.branches)
+      ? (s.branches as ({ branch?: unknown } | null)[]).map((b) =>
+          typeof b?.branch === "string" ? b.branch : "",
+        )
+      : [],
+  }));
+}
+// The stack a `gh stack submit` submits: the layers below the current branch, whose PRs it opens or updates with this
+// one, and the trunk the bottom layer targets. Read from gh-stack's state file in git's common directory
+// (`<common>/gh-stack`, schema 1: `{ stacks: [{ trunk: { branch }, branches: [{ branch }] }] }`, bottom layer first),
+// never from `gh stack view`, which syncs with GitHub and saves the file. No file, another schema, or a branch in no
+// stack or in several is no layer, so every open PR below stays an overlap.
+async function stackLayers(
+  dir: string,
+  run: RunnerFn,
+  read: ReadText,
+): Promise<StackLayers> {
+  const git = (...args: string[]) =>
+    Promise.resolve()
+      .then(() => run(["git", ...args], dir || undefined))
+      .catch(() => null);
+  const none = { layers: new Set<string>(), trunk: null };
+  try {
+    const [common, current] = await Promise.all([
+      git("rev-parse", "--git-common-dir"),
+      git("branch", "--show-current"),
+    ]);
+    const branch = current?.trim();
+    if (!common?.trim() || !branch) return none;
+    const text = read(`${common.trim()}/gh-stack`, dir || undefined);
+    const mine = (text ? parseStacks(text) : null)?.filter((s) =>
+      s.layers.includes(branch),
+    );
+    const stack = mine?.length === 1 ? mine[0] : undefined;
+    if (!stack) return none;
+    return {
+      layers: new Set(
+        stack.layers.slice(0, stack.layers.indexOf(branch)).filter(Boolean),
+      ),
+      trunk: stack.trunk,
+    };
+  } catch {
+    return none;
+  }
+}
 
 async function openOverlaps(
   dir: string,
@@ -181,24 +253,32 @@ async function openOverlaps(
         candidates.push({ files: shared, head: headRefName, number, all });
     }
     // A PR whose head is an ancestor of HEAD and not yet in the default branch is a layer below this one (the
-    // `stackFacts` test): it is no overlap, and this PR's own files are the diff from it, but only when the
-    // create's base already holds it (the base is its head, or `origin/<head>` is an ancestor of `origin/<base>`).
-    const target = (
-      typeof layer === "object" ? (layer.base ?? def.trim()) : ""
-    ).replace(/^origin\//, "");
+    // `stackFacts` test). It is no overlap, and this PR's own files are the diff from it, when what this PR is based on
+    // already holds it: the base is its head, or `origin/<head>` is an ancestor of `origin/<base>`. The base is a
+    // create's `--base` (else the default branch), or a stack's trunk for `gh stack submit`. A `gh stack submit` also
+    // opens or updates the PRs of the layers below in its own stack: those are this submission, no overlap, and their
+    // files count as its own.
+    const stack = layer !== "none" && "stack" in layer ? layer.stack : null;
+    const based =
+      layer === "none"
+        ? null
+        : "base" in layer
+          ? (layer.base ?? def.trim())
+          : (layer.stack.trunk ?? def.trim());
+    const target = (based ?? "").replace(/^origin\//, "");
     const safeTarget = /^[\w./@+-]+$/.test(target) && !target.startsWith("-");
     const lower = await Promise.all(
-      candidates.map(async (c) => {
-        if (layer === "none") return null;
-        if (typeof layer === "object" && !safeTarget) return null;
+      candidates.map(async (c): Promise<Set<string> | "layer" | null> => {
+        const layered = stack?.layers.has(c.head) === true;
+        if (based === null || (!safeTarget && !layered)) return null;
         const ref = `origin/${c.head}`;
         const [onTop, inDefault] = await Promise.all([
           git("merge-base", "--is-ancestor", ref, "HEAD"),
           git("merge-base", "--is-ancestor", ref, def.trim()),
         ]);
         if (onTop == null || inDefault != null) return null;
+        if (layered) return "layer";
         if (
-          typeof layer === "object" &&
           target !== c.head &&
           (await git("merge-base", "--is-ancestor", ref, `origin/${target}`)) ==
             null
@@ -214,7 +294,7 @@ async function openOverlaps(
             );
       }),
     );
-    const diffs = lower.filter((d): d is Set<string> => d !== null);
+    const diffs = lower.filter((d): d is Set<string> => d instanceof Set);
     const own = diffs.length
       ? new Set([...mine].filter((f) => diffs.every((d) => d.has(f))))
       : mine;

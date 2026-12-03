@@ -208,7 +208,7 @@ export async function onShell(input, state, deps, ctx) {
             report("deny", "unattended");
             const source = fromEnv
                 ? ""
-                : " It was switched on by a command in this session; `export GUARD_UNATTENDED=0` turns it off.";
+                : " It was switched on by a command in this session; `export GUARD_UNATTENDED=0` (PowerShell: `$env:GUARD_UNATTENDED='0'`) turns it off.";
             return preToolUse("deny", `${d.reason ?? ""}\nUnattended run (GUARD_UNATTENDED): nobody can confirm this, so the command was not run. Pick another approach, or leave it for the user.${source}`, deps.harness);
         }
         if (d.action === "ask" && deps.noAsk) {

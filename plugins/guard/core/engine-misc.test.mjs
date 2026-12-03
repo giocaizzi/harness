@@ -685,16 +685,6 @@ void test("pr-batch: a stack layer needs no Split-Reason: the layer below is no 
         ...layer,
         prs: [pr(7, "feat/a", "src/a.ts"), pr(8, "feat/c", "src/a.ts")],
     })).action, "allow");
-    // gh stack submit from the top layer, the lower layers open.
-    assert.equal((await batch("gh stack submit", {
-        below: ["feat/a", "feat/m"],
-        changed: "src/a.ts\nsrc/m.ts\nsrc/t.ts\n",
-        diffs: {
-            "origin/feat/a": "src/m.ts\nsrc/t.ts\n",
-            "origin/feat/m": "src/t.ts\n",
-        },
-        prs: [pr(7, "feat/a", "src/a.ts"), pr(8, "feat/m", "src/m.ts")],
-    })).action, "allow");
     // A PR that is not an ancestor stays an overlap.
     assert.equal((await batch("gh pr create --fill", {
         prs: [pr(7, "feat/a", "src/a.ts")],
@@ -720,7 +710,7 @@ for (const command of [
         assert.equal(d.rule, "pr-batch");
         assert.match(defined(d.reason), /PR #7/);
     });
-void test("pr-batch: a create whose base holds the layer below (its head, or a descendant of it) is no overlap; gh stack submit is exempt", async () => {
+void test("pr-batch: a create whose base holds the layer below (its head, or a descendant of it) is no overlap", async () => {
     const world = {
         below: ["feat/a"],
         changed: "src/a.ts\nsrc/b.ts\n",
@@ -732,7 +722,6 @@ void test("pr-batch: a create whose base holds the layer below (its head, or a d
         "gh pr create --base feat/a --fill",
         "gh pr create -B feat/a --fill",
         "gh pr create --base feat/d --fill",
-        "gh stack submit",
     ])
         assert.equal((await batch(c, world)).action, "allow", c);
 });

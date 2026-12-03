@@ -127,6 +127,14 @@ function assign(cmd, vars, env, pwd) {
 // `cds`, when given, collects every directory a `cd` reaches, each taken to exist (see cdDirs).
 const CHAIN_BREAK = new Set([";", "\n", "&"]);
 export const ABS_DIR = /^(?:\/|[a-z]:[\\/])/i;
+// A redirection and its target (`2>&1`, `> out`, `>>log`, `<in`), dropped from a segment. Its file descriptor digits
+// are taken only from the start of a run of digits (`(?<!\d)\d+`): with a bare `\d*`, a long run of digits not followed
+// by `<` or `>` is rescanned from each of its digits, quadratic, past the hook budget at 100k digits. A match never
+// ends inside a run of digits, and a start inside one matches only when the start of its run does, so the matches
+// are the same (core/command/segments.test.mjs checks them against the old scan).
+export const REDIRECT = /(?:(?<!\d)\d+)?[<>]+(&\d+|\s*[^\s;&|]+)/g;
+// A descriptor duplication (`2>&1`, `<&3`), linear the same way.
+export const FD_DUP = /(?:(?<!\d)\d+)?[<>]&\d+/g;
 function levelSegments(a, baseDir, remote, env, outer = {}, frozen = null, cds = null, ranBefore = false) {
     const vars = { ...outer };
     let ran = ranBefore;
@@ -136,7 +144,7 @@ function levelSegments(a, baseDir, remote, env, outer = {}, frozen = null, cds =
     let chainSure = !ranBefore;
     const out = [];
     for (const [i, cmd] of a.commands.entries()) {
-        const seg = cmd.code.replace(/\d*[<>]+(&\d+|\s*[^\s;&|]+)/g, " ");
+        const seg = cmd.code.replace(REDIRECT, " ");
         if (i > 0 && CHAIN_BREAK.has(cmd.sep)) {
             if (dir !== baseDir && (!sure || cmd.sep === "&"))
                 dir = UNKNOWN_DIR;

@@ -46,57 +46,76 @@ const STACK_VALUE = {
         "--match-head-commit",
     ],
 };
+/** One `gh pr create|merge` unit read from its words, or null for any other command. */
+export function stackTarget(words, dir) {
+    const vals = commandWords(words).map((w) => w.val);
+    if (vals[0] !== "gh" ||
+        vals[1] !== "pr" ||
+        !["create", "merge"].includes(defined(vals[2])))
+        return null;
+    const t = {
+        verb: defined(vals[2]),
+        dir,
+        base: null,
+        pr: null,
+        repo: null,
+        head: null,
+    };
+    const valued = new Set(STACK_VALUE[defined(vals[2])]);
+    for (let k = 3; k < vals.length; k++) {
+        const v = vals[k];
+        const [flag, inline] = /^--[\w-]+=/.test(defined(v))
+            ? [
+                defined(v).slice(0, defined(v).indexOf("=")),
+                defined(v).slice(defined(v).indexOf("=") + 1),
+            ]
+            : /^-[A-Za-z]./.test(defined(v)) && valued.has(defined(v).slice(0, 2))
+                ? [defined(v).slice(0, 2), defined(v).slice(2).replace(/^=/, "")]
+                : [v, undefined];
+        const val = () => inline ?? vals[++k] ?? null;
+        if (flag === "-B" || flag === "--base")
+            t.base = val();
+        else if (flag === "-R" || flag === "--repo")
+            t.repo = val();
+        else if (flag === "-H" || flag === "--head")
+            t.head = val();
+        else if (valued.has(defined(flag)))
+            val();
+        else if (!defined(v).startsWith("-"))
+            t.pr ??= defined(v);
+    }
+    return t;
+}
 export function stackTargets(command, rules, env = {}) {
     const re = new RegExp(rules.stack.match);
     return segments(command, env)
         .filter(({ seg, remote }) => !remote && re.test(seg))
         .flatMap(({ words, dir }) => {
-        const vals = commandWords(words).map((w) => w.val);
-        if (vals[0] !== "gh" ||
-            vals[1] !== "pr" ||
-            !["create", "merge"].includes(defined(vals[2])))
-            return [];
-        const t = {
-            verb: defined(vals[2]),
-            dir,
-            base: null,
-            pr: null,
-            repo: null,
-            head: null,
-        };
-        const valued = new Set(STACK_VALUE[defined(vals[2])]);
-        for (let k = 3; k < vals.length; k++) {
-            const v = vals[k];
-            const [flag, inline] = /^--[\w-]+=/.test(defined(v))
-                ? [
-                    defined(v).slice(0, defined(v).indexOf("=")),
-                    defined(v).slice(defined(v).indexOf("=") + 1),
-                ]
-                : /^-[A-Za-z]./.test(defined(v)) && valued.has(defined(v).slice(0, 2))
-                    ? [defined(v).slice(0, 2), defined(v).slice(2).replace(/^=/, "")]
-                    : [v, undefined];
-            const val = () => inline ?? vals[++k] ?? null;
-            if (flag === "-B" || flag === "--base")
-                t.base = val();
-            else if (flag === "-R" || flag === "--repo")
-                t.repo = val();
-            else if (flag === "-H" || flag === "--head")
-                t.head = val();
-            else if (valued.has(defined(flag)))
-                val();
-            else if (!defined(v).startsWith("-"))
-                t.pr ??= defined(v);
-        }
-        return [t];
+        const t = stackTarget(words, dir);
+        return t ? [t] : [];
     });
 }
-// Facts for the stacked-PR hint, for the first target only: { below: { number, branch }, base } when the PR's head
-// builds on another of the user's open PR branches but targets the default branch, else {}. A hint, so any failure is {}.
+// Facts for the stacked-PR deny and hint: { below: { number, branch }, base, verb, head } when a target's head builds
+// on another of the user's open PR branches but targets the default branch, else {}. Each target of a chained command
+// is judged on its own base and head (`gh pr create --base feat/a; gh pr create` is two PRs); a create that hits wins
+// over a merge, which only gets the hint. Any failure is {} for that target (fails open).
 export async function stackFacts(command, rules, run, env = {}) {
+    let merge = {};
+    for (const t of stackTargets(command, rules, env)) {
+        if (!PLAIN_PATH.test(t.dir || "."))
+            continue;
+        const fact = await targetFact(t, run);
+        if (!fact.below)
+            continue;
+        if (fact.verb === "create")
+            return fact;
+        if (!merge.below)
+            merge = fact;
+    }
+    return merge;
+}
+async function targetFact(t, run) {
     try {
-        const t = stackTargets(command, rules, env).find((x) => PLAIN_PATH.test(x.dir || "."));
-        if (!t)
-            return {};
         const plain = (v) => typeof v === "string" && /^[\w./@+-]+$/.test(v) && !v.startsWith("-");
         if (t.verb === "create" && t.head != null)
             return {};

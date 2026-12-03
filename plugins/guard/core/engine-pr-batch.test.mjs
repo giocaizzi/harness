@@ -44,6 +44,8 @@ const fakeBatch = (world = {}, calls = []) => (argv) => {
         return "origin/main\n";
     if (line === "git rev-parse --show-toplevel")
         return "/r\n";
+    if (line === "git rev-parse --git-common-dir")
+        return `${world.common ?? ".git"}\n`;
     if (argv[1] === "merge-base" && argv[2] === "--is-ancestor") {
         const head = defined(argv[3]).replace("origin/", "");
         if (argv[4] === "HEAD")
@@ -109,4 +111,83 @@ void test("pr-batch and push scan data: reasons and ignore globs are rules data;
     assert.deepEqual(await prBatchFacts("gh pr view 3", rules, fakeBatch(), {}), {});
     assert.deepEqual(await pushScanFacts("git status", rules, fakeScan(), {}), {});
     assert.equal(cmdClass("push-scan", "git push"), "git-history");
+});
+// A chained command is two PRs: each create is judged on its own --base, never on the first create's (#440).
+void test("pr-batch: each create of a chained command is judged on its own base (#440)", async () => {
+    const world = {
+        below: ["feat/a"],
+        changed: "src/a.ts\nsrc/b.ts\n",
+        diffs: { "origin/feat/a": "src/b.ts\n" },
+        prs: [pr(7, "feat/a", "src/a.ts")],
+    };
+    for (const c of [
+        "gh pr create --base feat/a --fill; gh pr create --fill",
+        "gh pr create --base feat/a --fill && gh pr create --base main --fill",
+        "gh pr create --fill; gh pr create --base feat/a --fill",
+    ]) {
+        const d = await batch(c, world);
+        assert.equal(d.rule, "pr-batch", c);
+        assert.match(defined(d.reason), /PR #7/, c);
+    }
+    assert.equal((await batch("gh pr create --base feat/a --fill; gh pr create -B feat/a --fill", world)).action, "allow");
+    const facts = await prBatchFacts("gh pr create --base feat/a --fill; gh pr create --fill", rules, fakeBatch(world), {});
+    assert.deepEqual(Object.keys(facts), ["", "#2"]);
+    assert.deepEqual(facts[""]?.overlaps, []);
+    assert.equal(facts["#2"]?.overlaps[0]?.number, 7);
+});
+// `gh stack submit` bases each layer on the one below in its own stack: only those (and the stack's trunk) are no
+// overlap. A stack whose bottom branch was cut from another open PR's head carries that PR's files (#440).
+const stackFile = (stacks, schemaVersion = 1) => JSON.stringify({ schemaVersion, repository: "github.com:o/r", stacks });
+const layered = (branches, trunk = "main") => ({
+    trunk: { branch: trunk },
+    branches: branches.map((branch) => ({ branch })),
+});
+void test("pr-batch: gh stack submit exempts only the layers of its own stack, read from gh-stack's state (#440)", async () => {
+    const world = {
+        branch: "feat/t",
+        common: "/r/.git",
+        below: ["feat/a", "feat/m", "feat/z"],
+        changed: "src/a.ts\nsrc/m.ts\nsrc/t.ts\nsrc/z.ts\n",
+        diffs: {
+            "origin/feat/a": "src/m.ts\nsrc/t.ts\n",
+            "origin/feat/m": "src/t.ts\n",
+            "origin/feat/z": "src/a.ts\nsrc/m.ts\nsrc/t.ts\n",
+        },
+        prs: [pr(7, "feat/a", "src/a.ts"), pr(8, "feat/m", "src/m.ts")],
+    };
+    const state = (text) => (p) => p === "/r/.git/gh-stack" ? text : null;
+    const mine = stackFile([
+        layered(["feat/x", "feat/y"]),
+        layered(["feat/a", "feat/m", "feat/t"]),
+    ]);
+    assert.equal((await batch("gh stack submit", world, state(mine))).action, "allow");
+    // The stack's bottom branch was cut from #6 (`feat/z`), which is no layer: #6 still overlaps.
+    const cut = await batch("gh stack submit", {
+        ...world,
+        prs: [...world.prs, pr(6, "feat/z", "src/z.ts")],
+    }, state(mine));
+    assert.equal(cut.rule, "pr-batch");
+    assert.match(defined(cut.reason), /PR #6/);
+    // A stack based on #6's branch (its trunk) holds #6.
+    assert.equal((await batch("gh stack submit", { ...world, prs: [...world.prs, pr(6, "feat/z", "src/z.ts")] }, state(stackFile([layered(["feat/a", "feat/m", "feat/t"], "feat/z")])))).action, "allow");
+    // No state, unreadable state, another schema, the branch in no stack or in two: every PR below overlaps.
+    for (const [why, text] of [
+        ["no file", null],
+        ["not JSON", "{"],
+        ["schema 2", stackFile([layered(["feat/a", "feat/m", "feat/t"])], 2)],
+        ["no stack", stackFile([layered(["feat/a", "feat/m"])])],
+        [
+            "two stacks",
+            stackFile([
+                layered(["feat/a", "feat/m", "feat/t"]),
+                layered(["feat/m", "feat/t"]),
+            ]),
+        ],
+        ["odd shape", '{"schemaVersion":1,"stacks":[null,{"branches":"x"}]}'],
+    ]) {
+        const d = await batch("gh stack submit", world, state(text));
+        assert.equal(d.rule, "pr-batch", why);
+    }
+    // A layer above the current branch is not below it.
+    assert.equal((await batch("gh stack submit", { ...world, branch: "feat/m", below: ["feat/a"] }, state(stackFile([layered(["feat/a", "feat/m", "feat/t"])])))).action, "allow");
 });
