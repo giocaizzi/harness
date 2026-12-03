@@ -29,18 +29,47 @@ export const RESYNC_LIMIT = 32;
 const MEMO_LIMIT = 200;
 const memo = new Map<string, Parsed | null>();
 
-function parseUncached(src: string): Parsed | null {
-  const fragments: Fragment[] = [];
-  const skipped: Parsed["skipped"] = [];
+// zsh's `=(cmd)` is a process substitution and unbash reads bash only: where a parse fails at the `(` of a word-initial
+// `=(`, the `=` becomes `$` (same length, so positions hold) and the source is parsed again. Returns the `(` position.
+function zshSubstitution(
+  text: string,
+  errors: readonly { pos: number }[],
+  at: number,
+): number {
+  return (
+    errors
+      .map((e) => at + e.pos)
+      .find(
+        (p) =>
+          text[p] === "(" &&
+          text[p - 1] === "=" &&
+          (p === 1 || /[\s;&|(]/.test(text[p - 2] ?? "")),
+      ) ?? -1
+  );
+}
+
+function parseUncached(original: string): Parsed | null {
+  let src = original;
+  let fragments: Fragment[] = [];
+  let skipped: Parsed["skipped"] = [];
   let at = 0;
+  let parses = 0;
   for (;;) {
-    if (fragments.length >= RESYNC_LIMIT) {
+    if (parses++ >= RESYNC_LIMIT) {
       return null;
     }
     const rest = src.slice(at);
     const script: ParsedScript = parse(rest);
-    fragments.push({ offset: at, script });
     const errors = script.errors ?? [];
+    const zsh = zshSubstitution(src, errors, at);
+    if (zsh >= 0) {
+      src = `${src.slice(0, zsh - 1)}$${src.slice(zsh)}`;
+      fragments = [];
+      skipped = [];
+      at = 0;
+      continue;
+    }
+    fragments.push({ offset: at, script });
     let resume = 0;
     for (const statement of script.commands) {
       resume = Math.max(resume, statement.end);
