@@ -741,5 +741,12 @@
   ["while true; do gh -R o/r pr view 5; sleep 5; done","deny:forge-wait-loop","G60","review #487 r4: gh's repo flag before the subcommand"],
   ["gh issue create --body-file - <<'EOF'\nsleep 30 && gh pr view 5\nEOF","allow","G60","review #487 r4: a heredoc body on stdin of gh issue create is text"],
   ["git commit -F - <<'EOF'\nfix(guard): note\n\nwhile true; do gh pr view 5; sleep 5; done\nEOF","allow","G60","review #487 r4: a commit message heredoc is text"],
-  ["cat > x <<'EOF'\nwhile true; do gh pr view 5; sleep 5; done\nEOF\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G60","review #487 r4: a real poll after a heredoc is still denied"]
+  ["cat > x <<'EOF'\nwhile true; do gh pr view 5; sleep 5; done\nEOF\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G60","review #487 r4: a real poll after a heredoc is still denied"],
+  ["read -r sha <<< \"$(git rev-parse HEAD)\"\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a here-string opens a phantom heredoc that hides the poll (r1-r4 denied)"],
+  ["cat <<< hi\nsleep 30; gh pr view 5","deny:forge-wait-sleep","G61","review #487 r5: a here-string word becomes a heredoc delimiter (r1-r4 denied)"],
+  ["grep -q x <<<\"$out\"\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a here-string with no space (r1-r4 denied)"],
+  ["n=$((1 << 4))\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: an arithmetic shift is no heredoc (r1-r4 denied)"],
+  ["# fold a << b\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a << in a comment is no heredoc (r1-r4 denied)"],
+  ["read a <<< \"$x\"; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","control: a poll on the here-string line is denied"],
+  ["echo a<<b\nwhile true; do gh pr view 5; sleep 5; done","allow","G61","control: a real unterminated heredoc makes the rest text"]
 ]
