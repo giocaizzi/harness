@@ -46,12 +46,32 @@ function skipWrapper(toks, from, wrapper) {
 }
 // A leading `VAR=value` word sets a variable for the command after it, as `env VAR=value` does.
 const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
+// The index after an assignment word at `j`: a value with `$( … )` or backticks inside double quotes is several
+// tokens (its code stays live), then the word's rest.
+function pastAssign(toks, j) {
+    let k = j + 1;
+    while (toks[k]?.sub === 1) {
+        let open = 0;
+        for (; k < toks.length; k++) {
+            const s = toks[k]?.sub;
+            if (s === 1)
+                open++;
+            else if (s === 2 && --open === 0) {
+                k++;
+                break;
+            }
+        }
+        if (word(toks, k))
+            k++;
+    }
+    return k;
+}
 // The command word a command runs, past its assignments and wrappers: an index, or -1.
 function resolve(toks, from) {
     let j = from;
     for (let tk = word(toks, j); tk; tk = word(toks, j)) {
         if (ASSIGN.test(tk.w)) {
-            j++;
+            j = pastAssign(toks, j);
             continue;
         }
         const b = base(tk.w);

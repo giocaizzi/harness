@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { evaluateCommand } from "./engine.mjs";
+import { deniedBy, evaluateCommand } from "./engine.mjs";
 import { pollLoop } from "./features/poll-loop.mjs";
 import { rules } from "./rules.mjs";
 
@@ -235,6 +235,53 @@ void test("forge-wait: heredoc bodies are text, a real poll around them is not",
     "cat <<'EOF' | tee x\ntext\nEOF\nsleep 30 && gh pr view 5",
   ])
     assert.equal(judge(command).action, "deny", command);
+});
+
+void test("forge-wait: here-strings, shifts and comments are not heredocs", () => {
+  const poll = "while true; do gh pr view 5; sleep 5; done";
+  for (const head of [
+    'read -r sha <<< "$(git rev-parse HEAD)"',
+    "cat <<< hi",
+    "cat <<<EOF",
+    'grep -q x <<<"$out"',
+    "n=$((1 << 4))",
+    'echo "$((1 << 4))"',
+    "(( x <<= 2 ))",
+    "# fold a << b",
+    "echo a # << b",
+    "cat <<E'O'F\nbody\nEOF",
+  ])
+    assert.equal(judge(`${head}\n${poll}`).action, "deny", head);
+  for (const head of ["echo a<<b", 'cat <<E"O"F\nbody']) {
+    assert.notEqual(judge(`${head}\n${poll}`).action, "deny", head);
+  }
+  // A quoted << is no operator; an assignment value with a substitution does not hide the read.
+  assert.equal(judge(`echo "<<EOF"\n${poll}`).action, "deny");
+  for (const command of [
+    'while true; do X="$(date)" gh pr view 5; sleep 5; done',
+    'while true; do GH_TOKEN="$(gh auth token)" gh pr checks 5; sleep 5; done',
+    'while true; do A="$(a)$(b)-x" B=2 gh pr view 5; sleep 5; done',
+  ])
+    assert.equal(judge(command).action, "deny", command);
+});
+
+// The forge-wait rule alone (the rest of the engine has its own cost on such input).
+void test("forge-wait: many unterminated heredocs stay linear", () => {
+  const time = (command: string) => {
+    const t = performance.now();
+    deniedBy(command, rules);
+    return performance.now() - t;
+  };
+  const heredocs = "cat << x\n".repeat(7000);
+  const plain = "cat x x\n".repeat(7000);
+  assert.ok(heredocs.length < 64 * 1024);
+  time(plain);
+  const base = time(plain);
+  const slow = time(heredocs);
+  assert.ok(
+    slow <= base * 1.5 + 200,
+    `${String(slow)} ms vs ${String(base)} ms`,
+  );
 });
 
 void test("gh event subscription delete asks", () => {

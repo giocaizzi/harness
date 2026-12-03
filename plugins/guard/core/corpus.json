@@ -748,5 +748,12 @@
   ["n=$((1 << 4))\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: an arithmetic shift is no heredoc (r1-r4 denied)"],
   ["# fold a << b\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a << in a comment is no heredoc (r1-r4 denied)"],
   ["read a <<< \"$x\"; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","control: a poll on the here-string line is denied"],
-  ["echo a<<b\nwhile true; do gh pr view 5; sleep 5; done","allow","G61","control: a real unterminated heredoc makes the rest text"]
+  ["echo a<<b\nwhile true; do gh pr view 5; sleep 5; done","allow","G61","control: a real unterminated heredoc makes the rest text"],
+  ["(( x <<= 2 ))\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: (( x <<= 2 )) is no heredoc"],
+  ["echo \"$((1 << 4))\"\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a shift inside a double-quoted $(( )) is no heredoc"],
+  ["cat <<<EOF\nsleep 30; gh pr view 5","deny:forge-wait-sleep","G61","review #487 r5: <<<EOF is a here-string"],
+  ["while true; do X=\"$(date)\" gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a quoted $( ) assignment value does not hide the read"],
+  ["while true; do GH_TOKEN=\"$(gh auth token)\" gh pr checks 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: an assignment with a substitution before gh"],
+  ["cat <<E\"O\"F\nwhile true; do gh pr view 5; sleep 5; done\nEOF","allow","G61","review #487 r5: a partly quoted end marker ends at EOF"],
+  ["echo \"<<EOF\"\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a quoted << is no operator"]
 ]

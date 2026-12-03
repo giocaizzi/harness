@@ -1,6 +1,8 @@
 const NEUTRAL = /[\s;&|(){}]/g;
-export function tokenize(src) {
+export function scan(src) {
     const out = [];
+    // Heredoc body ranges (data, not code), each up to the newline after its delimiter line.
+    const bodies = [];
     let word = "";
     let plain = "";
     let has = false;
@@ -13,9 +15,9 @@ export function tokenize(src) {
         has = false;
         quoted = undefined;
     };
-    const sep = (c) => {
+    const sep = (c, sub) => {
         flush();
-        out.push({ t: c, w: c, sep: true });
+        out.push({ t: c, w: c, sep: true, sub });
     };
     const add = (t, w = t) => {
         word += t;
@@ -25,6 +27,24 @@ export function tokenize(src) {
     const text = (raw) => {
         add(`Q${raw.replace(NEUTRAL, "_")}`, raw);
         quoted = raw;
+    };
+    // Past the `))` that closes an arithmetic expression whose `((` ends at `from`, or -1 when it does not close or
+    // holds a substitution (then it is read as code: a misread must never hide a later line).
+    const arith = (from) => {
+        let d = 2;
+        for (let i = from; i < src.length; i++) {
+            const c = src[i];
+            if (c === "(")
+                d++;
+            else if (c === ")") {
+                if (--d === 0)
+                    return src[i - 1] === ")" ? i + 1 : -1;
+            }
+            else if (c === "`" ||
+                (c === "$" && src[i + 1] === "(" && src[i + 2] !== "("))
+                return -1;
+        }
+        return -1;
     };
     // A double-quoted string from `i` (past its quote): literal text is one inert word, $( ) and backticks are code.
     const dquote = (from) => {
@@ -46,11 +66,19 @@ export function tokenize(src) {
                 quoted = src.slice(from, i);
                 return i + 1;
             }
+            else if (c === "$" &&
+                src[i + 1] === "(" &&
+                arith(i + 3) >= 0 &&
+                src[i + 2] === "(") {
+                const e = arith(i + 3);
+                lit += src.slice(i, e);
+                i = e;
+            }
             else if (c === "$" && src[i + 1] === "(") {
                 emit();
-                sep(";");
+                sep(";", 1);
                 i = code(i + 2, ")");
-                sep(";");
+                sep(";", 2);
             }
             else if (c === "`") {
                 // A backtick is a substitution only when it closes before the string does (PowerShell's escape, as in
@@ -60,9 +88,9 @@ export function tokenize(src) {
                 const close = src.indexOf("`", i + 1);
                 if (close >= 0 && (nextQuote < 0 || close < nextQuote)) {
                     emit();
-                    sep(";");
+                    sep(";", 1);
                     i = code(i + 1, "`");
-                    sep(";");
+                    sep(";", 2);
                 }
                 else {
                     lit += c;
@@ -83,6 +111,7 @@ export function tokenize(src) {
     const skipBodies = (from) => {
         let i = from;
         for (const { word, dash } of pending.splice(0)) {
+            const start = i;
             while (i < src.length) {
                 let e = src.indexOf("\n", i);
                 if (e < 0)
@@ -94,20 +123,45 @@ export function tokenize(src) {
                 if (done)
                     break;
             }
+            bodies.push([start, i]);
         }
         return i;
     };
-    // `<<[-]WORD` at `i`: record the delimiter and return the index after it, or -1 (a here-string has none).
+    // `<<[-]WORD` at `i`: record the delimiter and return the index after it, or -1: a here-string (`<<<`), `<<=`
+    // and a `<<` with no delimiter word are not heredocs. The word may be partly quoted (`E"O"F`).
     const heredoc = (i) => {
-        if (src[i + 2] === "<")
+        if (src[i + 2] === "<" || src[i + 2] === "=")
             return -1;
         const dash = src[i + 2] === "-";
-        const from = i + (dash ? 3 : 2);
-        const m = /^[ \t]*(?:'([^'\n]*)'|"([^"\n]*)"|\\?([^\s;&|(){}<>'"]+))/.exec(src.slice(from, from + 200));
-        if (!m)
+        let k = i + (dash ? 3 : 2);
+        while (src[k] === " " || src[k] === "\t")
+            k++;
+        const start = k;
+        let w = "";
+        while (k < src.length &&
+            k - start < 200 &&
+            !/[\s;&|(){}<>]/.test(src[k] ?? "")) {
+            const c = src[k] ?? "";
+            if (c === "'" || c === '"') {
+                const e = src.indexOf(c, k + 1);
+                if (e < 0 || src.slice(k, e).includes("\n"))
+                    return -1;
+                w += src.slice(k + 1, e);
+                k = e + 1;
+            }
+            else if (c === "\\") {
+                w += src[k + 1] ?? "";
+                k += 2;
+            }
+            else {
+                w += c;
+                k++;
+            }
+        }
+        if (k === start)
             return -1;
-        pending.push({ word: m[1] ?? m[2] ?? m[3] ?? "", dash });
-        return from + m[0].length;
+        pending.push({ word: w, dash });
+        return k;
     };
     // Code from `from`; with `stop` set, up to and past its closing `)` or backtick.
     const code = (from, stop) => {
@@ -142,6 +196,22 @@ export function tokenize(src) {
                 add("_");
                 i = e < 0 ? src.length : e + 1;
             }
+            else if (c === "$" &&
+                src[i + 1] === "(" &&
+                src[i + 2] === "(" &&
+                arith(i + 3) >= 0) {
+                add("_");
+                i = arith(i + 3);
+            }
+            else if (c === "(" && src[i + 1] === "(" && !has && arith(i + 2) >= 0) {
+                add("_");
+                i = arith(i + 2);
+            }
+            else if (c === "#" && !has) {
+                // A comment runs to the end of the line.
+                while (i < src.length && src[i] !== "\n")
+                    i++;
+            }
             else if (c === "$" && src[i + 1] === "(") {
                 i++;
             }
@@ -156,6 +226,10 @@ export function tokenize(src) {
                 else
                     sep(c);
                 i++;
+            }
+            else if (c === "<" && src[i + 1] === "<" && src[i + 2] === "<") {
+                add("<<<");
+                i += 3;
             }
             else if (c === "<" && src[i + 1] === "<") {
                 const after = heredoc(i);
@@ -191,7 +265,18 @@ export function tokenize(src) {
         return i;
     };
     code(0, "");
-    return out;
+    return { toks: out, bodies };
+}
+export const tokenize = (src) => scan(src).toks;
+// The command without its heredoc bodies and delimiter lines (what is left runs, or is a quoted word).
+export function withoutBodies(src) {
+    let out = "";
+    let at = 0;
+    for (const [a, b] of scan(src).bodies) {
+        out += src.slice(at, a);
+        at = b;
+    }
+    return out + src.slice(at);
 }
 // Command position: the start, after a separator, or after a keyword that takes a command.
 const OPENERS = new Set([

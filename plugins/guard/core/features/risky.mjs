@@ -1,8 +1,9 @@
 import { defined } from "../command/util.mjs";
-import { HEREDOC, gitPlain, matchable, pipelines, } from "../command/analysis.mjs";
+import { gitPlain, matchable, pipelines } from "../command/analysis.mjs";
 import { NO_TARGET, REMOTE_DIR, UNKNOWN_DIR, segments, } from "../command/segments.mjs";
 import { REMOVAL, branchTargets, plainArgs, removalTargets, safeBranchDelete, safeRefDelete, safeRemoteDelete, safeRemoval, } from "./deletes.mjs";
-import { sleepRead, pollLoop, watchRead } from "./poll-loop.mjs";
+import { CAP, sleepRead, pollLoop, watchRead } from "./poll-loop.mjs";
+import { withoutBodies } from "./shell-words.mjs";
 import { leaseCurrent, leaseProtected, leaseTargets } from "./lease-push.mjs";
 // A `pipeline` rule fires on one pipeline whose code matches, whose text matches `raw` and not `unless`. A `help` rule
 // leaves out a secret CLI that only prints its usage (`bws secret get --help`, `op help`, `gh auth token -h`): the help
@@ -44,8 +45,9 @@ const CHECKS = {
 const denyHit = (r, command) => {
     const re = new RegExp(r.match, "i");
     return r.check
-        ? (re.test(matchable(command)) ||
-            re.test(command.replace(HEREDOC, "$1").replace(/["'\\]/g, ""))) &&
+        ? command.length <= CAP &&
+            (re.test(matchable(command)) ||
+                re.test(withoutBodies(command).replace(/["'\\]/g, ""))) &&
             CHECKS[r.check](command)
         : re.test(matchable(command));
 };

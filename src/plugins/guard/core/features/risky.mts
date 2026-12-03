@@ -1,10 +1,5 @@
 import { defined } from "../command/util.mjs";
-import {
-  HEREDOC,
-  gitPlain,
-  matchable,
-  pipelines,
-} from "../command/analysis.mjs";
+import { gitPlain, matchable, pipelines } from "../command/analysis.mjs";
 import {
   NO_TARGET,
   REMOTE_DIR,
@@ -21,7 +16,8 @@ import {
   safeRemoteDelete,
   safeRemoval,
 } from "./deletes.mjs";
-import { sleepRead, pollLoop, watchRead } from "./poll-loop.mjs";
+import { CAP, sleepRead, pollLoop, watchRead } from "./poll-loop.mjs";
+import { withoutBodies } from "./shell-words.mjs";
 import { leaseCurrent, leaseProtected, leaseTargets } from "./lease-push.mjs";
 import type {
   PipelinePart,
@@ -89,8 +85,9 @@ const CHECKS: Record<NonNullable<DenyRule["check"]>, (c: string) => boolean> = {
 const denyHit = (r: DenyRule, command: string) => {
   const re = new RegExp(r.match, "i");
   return r.check
-    ? (re.test(matchable(command)) ||
-        re.test(command.replace(HEREDOC, "$1").replace(/["'\\]/g, ""))) &&
+    ? command.length <= CAP &&
+        (re.test(matchable(command)) ||
+          re.test(withoutBodies(command).replace(/["'\\]/g, ""))) &&
         CHECKS[r.check](command)
     : re.test(matchable(command));
 };
