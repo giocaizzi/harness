@@ -57,7 +57,6 @@ void test("loops that cannot be judged are not expanded", () => {
     assert.equal(expandLoops(c), c, c);
 });
 
-
 // The redirect scans before #310: quadratic on a long run of digits, kept here as the oracle the linear ones must
 // match exactly.
 const OLD_REDIRECT = /\d*[<>]+(&\d+|\s*[^\s;&|]+)/g;
