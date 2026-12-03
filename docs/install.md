@@ -24,7 +24,7 @@ Update: `copilot plugin marketplace update giocaizzi-harness`. Check: `copilot p
 
 ## VS Code Copilot
 
-Settings (`chat.plugins.enabled` on): `"chat.plugins.marketplaces": ["giocaizzi/harness"]`, then install from `@agentPlugins` in the Extensions view or **Chat: Install Plugin From Source**. Hooks need `chat.useHooks`. Check: **Chat: Open Agent Customizations**. VS Code also loads plugins Copilot CLI installed.
+Settings (`chat.plugins.enabled` on): `"chat.plugins.marketplaces": ["giocaizzi/harness"]`, then install from `@agentPlugins` in the Extensions view or **Chat: Install Plugin From Source**. In the Copilot harness a plugin's hooks run as in Copilot CLI, and `chat.useHooks` does not stop them; the deprecated Local harness runs them only with `chat.useHooks` on. Check: **Chat: Open Agent Customizations**. VS Code also loads plugins Copilot CLI installed.
 
 ## Codex CLI
 

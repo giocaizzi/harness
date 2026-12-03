@@ -42,15 +42,15 @@ Each plugin's README lists the skills, agents and hooks it ships.
 |---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
 | Skills | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | Agents | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Guardrails (`guard`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 not raw `eval` code | ✅ |
+| Guardrails (`guard`) | ✅ | ✅ | 🟡 not run live on the Copilot harness | ✅ | ✅ | ✅ | 🟡 not raw `eval` code | 🟡 denies and stop checks; no hints, lint, keep-awake or session-start work |
 | Denial log to Grafana (`guard`) | ✅ | ✅ | 🟡 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Confirm risky commands | ✅ | ✅ | ✅ | 🟡 plain forms; others denied | 🟡 plain forms; others denied | ✅ | ✅ | ✅ |
-| Non-stalling prompt timeout (`guard`) | ✅ 60s timeout | — | — | — | — | ✅ 60s timeout | ✅ | — |
+| Confirm risky commands | ✅ | ✅ | 🟡 not run live on the Copilot harness | 🟡 plain forms; others denied | ✅ | ✅ | ✅ | ✅ |
+| Non-stalling prompt timeout (`guard`) | ✅ 60s timeout | — | — | — | ✅ 60s timeout | ✅ 60s timeout | ✅ | — |
 | Status line (`hud`) | ✅ | — | — | — | — | ✅ | ✅ | — |
 | Reply rewrites: links, paths, commits, states, pass/fail, secrets (`hud`) | ✅ | — | — | — | — | 🟡 no colour | 🟡 display only, interactive | — |
 | Live HUD band and pane (`hud`) | ✅ | — | — | — | — | — | — | — |
-| Sounds and toasts (`sounds`) | ✅ | — | — | 🟡 | 🟡 | 🟡 | 🟡 | — |
-| Session mesh: register, list, message, broadcast (`mesh`) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | 🟡 enrols at its first tool call; no close hook |
+| Sounds and toasts (`sounds`) | ✅ | — | — | 🟡 | 🟡 | ✅ | 🟡 | — |
+| Session mesh: register, list, message, broadcast (`mesh`) | ✅ | ✅ | 🟡 not run live on the Copilot harness | ✅ | ✅ | ✅ | ✅ | 🟡 no close hook; the sweep removes it |
 
 ✅ supported · 🟡 partial (OMP's guard enforces the tools OMP dispatches, not arbitrary code run inside `eval`: [limits](docs/compatibility.md#omp)) · — the harness has no way to do it. Runs on macOS, Linux and Windows. Details, reasons and open issues: [docs/compatibility.md](docs/compatibility.md).
 
