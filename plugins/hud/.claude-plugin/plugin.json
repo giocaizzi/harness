@@ -1,6 +1,6 @@
 {
   "name": "hud",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "Heads-up display for Claude Code: token-weather band with PR, git and limit forecasts, turn footer, tool rows, spinner, OMP-style tool cards, concise tool rows, diff gutter, markdown and code frame styling, a Catppuccin Mocha theme, /weather, /subagents and /ctx panes (Claude mod), a two-line status line and subagent rows (mod hooks), and reply rewrites (links, paths, commits, states, pass/fail, secrets, URLs, times) in Claude Code, pi and OMP",
   "author": {
     "name": "giocaizzi",
