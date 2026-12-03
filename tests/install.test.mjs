@@ -58,6 +58,35 @@ void test("opencode: the old tui.json hud entry is taken out, keeping the user's
         assert.equal(readFileSync(join(fresh, "tui.json"), "utf8"), other);
     }
 });
+void test("opencode: the hud entry opencode 2 migrated into cli.json is taken out; other keys stay, a file that is not a plugins object is left alone", () => {
+    const dir = mkdtempSync(join(tmpdir(), "install-opencode-cli-"));
+    writeFileSync(join(dir, "cli.json"), JSON.stringify({
+        $schema: "https://opencode.ai/v2/cli.json",
+        theme: "tokyonight",
+        plugins: [
+            "npm-thing",
+            "file:///old/checkout/plugins/hud/hooks/opencode-tui.mjs",
+            {
+                package: "file:///old/plugins/hud/hooks/opencode-tui.mjs",
+                options: {},
+            },
+        ],
+    }));
+    install("opencode", dir);
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "cli.json"), "utf8")), {
+        $schema: "https://opencode.ai/v2/cli.json",
+        theme: "tokyonight",
+        plugins: ["npm-thing"],
+    });
+    const fresh = mkdtempSync(join(tmpdir(), "install-opencode-cli-"));
+    install("opencode", fresh);
+    assert.ok(!existsSync(join(fresh, "cli.json")), "no cli.json is created");
+    for (const other of ["{ // mine\n}", '{"plugins":"x"}', "null", "[]"]) {
+        writeFileSync(join(fresh, "cli.json"), other);
+        install("opencode", fresh);
+        assert.equal(readFileSync(join(fresh, "cli.json"), "utf8"), other);
+    }
+});
 void test("antigravity: a removed agent's file and the agents/<name>/ directory it leaves empty are pruned", () => {
     const dir = mkdtempSync(join(tmpdir(), "install-antigravity-"));
     mkdirSync(join(dir, "agents", "gone"), { recursive: true });

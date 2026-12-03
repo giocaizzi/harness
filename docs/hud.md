@@ -228,7 +228,7 @@ Remove `statusLine` and `subagentStatusLine` from `~/.claude/settings.json`.
 
 OMP: `omp plugin install hud@giocaizzi-harness`, then restart ([install.md](install.md#omp)); the reply rewrites also need `extensionRenderers.assistantText`.
 
-opencode 2: `make install HARNESS=opencode` ([install.md](install.md#opencode)) writes `~/.config/opencode/plugins/giocaizzi-hud/tui.js`, which loads `plugins/hud/hooks/opencode-tui.mjs` of the checkout, and takes an earlier install's entry out of `tui.json`.
+opencode 2: `make install HARNESS=opencode` ([install.md](install.md#opencode)) writes `~/.config/opencode/plugins/giocaizzi-hud/tui.js`, which loads `plugins/hud/hooks/opencode-tui.mjs` of the checkout, and takes an earlier install's entry out of `tui.json` and `cli.json`.
 
 ## Verify
 
