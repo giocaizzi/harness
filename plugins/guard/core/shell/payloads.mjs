@@ -1,6 +1,26 @@
 import { commandWords, wrapped } from "./wrappers.mjs";
-import { ansiC, basename } from "./scan.mjs";
+import { basename } from "./scan.mjs";
 import { SHELLS, POWERSHELLS } from "../constants.mjs";
+const ESCAPE_CHARS = {
+    n: "\n",
+    t: "\t",
+    r: "\r",
+    a: "\x07",
+    b: "\b",
+    e: "\x1b",
+    f: "\f",
+    v: "\v",
+};
+// ANSI-C quoting ($'…'), as printf reads its format: the common escapes.
+function ansiC(s) {
+    return s.replace(/\\(x[0-9a-fA-F]{1,2}|[0-7]{1,3}|.)/g, (_m, e) => {
+        if (e.startsWith("x"))
+            return String.fromCharCode(parseInt(e.slice(1), 16));
+        if (/^[0-7]/.test(e))
+            return String.fromCharCode(parseInt(e, 8));
+        return ESCAPE_CHARS[e] ?? e;
+    });
+}
 export const KEYWORD_NEXT = new Set(["{", "!", "if", "while", "until"]);
 // ssh options that take a value (OpenSSH): everything else is a flag.
 const SSH_VALUE = new Set([

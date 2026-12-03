@@ -1,6 +1,7 @@
-// A small shell reader for the guard: enough of POSIX sh, bash and the Windows shells to see what a command runs.
-// Pure, no I/O. It splits a command into simple commands, blanks quoted text (data, not code), drops heredoc bodies
-// and comments, and finds the payloads that run as code although they are written as data:
+// The guard's shell reader: the unbash AST (shell/parse.mts) walked into what a command runs (shell/scan.mts).
+// Pure, no I/O. It splits a command into simple commands, with a compound command's keywords (`do`, `fi`, `{`…) as
+// pseudo-commands of their own, blanks quoted text (data, not code), drops heredoc bodies and comments, and finds the
+// payloads that run as code although they are written as data:
 //   - the string after a shell's -c (combined flags like -lc, `--`, $'…' quoting), eval's arguments,
 //     cmd /c, powershell|pwsh -Command, a heredoc or echo/printf/cat piped into a shell,
 //   - ssh's remote command (marked remote, with the host), docker|podman|kubectl exec's command,

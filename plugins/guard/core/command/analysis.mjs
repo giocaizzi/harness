@@ -55,10 +55,9 @@ export const gitDirs = (seg) => [
 export const matchable = (command, opts) => gitPlain(executable(command.replace(SIMPLE_QUOTED, "$1"), opts));
 // Every pipeline of a command at every level, with its code and its text as written: { code, raw, depth,
 // siblings, host, top }, where `siblings` counts the commands at its level and `top` those of the whole command.
-const KEYWORD = /^(?:do|done|then|fi|else|esac|\{|\})?$/;
 export function pipelines(command, { injected = true } = {}) {
     const a = analysis(command.replace(SIMPLE_QUOTED, "$1"));
-    const count = (level) => level.commands.filter((c) => !KEYWORD.test(c.code.trim())).length;
+    const count = (level) => level.commands.filter((c) => !c.keyword).length;
     const top = count(a);
     const out = [];
     const walk = (level, ctx) => {
@@ -66,6 +65,8 @@ export function pipelines(command, { injected = true } = {}) {
         let pipe = [];
         const groups = [];
         for (const c of level.commands) {
+            if (c.keyword)
+                continue;
             if (pipe.length && c.sep !== "|" && c.sep !== "|&") {
                 groups.push(pipe);
                 pipe = [];
