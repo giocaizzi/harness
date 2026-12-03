@@ -34,7 +34,7 @@ import {
 } from "./engine.mjs";
 import { rules } from "./rules.mjs";
 
-const OPEN = new Set<string>([]);
+const OPEN = new Set<string>(["G69", "G70", "G71"]);
 
 const parsedCorpus: unknown = JSON.parse(
   readFileSync(new URL("./corpus.json", import.meta.url), "utf8"),
