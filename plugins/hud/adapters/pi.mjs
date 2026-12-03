@@ -56,6 +56,7 @@ export function piFacts(cwd, exec = run) {
 }
 const SETTLE_MS = 1500;
 export default function hudExtension(pi, deps = {}) {
+    const env = deps.env ?? process.env;
     let repo = null;
     let facts = null;
     const refresh = async (ctx) => {
@@ -83,7 +84,7 @@ export default function hudExtension(pi, deps = {}) {
         const opts = e.systemPromptOptions;
         if (!opts)
             return;
-        const rule = refsRule(repo?.links ?? null, settings(deps.options ?? piOptions(), process.env, false));
+        const rule = refsRule(repo?.links ?? null, settings(deps.options ?? piOptions(), env, false));
         if (!rule)
             return;
         const g = (opts.promptGuidelines ??= []);
@@ -94,7 +95,7 @@ export default function hudExtension(pi, deps = {}) {
     pi.on("message_end", async (e, ctx) => {
         try {
             const links = Boolean(ctx.hasUI) && Boolean(await deps.hyperlinks?.());
-            const all = settings(deps.options ?? piOptions(), process.env, false);
+            const all = settings(deps.options ?? piOptions(), env, false);
             const secrets = all.f.replySecrets && { glyph: false, colour: false };
             const o = links
                 ? all
@@ -109,7 +110,7 @@ export default function hudExtension(pi, deps = {}) {
             const c = {
                 repo: repo?.links ?? null,
                 cwd: ctx.cwd,
-                home: process.env.HOME ?? process.env.USERPROFILE,
+                home: env.HOME ?? env.USERPROFILE,
                 now: Date.now(),
             };
             const once = () => rewriteMessage(e.message, (t) => rewrite(t, o, c, facts));

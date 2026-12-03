@@ -115,12 +115,14 @@ export interface PiDeps {
   options?: Record<string, unknown>;
   facts?: (cwd: string) => Facts;
   hyperlinks?: () => Promise<boolean>;
+  env?: NodeJS.ProcessEnv;
 }
 
 export default function hudExtension(
   pi: PiExtensionApi,
   deps: PiDeps = {},
 ): void {
+  const env = deps.env ?? process.env;
   let repo: (RepoState & { links: ForgeRepoInfo | null }) | null = null;
   let facts: Facts | null = null;
   const refresh = async (ctx: Record<string, unknown>): Promise<void> => {
@@ -154,7 +156,7 @@ export default function hudExtension(
     if (!opts) return;
     const rule = refsRule(
       repo?.links ?? null,
-      settings(deps.options ?? piOptions(), process.env, false),
+      settings(deps.options ?? piOptions(), env, false),
     );
     if (!rule) return;
     const g = (opts.promptGuidelines ??= []);
@@ -164,7 +166,7 @@ export default function hudExtension(
   pi.on("message_end", async (e, ctx) => {
     try {
       const links = Boolean(ctx.hasUI) && Boolean(await deps.hyperlinks?.());
-      const all = settings(deps.options ?? piOptions(), process.env, false);
+      const all = settings(deps.options ?? piOptions(), env, false);
       const secrets = all.f.replySecrets && { glyph: false, colour: false };
       const o = links
         ? all
@@ -179,7 +181,7 @@ export default function hudExtension(
       const c = {
         repo: repo?.links ?? null,
         cwd: ctx.cwd as string,
-        home: process.env.HOME ?? process.env.USERPROFILE,
+        home: env.HOME ?? env.USERPROFILE,
         now: Date.now(),
       };
       const once = (): PiMessage | null =>
