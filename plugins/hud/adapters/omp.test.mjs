@@ -398,3 +398,153 @@ void test("an OMP without transcript presenters: nothing throws and /focus says 
     assert.doesNotThrow(() => f.commands.focus?.handler("", f.ctx));
     assert.ok(f.notes.some((n) => n.includes("transcript presenters")));
 });
+class FakeSetting {
+    static values = new Map();
+    static configured = new Set();
+    static log = [];
+    id;
+    constructor(definition) {
+        this.id = definition.id;
+    }
+    get() {
+        return FakeSetting.values.get(this.id) ?? false;
+    }
+    isConfigured() {
+        return FakeSetting.configured.has(this.id);
+    }
+    override(_scope, value) {
+        FakeSetting.log.push(`${this.id}=${String(value)}`);
+        FakeSetting.values.set(this.id, value);
+    }
+    clearOverride() {
+        FakeSetting.values.delete(this.id);
+    }
+}
+function linksSetup(opts = {}) {
+    FakeSetting.values.clear();
+    FakeSetting.configured.clear();
+    FakeSetting.log = [];
+    if (opts.mouse === "off")
+        FakeSetting.configured.add("tui.mouse");
+    if (opts.mouse === "on") {
+        FakeSetting.configured.add("tui.mouse");
+        FakeSetting.values.set("tui.mouse", true);
+    }
+    const handlers = {};
+    const schemes = [];
+    const opened = [];
+    const notes = [];
+    let renderer;
+    ompHudExtension({
+        on: (e, fn) => {
+            handlers[e] = fn;
+        },
+        registerAssistantTextRenderer: (r) => {
+            renderer = r;
+        },
+        ...(opts.schemes === false
+            ? {}
+            : { registerLinkScheme: (s) => schemes.push(s) }),
+        pi: {
+            settings: "scope",
+            cfgExtensionTranscriptPresenters: new FakeSetting({
+                id: "extensionRenderers.transcriptPresenters",
+            }),
+        },
+    }, {
+        readRepo: () => Promise.resolve(repo),
+        facts: () => createFacts(),
+        options: opts.options ?? {},
+        env: {},
+        platform: opts.platform ?? "darwin",
+        exec: (file, args) => {
+            opened.push({ file, args });
+            return opts.fail
+                ? Promise.reject(new Error("boom"))
+                : Promise.resolve();
+        },
+    });
+    const ctx = {
+        hasUI: true,
+        cwd: "/r",
+        ui: {
+            notify: (m) => notes.push(m),
+            getLinkClicksAvailable: () => opts.clicks ?? true,
+        },
+    };
+    handlers.session_start?.({}, ctx);
+    const draw = (text) => renderer?.({ text, message: { role: "assistant" }, streaming: false });
+    const click = (url) => handlers.link_activate?.({ type: "link_activate", url, scheme: "hud-open" }, ctx);
+    return { handlers, schemes, opened, notes, draw, click, ctx };
+}
+const enc = (u) => `hud-open:${encodeURIComponent(u).replace(/\(/g, "%28").replace(/\)/g, "%29")}`;
+void test("links: hud claims its scheme and points web links at it after its own rewrite", async () => {
+    const l = linksSetup();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(l.schemes, ["hud-open"]);
+    const out = l.draw("See #3 and [the docs](https://example.com/d), or https://example.org/x.");
+    assert.ok(out);
+    const issue = enc("https://github.com/o/r/issues/3");
+    assert.match(out, new RegExp(`#3\\]\\(${issue}\\)(?! \\()`), "hud's own ref link is clickable and shows no URL");
+    assert.ok(out.includes(`[the docs](${enc("https://example.com/d")}) ([https://example.com/d](${enc("https://example.com/d")}))`), "a labelled link the model wrote keeps its destination visible");
+    assert.ok(out.includes(`[https://example.org/x](${enc("https://example.org/x")}).`));
+    assert.doesNotMatch(out, /\]\(https?:/, "no web link is left to the terminal");
+});
+void test("links: drawn as is while OMP cannot route a pick, or with clickableLinks off", () => {
+    const text = "[the docs](https://example.com/d)";
+    assert.equal(linksSetup({ clicks: false }).draw(text), undefined);
+    const off = linksSetup({ options: { clickableLinks: false } });
+    assert.equal(off.draw(text), undefined);
+    assert.deepEqual(FakeSetting.log, [], "off: tui.mouse is left alone");
+});
+void test("links: link_activate opens only a valid http(s) URL of hud's scheme, through the opener, without a shell", async () => {
+    const l = linksSetup();
+    const u = "https://example.com/a_(b)?q=1&r=2";
+    await l.click(enc(u));
+    assert.deepEqual(l.opened, [{ file: "open", args: [u] }]);
+    for (const bad of [
+        enc("file:///etc/passwd"),
+        enc("javascript:alert(1)"),
+        enc("https://user:pw@example.com"),
+        `hud-open:${encodeURIComponent("https://example.com/\u0007")}`,
+        "hud-open:%E0%A4%A",
+        "other:https%3A%2F%2Fexample.com",
+        "hud-open:",
+    ])
+        await l.click(bad);
+    assert.equal(l.opened.length, 1, "nothing else is opened");
+    const linux = linksSetup({ platform: "linux" });
+    await linux.click(enc(u));
+    const win = linksSetup({ platform: "win32" });
+    await win.click(enc(u));
+    assert.deepEqual(linux.opened, [{ file: "xdg-open", args: [u] }]);
+    assert.deepEqual(win.opened, [
+        { file: "rundll32.exe", args: ["url.dll,FileProtocolHandler", u] },
+    ]);
+});
+void test("links: a failed or unsupported opener is reported, not thrown", async () => {
+    const failed = linksSetup({ fail: true });
+    await failed.click(enc("https://example.com/"));
+    assert.ok(failed.notes.some((n) => n.includes("could not open https://example.com/: boom")));
+    const none = linksSetup({ platform: "aix" });
+    await none.click(enc("https://example.com/"));
+    assert.deepEqual(none.opened, []);
+    assert.ok(none.notes.some((n) => n.includes("no system opener")));
+});
+void test("links: tui.mouse goes on for the process when unset; an explicit choice is kept and an explicit off is told once", () => {
+    linksSetup({ mouse: "unset" });
+    assert.deepEqual(FakeSetting.log, ["tui.mouse=true"]);
+    linksSetup({ mouse: "on" });
+    assert.deepEqual(FakeSetting.log, []);
+    const off = linksSetup({ mouse: "off" });
+    assert.deepEqual(FakeSetting.log, []);
+    off.handlers.session_start?.({}, off.ctx);
+    assert.equal(off.notes.filter((n) => n.includes("omp config set tui.mouse true")).length, 1);
+});
+void test("links: an OMP without link schemes keeps web links as they are and leaves tui.mouse alone", async () => {
+    const l = linksSetup({ schemes: false, mouse: "unset" });
+    assert.deepEqual(FakeSetting.log, []);
+    assert.equal(l.draw("[the docs](https://example.com/d)"), undefined);
+    await l.click(enc("https://example.com/"));
+    assert.deepEqual(l.opened, []);
+});
