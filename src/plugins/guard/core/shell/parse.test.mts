@@ -110,3 +110,11 @@ void test("zsh =(cmd) is read as a substitution; bash arrays and quoted text are
   assert.deepEqual(substs("echo a==(b)"), []);
   assert.equal(defined(parseShell("cat =(rm x)")).skipped.length, 0);
 });
+
+void test("a short script with many foreign lines resumes past RESYNC_LIMIT within the parse budget", () => {
+  const ps = Array.from(
+    { length: 40 },
+    (_, i) => `if ($x -eq ${String(i)}) { Write-Host a } else { Write-Host b }`,
+  ).join("\n");
+  assert.ok(defined(parseShell(ps)).fragments.length > 32);
+});

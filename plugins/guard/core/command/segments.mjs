@@ -38,13 +38,21 @@ export function expandLoops(command) {
                     return true;
                 const { wordlist, body } = n;
                 const first = body.commands[0];
+                const last = body.commands.at(-1);
                 const text = script.source ?? command.slice(offset);
-                // The body runs to its `done`, past its last statement: a heredoc body there belongs to it.
-                const close = first === undefined
-                    ? null
-                    : /^([^]*?)(?<=[\s;&])done\s*$/.exec(text.slice(first.pos, n.end));
-                const bodyText = close?.[1]?.replace(/\s*;?\s*$/, "");
-                if (wordlist === undefined ||
+                // The body is its statements; what follows the last one up to `done` must be only blanks and `;`, so a
+                // trailing comment never swallows the text after the loop. A heredoc anywhere in the loop is not expanded:
+                // its body may sit past the statement or past `done`.
+                const tail = last === undefined
+                    ? undefined
+                    : /^([^]*?)(?<=[\s;&])done\s*$/.exec(text.slice(last.end, n.end))?.[1];
+                const bodyText = first === undefined || last === undefined || tail === undefined
+                    ? undefined
+                    : text.slice(first.pos, last.end);
+                if (tail === undefined ||
+                    !/^[\s;]*$/.test(tail) ||
+                    /<<(?!<)/.test(text.slice(n.pos, n.end)) ||
+                    wordlist === undefined ||
                     wordlist.length === 0 ||
                     bodyText === undefined ||
                     n.end <= n.pos ||
@@ -86,7 +94,8 @@ export function expandLoops(command) {
 // A double-quoted word with no spaces or other expansions ("$TMPDIR/x", "$S") is that word: unquote it so the
 // temp check can resolve it instead of seeing the blanked string. The quotes are found on the AST, so an escaped quote
 // (`"a\"b"`) or one inside a substitution never pairs with another.
-const SIMPLE_QUOTED = /^"((?:\$\{?\w+\}?)?[^"\s$`\\]*)"$/;
+// Only path-safe characters: a `'`, `#`, `<`, `;`, `|`, `&`, paren or glob unquoted would change how the rest reads.
+const SIMPLE_QUOTED = /^"((?:\$\{?\w+\}?)?[\w./@%+=:,-]*)"$/;
 export function unquoteSimple(command) {
     const parsed = parseShell(command);
     if (parsed === null)

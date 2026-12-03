@@ -44,7 +44,9 @@ const LONG_SLEEP = /^(?:\d{2,}(?:\.\d+)?[smhd]?|[1-9](?:\.\d+)?[mhd]|0?\.[2-9]\d
 function longSleep(args) {
     let ms = false;
     for (const a of args) {
-        if (/^-(?:m|milliseconds?)$/i.test(a))
+        const flag = a.toLowerCase();
+        // PowerShell takes any unambiguous prefix of a parameter, and `-ms` is the alias of -Milliseconds.
+        if (flag === "-ms" || (flag.length > 1 && "-milliseconds".startsWith(flag)))
             ms = true;
         else if (!a.startsWith("-"))
             return ms ? Number(a) >= 10_000 : LONG_SLEEP.test(a);
@@ -77,13 +79,18 @@ function loopRanges(src, a) {
     const parsed = parseShell(src);
     if (!parsed)
         return ranges;
+    // A loop the parser did not close (zsh `do;`) ends at the first `done` it rejected after it, else at the end.
+    const unclosedEnd = (from) => parsed.skipped.find((k) => k.pos > from && k.text === "done")?.pos ??
+        src.length;
     const walk = (node, offset) => {
         if (node.type === "Word")
             return;
         if (LOOPS.has(node.type))
             ranges.push([
                 offset + node.pos,
-                node.end > node.pos ? offset + node.end : src.length,
+                node.end > node.pos
+                    ? offset + node.end
+                    : unclosedEnd(offset + node.pos),
             ]);
         forEachChild(node, (child) => {
             walk(child, offset);

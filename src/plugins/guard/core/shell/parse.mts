@@ -5,10 +5,12 @@
 // error parses the remainder again as a further fragment (skipping one token when the error is at the fragment's start),
 // so no text is left unread: commands after or inside the foreign syntax are still seen. Each fragment's positions are relative to its own slice; add `offset` to index `src`.
 //
-// Failure: parse throwing (a RangeError on deep nesting, should unbash ever raise one) or more than RESYNC_LIMIT fragments returns null. Callers
+// Failure: parse throwing (a RangeError on deep nesting, should unbash ever raise one), or more than RESYNC_LIMIT
+// fragments once PARSE_BUDGET characters were parsed (a short script with many foreign lines may resume more), returns
+// null. Callers
 // treat null as unreadable: opaque for risk rules, no match for deny checks.
 // Cost: each fragment parses only the text after the previous one, so the total work is linear in the source
-// (bounded by RESYNC_LIMIT parses). Results are memoized by source.
+// (bounded by RESYNC_LIMIT parses or PARSE_BUDGET characters). Results are memoized by source.
 
 import {
   parse,
@@ -30,6 +32,7 @@ export interface Parsed {
 }
 
 export const RESYNC_LIMIT = 32;
+const PARSE_BUDGET = 256 * 1024;
 const MEMO_LIMIT = 200;
 const memo = new Map<string, Parsed | null>();
 
@@ -58,11 +61,13 @@ function parseUncached(original: string): Parsed | null {
   let skipped: Parsed["skipped"] = [];
   let at = 0;
   let parses = 0;
+  let parsed = 0;
   for (;;) {
-    if (parses++ >= RESYNC_LIMIT) {
+    if (parses++ >= RESYNC_LIMIT && parsed > PARSE_BUDGET) {
       return null;
     }
     const rest = src.slice(at);
+    parsed += rest.length;
     const script: ParsedScript = parse(rest);
     const errors = script.errors ?? [];
     const zsh = zshSubstitution(src, errors, at);
