@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { colourRows } from "./sgr.mjs";
+import { colourRows, nearest16 } from "./sgr.mjs";
 import { plain, rows } from "./text.mjs";
 import type { Line } from "./types.mjs";
 
@@ -8,15 +8,36 @@ const E = "\x1b";
 const one = (text: string, tone?: "error"): Line =>
   colourRows(text, tone)[0] ?? [];
 
-void test("16, bright, 256 and truecolour foregrounds are kept", () => {
-  assert.deepEqual(one(`${E}[31mr`), [{ text: "r", fg: "ansi256(1)" }]);
-  assert.deepEqual(one(`${E}[97mw`), [{ text: "w", fg: "ansi256(15)" }]);
-  assert.deepEqual(one(`${E}[90mg`), [{ text: "g", fg: "ansi256(8)" }]);
-  assert.deepEqual(one(`${E}[38;5;208mo`), [{ text: "o", fg: "ansi256(208)" }]);
-  assert.deepEqual(one(`${E}[38;2;137;180;250mb`), [
+void test("16, bright, 256 and truecolour foregrounds are kept with the full palette", () => {
+  const full = (text: string): Line =>
+    colourRows(text, undefined, "full")[0] ?? [];
+  assert.deepEqual(full(`${E}[31mr`), [{ text: "r", fg: "ansi256(1)" }]);
+  assert.deepEqual(full(`${E}[97mw`), [{ text: "w", fg: "ansi256(15)" }]);
+  assert.deepEqual(full(`${E}[90mg`), [{ text: "g", fg: "ansi256(8)" }]);
+  assert.deepEqual(full(`${E}[38;5;208mo`), [
+    { text: "o", fg: "ansi256(208)" },
+  ]);
+  assert.deepEqual(full(`${E}[38;2;137;180;250mb`), [
     { text: "b", fg: "#89b4fa" },
   ]);
-  assert.deepEqual(one(`${E}[38;2;1;2;3mb`), [{ text: "b", fg: "#010203" }]);
+  assert.deepEqual(full(`${E}[38;2;1;2;3mb`), [{ text: "b", fg: "#010203" }]);
+});
+
+void test("by default 256-colour and truecolour foregrounds map to the nearest ANSI colour", () => {
+  assert.deepEqual(one(`${E}[31mr`), [{ text: "r", fg: "ansi256(1)" }]);
+  assert.deepEqual(one(`${E}[38;5;9mr`), [{ text: "r", fg: "ansi256(9)" }]);
+  assert.deepEqual(one(`${E}[38;5;208mo`), [{ text: "o", fg: "ansi256(3)" }]);
+  assert.deepEqual(one(`${E}[38;5;255mw`), [{ text: "w", fg: "ansi256(7)" }]);
+  assert.deepEqual(one(`${E}[38;5;16mk`), [{ text: "k", fg: "ansi256(0)" }]);
+  assert.deepEqual(one(`${E}[38;2;137;180;250mb`), [
+    { text: "b", fg: "ansi256(12)" },
+  ]);
+  // The shipped theme's finished-card fill (#181825) cannot be asked for exactly.
+  assert.deepEqual(one(`${E}[38;2;24;24;37mh`), [
+    { text: "h", fg: "ansi256(0)" },
+  ]);
+  assert.equal(nearest16(255, 255, 255), 15);
+  assert.equal(nearest16(0, 200, 0), 2);
 });
 
 void test("a parameter list over the bound is skipped before it is split", () => {

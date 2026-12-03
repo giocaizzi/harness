@@ -11,7 +11,7 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, chmodSync, existsSync, lstatSync, readdirSync, unlinkSync, readFileSync, realpathSync, rmSync, statSync, } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import YAML from "yaml";
 const round = (n) => Math.round(n * 1e6) / 1e6;
 const cost = (a) => (a.costUsd ?? 0) + (a.judgeCostUsd ?? 0);
@@ -369,7 +369,7 @@ export function record(opts, log = console.log) {
         return lines.length;
     }
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
     try {
         const opts = parseArgs(process.argv.slice(2));
         if (opts.sweepTemp) {

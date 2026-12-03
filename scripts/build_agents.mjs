@@ -30,7 +30,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import YAML from "yaml";
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PLUGINS_ROOT = join(REPO_ROOT, "plugins");
@@ -384,7 +385,7 @@ export function main(argv = process.argv.slice(2)) {
         process.exit(1);
     }
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
     try {
         main();
     }

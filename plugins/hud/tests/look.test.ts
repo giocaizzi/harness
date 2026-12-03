@@ -514,24 +514,12 @@ test('codeFrame: false keeps the fence in Markdown inside a styled reply', { opt
 
 const BLOCK = { language: 'ts', source: 'const a = 1', isClosed: true }
 
-// The CodeBlock render site is newer than some Claude Code test kits (CI pins an older one). Where the kit cannot mount
-// it, a CodeBlock test logs why it skips and ends there; a kit that has it runs every assertion. Drop this with #478.
-async function block($, surface, props) {
-  try {
-    return await $.ui.mount({ plugin: 'hud', surface, component: 'CodeBlock', props } as never)
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    if (!/component: is not a component/.test(message)) throw err
-    console.log(`skip: this Claude Code test kit cannot mount CodeBlock (${message})`)
-    return undefined
-  }
-}
+const block = ($, surface, props) => $.ui.mount({ plugin: 'hud', surface, component: 'CodeBlock', props } as never)
 
 test('a closed CodeBlock is framed by hairlines above and below the engine block', async ($, on) => {
   await setup($, on)
   for (const surface of SURFACES) {
     const ui = await block($, surface, BLOCK)
-    if (!ui) return
     expect((await ui.find({ type: 'Code' }))?.props.source).toBe('const a = 1')
     if (surface === 'terminal') {
       expect(await text(ui, /^╌╌ ts ╌+$/)).toBeDefined()
@@ -546,7 +534,6 @@ test('a closed CodeBlock is framed by hairlines above and below the engine block
 test('toolGlyphs: none draws the hairlines with -', { options: { toolGlyphs: 'none' } }, async ($, on) => {
   await setup($, on)
   const ui = await block($, 'terminal', BLOCK)
-  if (!ui) return
   expect(await text(ui, /^-- ts -+$/)).toBeDefined()
   expect(await text(ui, /^-+$/)).toBeDefined()
   expect(await text(ui, /╌/)).toBeUndefined()
@@ -556,7 +543,6 @@ test('toolGlyphs: none draws the hairlines with -', { options: { toolGlyphs: 'no
 test('an open CodeBlock is passed on', async ($, on) => {
   await setup($, on)
   const ui = await block($, 'terminal', { ...BLOCK, source: '', isClosed: false })
-  if (!ui) return
   expect(await ui.find({ type: 'Code' })).toBeDefined()
   expect(await text(ui, /╌/)).toBeUndefined()
   await ui.unmount()
@@ -565,7 +551,6 @@ test('an open CodeBlock is passed on', async ($, on) => {
 test('codeFrame: false passes a closed CodeBlock on', { options: { codeFrame: false } }, async ($, on) => {
   await setup($, on)
   const ui = await block($, 'terminal', BLOCK)
-  if (!ui) return
   expect(await ui.find({ type: 'Code' })).toBeDefined()
   expect(await text(ui, /╌/)).toBeUndefined()
   await ui.unmount()
@@ -709,17 +694,29 @@ test('with every look feature off each component draws as before', { options: AL
   expect(await text(ui, 'engine notice Warning: x')).toBeDefined()
   await ui.unmount()
   const code = await block($, 'terminal', BLOCK)
-  if (!code) return
   expect(await text(code, /╌/)).toBeUndefined()
   await code.unmount()
 })
 
-test('toolOutputColor draws a command\'s own colours in the card', async ($, on) => {
+test('toolOutputColor draws a command\'s own colours in the card, mapped to the 16 ANSI colours', async ($, on) => {
+  await setup($, on)
+  await ran($, 'tu1')
+  // The last word asks for the shipped theme's finished-card fill (#181825): it maps to ANSI black, never the fill.
+  const stdout = '\x1b[31mred\x1b[0m \x1b[38;5;208morange\x1b[0m \x1b[38;2;137;180;250mblue\x1b[0m \x1b[38;2;24;24;37mfill\x1b[0m'
+  const ui = await draw($, 'terminal', 'ToolUse', { ...BASH, output: { ...BASH_OUT, stdout } })
+  expect(await text(ui, /engine row/)).toBeUndefined()
+  expect(await colourOf(ui, /^red$/)).toBe('ansi256(1)')
+  expect(await colourOf(ui, /^orange$/)).toBe('ansi256(3)')
+  expect(await colourOf(ui, /^blue$/)).toBe('ansi256(12)')
+  expect(await colourOf(ui, /^fill$/)).toBe('ansi256(0)')
+  await ui.unmount()
+})
+
+test('toolOutputColor full keeps 256-colour and truecolor values', { options: { toolOutputColor: 'full' } }, async ($, on) => {
   await setup($, on)
   await ran($, 'tu1')
   const stdout = '\x1b[31mred\x1b[0m \x1b[38;5;208morange\x1b[0m \x1b[38;2;137;180;250mblue\x1b[0m'
   const ui = await draw($, 'terminal', 'ToolUse', { ...BASH, output: { ...BASH_OUT, stdout } })
-  expect(await text(ui, /engine row/)).toBeUndefined()
   expect(await colourOf(ui, /^red$/)).toBe('ansi256(1)')
   expect(await colourOf(ui, /^orange$/)).toBe('ansi256(208)')
   expect(await colourOf(ui, /^blue$/)).toBe('#89b4fa')

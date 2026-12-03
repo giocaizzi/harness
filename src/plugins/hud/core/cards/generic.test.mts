@@ -71,7 +71,7 @@ void test("a stdout and stderr output draws stderr in the error tone", () => {
 
 void test("outputColor keeps the SGR colours of string and stdout/stderr output; absent stays plain", () => {
   const out = { stdout: "\x1b[31mred\x1b[0m\n", stderr: "\x1b[32mgo\x1b[0m\n" };
-  const on = { ...ctx, outputColor: true };
+  const on = { ...ctx, outputColor: "ansi16" as const };
   const coloured = generic(call({}, out), on).sections.at(1)?.rows ?? [];
   assert.deepEqual(coloured.map(plain), ["red", "go"]);
   assert.equal(coloured.at(0)?.at(0)?.fg, "ansi256(1)");

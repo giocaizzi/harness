@@ -5,6 +5,7 @@
 // Two jobs, kept apart: `route` turns the call into a mesh action and the mail it yields, and `render` writes the
 // harness's answer. A hook must never break a turn, so the entry wraps both: any failure is silence.
 
+import { stopCapped } from "../core/antigravity.mjs";
 import { deriveSessionId } from "../core/ids.mjs";
 import { isRecord } from "../core/schema.mjs";
 import type { MeshHost } from "../runtime/create.mjs";
@@ -141,8 +142,8 @@ export function sessionOf(
 
 /**
  * Do what the event asks of the mesh; the mail it yields, "" for none. A start enrols the session and a end removes
- * it; any other event first enrols a session that missed its start (a resumed one, or Antigravity, which has no start
- * hook), then drains: a prompt may show a held count, a tool boundary stays quiet about it.
+ * it; any other event first enrols a session that missed its start (a resumed one, or an Antigravity session that
+ * began before the install), then drains: a prompt may show a held count, a tool boundary stays quiet about it.
  */
 function route(
   host: CommandHost,
@@ -159,7 +160,7 @@ function route(
       enrol();
       return "";
     case "PreToolUse":
-      // Enrol (Antigravity has no start event), and for it say nothing: see `antigravityAnswer`.
+      // Enrol a session that missed its start, and for Antigravity say nothing: see `antigravityAnswer`.
       if (!host.mesh.hasSession(id)) enrol();
       return harness === "antigravity"
         ? ""
@@ -177,7 +178,7 @@ function route(
 
 /**
  * Handle one hook call and return the stdout text. `eventName` is the hook's argv name; the payload's
- * `hook_event_name` stands in for it. Antigravity has one hook, a PreToolUse, whatever the name.
+ * `hook_event_name` stands in for it.
  */
 export function handleCommand(
   host: CommandHost,
@@ -188,7 +189,11 @@ export function handleCommand(
   const payload = isRecord(raw) ? raw : {};
   const event = eventOf(eventName ?? text(payload.hook_event_name));
   // Only Antigravity delivers on a Stop: elsewhere a Stop hook cannot add context without blocking the end of a turn.
-  if (event === null || (event === "Stop" && harness !== "antigravity"))
+  // A capped Antigravity Stop drains nothing, so the mail waits for a later turn.
+  if (
+    event === null ||
+    (event === "Stop" && (harness !== "antigravity" || stopCapped(payload)))
+  )
     return "";
   return render(harness, event, route(host, harness, event, payload));
 }

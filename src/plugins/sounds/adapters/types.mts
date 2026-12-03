@@ -101,6 +101,10 @@ export interface PiExtensionApi {
     event: "agent_settled",
     handler: (event: PiAgentSettledEvent, context: PiContext) => void,
   ): void;
+  on(
+    event: "ui_prompt_start",
+    handler: (event: unknown, context: PiContext) => void,
+  ): void;
 }
 
 export interface PiDependencies {

@@ -11,6 +11,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rm
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { codexRules } from "../plugins/guard/core/engine.mjs";
 import { rules } from "../plugins/guard/core/rules.mjs";
 import { antigravityHooks } from "../plugins/guard/runtime/services/describe.mjs";
@@ -185,7 +186,7 @@ export function install(harness, dir = targetDir(harness)) {
         dropOldTuiPlugin(dir);
     return now.map((rel) => relative(process.cwd(), join(dir, rel)));
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
     const harnesses = process.argv.slice(2);
     if (!harnesses.length) {
         console.error("usage: node scripts/install.mjs codex|opencode|antigravity [...]");

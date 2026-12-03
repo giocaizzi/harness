@@ -3,8 +3,14 @@
 // foreground colours, bold, dim, italic and underline from plain `ESC [ <digits and ;> m` sequences. Everything else
 // (cursor moves, erases, OSC titles and links, backgrounds, inverse, conceal, blink, private or colon forms, C0, C1,
 // DEL) is dropped with no state change, so the text of every row equals what `rows` returns.
+//
+// With the `ansi16` palette (the default) a 256-colour or truecolor foreground becomes the nearest of the 16 ANSI
+// colours, which the terminal's own palette draws: output cannot pick an exact colour equal to the card's fill and
+// hide its text from the person while the model still reads it. `full` keeps the exact colours.
 import { CONTROL } from "./text.mjs";
 import type { Line, RawColor, Span, Tone } from "./types.mjs";
+
+export type OutputPalette = "ansi16" | "full";
 
 const MAX_PARAMS = 32;
 const MAX_DIGITS = 3;
@@ -33,8 +39,64 @@ function channel(param: string | undefined): number | null {
 
 const hex = (n: number): string => n.toString(16).padStart(2, "0");
 
+// xterm's default values for the 16 ANSI colours: the reference the nearest colour is measured against.
+const ANSI16: readonly (readonly [number, number, number])[] = [
+  [0, 0, 0],
+  [205, 0, 0],
+  [0, 205, 0],
+  [205, 205, 0],
+  [0, 0, 238],
+  [205, 0, 205],
+  [0, 205, 205],
+  [229, 229, 229],
+  [127, 127, 127],
+  [255, 0, 0],
+  [0, 255, 0],
+  [255, 255, 0],
+  [92, 92, 255],
+  [255, 0, 255],
+  [0, 255, 255],
+  [255, 255, 255],
+];
+
+const CUBE = [0, 95, 135, 175, 215, 255] as const;
+
+// The RGB value of xterm's colour `n` (16-255: the 6x6x6 cube, then the 24 greys).
+function rgb256(n: number): [number, number, number] {
+  if (n >= 232) {
+    const v = 8 + 10 * (n - 232);
+    return [v, v, v];
+  }
+  const i = n - 16;
+  return [
+    CUBE[Math.floor(i / 36)] ?? 0,
+    CUBE[Math.floor(i / 6) % 6] ?? 0,
+    CUBE[i % 6] ?? 0,
+  ];
+}
+
+// The ANSI colour (0-15) nearest to an RGB value.
+export function nearest16(r: number, g: number, b: number): number {
+  let best = 0;
+  let bestDistance = Infinity;
+  ANSI16.forEach(([cr, cg, cb], n) => {
+    const d = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2;
+    if (d < bestDistance) {
+      best = n;
+      bestDistance = d;
+    }
+  });
+  return best;
+}
+
+const ansi = (n: number): RawColor => `ansi256(${String(n)})`;
+
 // The parameters of one SGR sequence applied to `style`.
-function apply(style: Style, params: readonly string[]): void {
+function apply(
+  style: Style,
+  params: readonly string[],
+  palette: OutputPalette,
+): void {
   let i = 0;
   while (i < params.length) {
     const code = Number(params[i] === "" ? "0" : params[i]);
@@ -44,14 +106,21 @@ function apply(style: Style, params: readonly string[]): void {
       let colour: RawColor | null = null;
       if (mode === "5") {
         const n = channel(params[i + 1]);
-        if (n !== null) colour = `ansi256(${String(n)})`;
+        if (n !== null)
+          colour =
+            palette === "full" || n < 16
+              ? ansi(n)
+              : ansi(nearest16(...rgb256(n)));
         i += 2;
       } else if (mode === "2") {
         const r = channel(params[i + 1]);
         const g = channel(params[i + 2]);
         const b = channel(params[i + 3]);
         if (r !== null && g !== null && b !== null)
-          colour = `#${hex(r)}${hex(g)}${hex(b)}`;
+          colour =
+            palette === "full"
+              ? `#${hex(r)}${hex(g)}${hex(b)}`
+              : ansi(nearest16(r, g, b));
         i += 4;
       } else {
         return;
@@ -90,7 +159,11 @@ const same = (a: Span, b: Span): boolean =>
 
 // Printable rows of a tool's text output with SGR colours kept; `tone` colours the text that has no foreground.
 // The row texts equal `rows(text)`; style carries across rows, but every row's spans are explicit.
-export function colourRows(text: string, tone?: Tone): Line[] {
+export function colourRows(
+  text: string,
+  tone?: Tone,
+  palette: OutputPalette = "ansi16",
+): Line[] {
   const out: Span[][] = [[]];
   const style = fresh();
   const put = (chunk: string): void => {
@@ -127,7 +200,7 @@ export function colourRows(text: string, tone?: Tone): Line[] {
     const params = body.split(";");
     if (params.length > MAX_PARAMS || params.some((p) => p.length > MAX_DIGITS))
       continue;
-    apply(style, params);
+    apply(style, params, palette);
   }
   put(text.slice(at));
   while (out.length) {

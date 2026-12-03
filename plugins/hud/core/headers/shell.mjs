@@ -24,7 +24,7 @@ export function bash(call, glyph, ctx) {
             ];
     }
     const sections = [{ rows: head, keep: "head" }];
-    const colour = ctx.outputColor === true;
+    const colour = ctx.outputColor ?? false;
     const out = [
         ...textRows(text(call.output, "stdout") ?? "", undefined, colour),
         ...textRows(text(call.output, "stderr") ?? "", "error", colour),

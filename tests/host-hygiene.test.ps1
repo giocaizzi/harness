@@ -44,15 +44,15 @@ try {
 
     Remove-Item $log
     $env:HOST_HEAVY_SLOTS = '2'
-    # The first run holds its slot until the second one starts (30 s cap), so a slow pwsh start on the runner
-    # cannot finish it early and read as serialized; with one slot it would time out into 'start end start end'.
-    $hold = "Add-Content '$log' start; `$t = [DateTime]::Now.AddSeconds(30); while (@(Get-Content '$log' | Where-Object { `$_ -eq 'start' }).Count -lt 2 -and [DateTime]::Now -lt `$t) { Start-Sleep -Milliseconds 100 }; Add-Content '$log' end"
+    # Each run waits until both have started, counts the live heavy slots in `heavy.ps1 --status` into its own file,
+    # then waits until both have counted (30 s cap): the count is read while both runs hold their slot, whatever order
+    # the runner starts them in. With one slot the first run counts alone and the second only after it: '1 1'.
+    $hold = "Add-Content '$log' start; `$t = [DateTime]::Now.AddSeconds(30); while (@(Get-Content '$log' | Where-Object { `$_ -eq 'start' }).Count -lt 2 -and [DateTime]::Now -lt `$t) { Start-Sleep -Milliseconds 100 }; @(& '$shell' -NoProfile -File '$heavy' --status | Where-Object { `$_ -match '^slot \d+: ' -and `$_ -notmatch ', (holder|no pid|pid reused)' }).Count | Set-Content (Join-Path '$tmp' ('held.' + `$PID)); while (@(Get-ChildItem '$tmp' -Filter 'held.*').Count -lt 2 -and [DateTime]::Now -lt `$t) { Start-Sleep -Milliseconds 100 }"
     $a = Invoke-Heavy $hold
-    Start-Sleep -Milliseconds 1000
-    $b = Invoke-Heavy $fast
+    $b = Invoke-Heavy $hold
     $a, $b | Wait-Process
     $env:HOST_HEAVY_SLOTS = '1'
-    Test-Equal -Name 'two slots: runs overlap' -Got ((Get-Content $log) -join ' ') -Want 'start start end end'
+    Test-Equal -Name 'two slots: both held at once' -Got ((Get-ChildItem $tmp -Filter 'held.*' | Get-Content) -join ' ') -Want '2 2'
 
     & $shell -NoProfile -File $heavy $shell -NoProfile -Command 'exit 7'
     Test-Equal -Name 'exit code propagates' -Got $LASTEXITCODE -Want 7

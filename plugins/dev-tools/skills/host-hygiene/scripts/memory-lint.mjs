@@ -12,7 +12,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { APPEND, FILE_MAX_BYTES, INDEX_MAX_BYTES, INDEX_MAX_LINES, TYPES, } from "./constants.mjs";
 function frontmatter(text) {
     const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text);
@@ -122,7 +122,7 @@ export function defaultDirs(env = process.env) {
         .map((p) => join(root, p, "memory"))
         .filter((dir) => existsSync(dir));
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
     const args = process.argv.slice(2);
     let repo;
     const dirs = [];

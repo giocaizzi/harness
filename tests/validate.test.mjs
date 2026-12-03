@@ -101,6 +101,22 @@ void test("resolvedPathErrors: fails on each resolved-path form with file:line",
     assert.ok(errors.some((e) => e.startsWith("README.md:1: installed-plugins")));
     assert.ok(errors.some((e) => e.startsWith("AGENTS.md:1:")));
 });
+void test("resolvedPathErrors: unversioned Codex and OMP caches, hook entries and plugin READMEs", () => {
+    const root = mkdtempSync(join(tmpdir(), "validate-paths-"));
+    writeText(root, "docs/a.md", "$CODEX_HOME/plugins/cache/g/dev-tools/skills\n");
+    writeText(root, "docs/b.md", "~/.codex/plugins/cache/g/dev-tools/\n");
+    writeText(root, "docs/c.md", "~/.omp/agent/plugins/cache/x/skills\n");
+    writeText(root, "plugins/mesh/hooks/hooks.json", '{"c":"~/.omp/plugins/cache/m"}\n');
+    writeText(root, "plugins/mesh/README.md", "see ~/.claude/plugins/cache/m\n");
+    writeText(root, "plugins/mesh/hooks/x.test.mjs", "const fixture = '~/.claude/plugins/cache/m';\n");
+    const errors = resolvedPathErrors(root);
+    assert.ok(errors.some((e) => e.startsWith("docs/a.md:1: Codex plugin")));
+    assert.ok(errors.some((e) => e.startsWith("docs/b.md:1: Codex plugin")));
+    assert.ok(errors.some((e) => e.startsWith("docs/c.md:1: OMP plugin")));
+    assert.ok(errors.some((e) => e.startsWith("plugins/mesh/hooks/hooks.json:1: OMP")));
+    assert.ok(errors.some((e) => e.startsWith("plugins/mesh/README.md:1:")));
+    assert.ok(!errors.some((e) => e.startsWith("plugins/mesh/hooks/x.test.mjs")), "a test fixture is not committed instructions");
+});
 void test("resolvedPathErrors: ${CLAUDE_PLUGIN_ROOT} and the allow-listed doc pass", () => {
     const root = mkdtempSync(join(tmpdir(), "validate-paths-"));
     writeText(root, "plugins/dev-tools/skills/x/SKILL.md", "${CLAUDE_PLUGIN_ROOT}/skills/x/scripts/a.sh\n");

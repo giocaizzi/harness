@@ -34,7 +34,7 @@ function intentOf(input) {
     return text.length > JSON_MAX ? `${text.slice(0, JSON_MAX - 1)}…` : text;
 }
 const toLines = (text, tone, colour = false) => colour
-    ? colourRows(text, tone)
+    ? colourRows(text, tone, colour)
     : rows(text).map((t) => [tone ? { text: t, tone } : { text: t }]);
 function outputRows(output, colour) {
     if (typeof output === "string")
@@ -57,7 +57,7 @@ export function generic(call, ctx) {
     if (call.output !== undefined) {
         sections.push({
             label: "Output",
-            rows: outputRows(call.output, ctx.outputColor === true),
+            rows: outputRows(call.output, ctx.outputColor ?? false),
             keep: "tail",
         });
     }

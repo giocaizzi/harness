@@ -22,7 +22,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import YAML from "yaml";
 
 export interface ArmRun {
@@ -487,7 +487,7 @@ export function record(
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     const opts = parseArgs(process.argv.slice(2));
     if (opts.sweepTemp) {

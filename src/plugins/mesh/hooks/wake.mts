@@ -3,10 +3,9 @@
 // stdin, watches the session's inbox in the background, and exits 2 with the mail on stderr to wake the session. Any
 // other outcome, an error included, is exit 0 with nothing printed: a hook must never fail a turn.
 
-import { pathToFileURL } from "node:url";
-
 import { runWakeHook, wakeHarness } from "../adapters/claude-wake.mjs";
 import { openMesh } from "../runtime/create.mjs";
+import { isMain } from "../runtime/is-main.mjs";
 import { readPayload } from "../runtime/stdin.mjs";
 
 async function main(): Promise<number> {
@@ -52,8 +51,7 @@ async function main(): Promise<number> {
   }
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   process.exitCode = await main();
   // A watcher that has left holds nothing worth waiting for: no stray handle may keep it running.
   process.exit();
