@@ -266,3 +266,273 @@ void test("ompOptions: hud.json in the host's agent directory over the defaults;
     { replyTimes: "off" },
   );
 });
+
+type Presenter = Parameters<
+  NonNullable<OmpApi["registerTranscriptPresenter"]>
+>[0];
+
+function focusSetup(
+  opts: {
+    presenters?: boolean;
+    options?: Record<string, unknown>;
+    setting?: { value: boolean; configured: boolean };
+  } = {},
+) {
+  const handlers: Record<string, Handler> = {};
+  const commands: Record<
+    string,
+    { handler: (a: string, c: OmpContext) => unknown }
+  > = {};
+  let presenter: Presenter | undefined;
+  const setting = opts.setting;
+  const log: string[] = [];
+  const api: OmpApi = {
+    on: (e, fn) => {
+      handlers[e] = fn;
+    },
+    registerCommand: (n, c) => {
+      commands[n] = c;
+    },
+    ...(opts.presenters === false
+      ? {}
+      : {
+          registerTranscriptPresenter: (p: Presenter) => {
+            presenter = p;
+          },
+        }),
+    ...(setting
+      ? {
+          pi: {
+            settings: "scope",
+            cfgExtensionTranscriptPresenters: {
+              get: () => setting.value,
+              isConfigured: () => setting.configured,
+              override: (_s: unknown, v: boolean) => {
+                log.push(`override ${String(v)}`);
+                setting.value = v;
+              },
+              clearOverride: () => {
+                log.push("clear");
+                setting.value = false;
+              },
+            },
+          },
+        }
+      : {}),
+  };
+  ompHudExtension(api, {
+    readRepo: () => Promise.resolve(repo),
+    options: opts.options ?? {},
+    env: {},
+  });
+  const notes: string[] = [];
+  const refreshed: string[][] = [];
+  const ctx: OmpContext = {
+    hasUI: true,
+    cwd: "/r",
+    ui: {
+      notify: (m) => notes.push(m),
+      refreshTranscript: (ids) => refreshed.push(ids),
+    },
+  };
+  const ask = (id: string, type = "toolCall") =>
+    presenter?.({
+      type,
+      id,
+      toolName: "read",
+      args: {},
+      isError: false,
+      isPartial: false,
+    });
+  const call = (
+    id: string,
+    toolName: string,
+    input: Record<string, unknown> = {},
+  ) =>
+    handlers.tool_call?.(
+      { type: "tool_call", toolCallId: id, toolName, input },
+      ctx,
+    );
+  const result = (id: string, isError = false, details?: unknown) =>
+    handlers.tool_result?.(
+      { type: "tool_result", toolCallId: id, isError, details },
+      ctx,
+    );
+  handlers.session_start?.({}, ctx);
+  return {
+    handlers,
+    commands,
+    ctx,
+    notes,
+    refreshed,
+    log,
+    ask,
+    call,
+    result,
+    presenter: () => presenter,
+  };
+}
+
+void test("focus off (the default): the presenter answers nothing, so OMP's own tool display governs", () => {
+  const f = focusSetup();
+  assert.ok(f.presenter(), "the presenter is registered");
+  assert.ok(f.commands.focus, "/focus is registered");
+  assert.equal(f.commands.tools, undefined, "OMP's own /tools is left alone");
+  f.handlers.agent_start?.({}, f.ctx);
+  f.call("a", "read", { path: "x" });
+  f.result("a");
+  assert.equal(f.ask("a"), undefined);
+  assert.deepEqual(f.refreshed, [], "nothing redraws while focus is off");
+});
+
+void test("focus on: the run's first call carries the summary, its other calls are hidden, failures are counted", () => {
+  const f = focusSetup();
+  void f.commands.focus?.handler("", f.ctx);
+  f.handlers.agent_start?.({}, f.ctx);
+  f.call("a", "grep");
+  f.call("b", "read", { path: "src/x.ts:10-20" });
+  f.call("c", "read", { path: "src/x.ts:40-50" });
+  f.call("d", "bash");
+  f.call("e", "edit");
+  assert.deepEqual(f.ask("a"), {
+    compact: {
+      label:
+        "Searched for 1 pattern, read 1 file, ran 1 shell command, edited 1 file…",
+    },
+  });
+  f.result("a");
+  f.result("b");
+  f.result("c");
+  f.result("d", true);
+  f.result("e", false, {
+    diff: "-a\n+b\n+c",
+    perFileResults: [
+      { path: "/r/y.ts", diff: "-a\n+b\n+c" },
+      { path: "/r/z.ts", diff: "+d" },
+    ],
+  });
+  assert.deepEqual(f.ask("a"), {
+    compact: {
+      label:
+        "Searched for 1 pattern, read 1 file, ran 1 shell command, edited 2 files +3 -1 · 1 failed",
+    },
+  });
+  for (const id of ["b", "c", "d", "e"]) assert.equal(f.ask(id), "hidden", id);
+  assert.equal(
+    f.ask("e", "message"),
+    undefined,
+    "non-toolCall blocks are not answered",
+  );
+  assert.equal(
+    f.ask("unknown"),
+    undefined,
+    "a call hud did not see stays OMP's",
+  );
+  assert.deepEqual(
+    f.refreshed.at(-1),
+    ["a"],
+    "a landing result redraws the run's first call",
+  );
+  assert.ok(
+    f.refreshed.some((ids) => ids.includes("d")),
+    "a new call is redrawn so it can hide",
+  );
+});
+
+void test("answers are keyed by call id: a rebuild after later runs asks earlier runs and gets the same answers", () => {
+  const f = focusSetup();
+  void f.commands.focus?.handler("on", f.ctx);
+  f.handlers.agent_start?.({}, f.ctx);
+  f.call("a", "read", { path: "x" });
+  f.result("a");
+  f.handlers.agent_end?.({ willContinue: true }, f.ctx);
+  f.handlers.agent_start?.({}, f.ctx);
+  f.call("b", "bash");
+  f.result("b", true);
+  f.handlers.agent_end?.({ messages: [] }, f.ctx);
+  const firstRun = f.ask("a");
+  assert.deepEqual(
+    firstRun,
+    {
+      compact: { label: "Read 1 file, ran 1 shell command · 1 failed" },
+    },
+    "a continuing agent end keeps the prompt's run open",
+  );
+  f.handlers.agent_start?.({}, f.ctx);
+  f.call("c", "grep");
+  f.result("c");
+  f.handlers.agent_end?.({}, f.ctx);
+  assert.deepEqual(f.ask("c"), {
+    compact: { label: "Searched for 1 pattern" },
+  });
+  assert.deepEqual(f.ask("a"), firstRun);
+  assert.equal(f.ask("b"), "hidden");
+  void f.commands.focus?.handler("", f.ctx);
+  assert.equal(
+    f.ask("a"),
+    undefined,
+    "toggled off, every block is OMP's again",
+  );
+  assert.deepEqual(
+    f.refreshed.at(-1)?.sort(),
+    ["a", "b", "c"],
+    "the toggle redraws every known call",
+  );
+});
+
+void test("nested eval calls and an advisor's calls are not counted", () => {
+  const f = focusSetup();
+  void f.commands.focus?.handler("on", f.ctx);
+  f.handlers.agent_start?.({}, f.ctx);
+  f.call("a", "eval");
+  f.handlers.tool_call?.(
+    { toolCallId: "n", parentToolCallId: "a", toolName: "read", input: {} },
+    f.ctx,
+  );
+  f.handlers.tool_call?.(
+    { toolCallId: "s", toolName: "read", input: {} },
+    { ...f.ctx, agent: { kind: "sub" } },
+  );
+  assert.deepEqual(f.ask("a"), { compact: { label: "Ran 1 eval cell…" } });
+  assert.equal(f.ask("n"), undefined);
+  assert.equal(f.ask("s"), undefined);
+});
+
+void test("/focus turns OMP's presenter setting on for the process only when the user left it unset, and releases it", () => {
+  const unset = focusSetup({ setting: { value: false, configured: false } });
+  void unset.commands.focus?.handler("on", unset.ctx);
+  void unset.commands.focus?.handler("off", unset.ctx);
+  assert.deepEqual(unset.log, ["override true", "clear"]);
+  const off = focusSetup({ setting: { value: false, configured: true } });
+  void off.commands.focus?.handler("on", off.ctx);
+  void off.commands.focus?.handler("off", off.ctx);
+  void off.commands.focus?.handler("on", off.ctx);
+  assert.deepEqual(off.log, [], "a user's explicit off is kept");
+  assert.equal(
+    off.notes.filter((n) =>
+      n.includes("omp config set extensionRenderers.transcriptPresenters true"),
+    ).length,
+    1,
+    "the user is told once",
+  );
+});
+
+void test('viewMode "focus" in hud.json forces the view on and wins over /focus', () => {
+  const f = focusSetup({
+    options: { viewMode: "focus" },
+    setting: { value: false, configured: false },
+  });
+  assert.deepEqual(f.log, ["override true"]);
+  void f.commands.focus?.handler("off", f.ctx);
+  f.handlers.agent_start?.({}, f.ctx);
+  f.call("a", "bash");
+  assert.deepEqual(f.ask("a"), { compact: { label: "Ran 1 shell command…" } });
+  assert.ok(f.notes.some((n) => n.includes("viewMode")));
+});
+
+void test("an OMP without transcript presenters: nothing throws and /focus says why it cannot draw", () => {
+  const f = focusSetup({ presenters: false });
+  assert.equal(f.presenter(), undefined);
+  assert.doesNotThrow(() => f.commands.focus?.handler("", f.ctx));
+  assert.ok(f.notes.some((n) => n.includes("transcript presenters")));
+});

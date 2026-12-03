@@ -11,12 +11,7 @@ claude plugin marketplace add giocaizzi/harness
 for p in dev-tools guard hud sounds mesh python go javascript; do claude plugin install "$p@giocaizzi-harness"; done
 ```
 
-Skip the language plugins (`python`, `go`, `javascript`) you do not need. `foundations` (language-neutral design and practice skills and `api-reviewer`) is optional: `claude plugin install foundations@giocaizzi-harness`. `infra` (Terraform, Docker and Kubernetes skills, not tied to a language) is optional too: `claude plugin install infra@giocaizzi-harness`. Then add the status line and the agent-panel rows to `~/.claude/settings.json`:
-
-```json
-"statusLine": { "type": "command", "command": "node ~/.claude/plugins/marketplaces/giocaizzi-harness/plugins/hud/hooks/statusline.mjs claude" },
-"subagentStatusLine": { "type": "command", "command": "node ~/.claude/plugins/marketplaces/giocaizzi-harness/plugins/hud/hooks/statusline.mjs subagent" }
-```
+Skip the language plugins (`python`, `go`, `javascript`) you do not need. `foundations` (language-neutral design and practice skills and `api-reviewer`) is optional: `claude plugin install foundations@giocaizzi-harness`. `infra` (Terraform, Docker and Kubernetes skills, not tied to a language) is optional too: `claude plugin install infra@giocaizzi-harness`. The `hud` mod draws the status line and the agent-panel rows; no settings entry is needed.
 
 Restart Claude Code. `/plugin` lists the plugins; `/agents` shows `scout`.
 
@@ -26,7 +21,7 @@ Start `claude` in a git repository and send any prompt.
 
 | Where | What | Plugin |
 |---|---|---|
-| Bottom two lines | Status line: user, host, branch, GCP project, path, model, context %, 5h and 7d limits, cost | `hud` |
+| Bottom two lines | Status line: model and effort, context %, 5h and 7d limits, cost; path, branch | `hud` |
 | Above the prompt | Band: cache hit %, prompt-cache countdown, context sparkline, the branch's PR with its CI, unpushed and uncommitted work | `hud` |
 | While a tool runs | Spinner naming it: `Running`, `Editing`, `Searching` | `hud` |
 | Under each turn | Footer: duration, tokens in and out, cache hit, cost | `hud` |

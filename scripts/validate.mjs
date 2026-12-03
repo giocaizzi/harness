@@ -464,7 +464,6 @@ const PINNED_ENTRIES = [
     "plugins/guard/hooks/opencode.mjs",
     "plugins/guard/hooks/pi.mjs",
     "plugins/hud/hooks/mod.mjs",
-    "plugins/hud/hooks/statusline.mjs",
     "plugins/hud/hooks/pi-entry.mjs",
     "plugins/hud/hooks/opencode-tui.mjs",
     "plugins/mesh/hooks/mesh.mjs",

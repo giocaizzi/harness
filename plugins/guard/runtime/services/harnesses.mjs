@@ -41,8 +41,7 @@ export const HARNESS_CONFIGS = {
         readTools: ["read"],
         editTools: ["edit", "write", "create"],
         taskTools: [],
-        supportsNativeAsk: false,
-        requiresAutoApprovalDeny: true,
+        supportsNativeAsk: true,
     },
     omp: {
         name: "omp",

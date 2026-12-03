@@ -408,8 +408,8 @@ export const rules: GuardRules = {
   ],
   // `say`: what the rule's command does, in plain words, at the top of the ask (the rm family, branch-delete and
   // force build theirs from the targets).
-  // `prefixes`: the plain forms the harness itself asks for where a hook cannot (Codex prompt rules, opencode
-  // `permission.bash` ask). A risky command outside them is denied there. Rules match with git's global options
+  // `prefixes`: the plain forms the harness itself asks for where a hook cannot (Codex prompt rules). A risky
+  // command outside them is denied there. Rules match with git's global options
   // removed (`git -C dir reset` is `git reset`) and ignore case unless `case` is set.
   risky: [
     {

@@ -5,8 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, afterEach, test } from "node:test";
 import { createGuard } from "../adapters/bridge.mjs";
-import { GuardPlugin } from "../adapters/opencode.mjs";
-import type { OpencodeClient } from "../adapters/opencode.mjs";
+import { fakeOpencode } from "../adapters/opencode-fake.mjs";
 import guardExtension from "../adapters/pi.mjs";
 import type { PiApp, PiContext } from "../adapters/pi.mjs";
 import { guardVersion } from "../runtime/services/telemetry.mjs";
@@ -126,23 +125,6 @@ const registeredRun = async (
     () => fn(cwd),
   );
 };
-const ocClient = (sent?: string[]): OpencodeClient => ({
-  session: {
-    get: async () => {
-      await Promise.resolve();
-      return null;
-    },
-    prompt: async (p: { body: { parts: { text: string }[] } }) => {
-      await Promise.resolve();
-      sent?.push(p.body.parts[0]?.text ?? "");
-    },
-  },
-  tui: {
-    showToast: async () => {
-      await Promise.resolve();
-    },
-  },
-});
 const piCtx = (cwd: string): PiContext => ({
   cwd,
   sessionManager: { getSessionId: () => "p1" },
@@ -156,10 +138,6 @@ const piCtx = (cwd: string): PiContext => ({
     },
   },
 });
-const idle = (hooks: Awaited<ReturnType<typeof GuardPlugin>>) =>
-  hooks.event({
-    event: { type: "session.idle", properties: { sessionID: "s" } },
-  });
 
 interface OtelAttribute {
   key: string;
@@ -208,13 +186,14 @@ const FAILED_RUNS: readonly {
   },
 ];
 
-// Tool arguments that make guard itself crash: every read throws.
+// A tool input whose command throws when the guard reads it: a crash inside the guard, not in the host.
 const boom = (): Record<string, unknown> =>
   new Proxy(
     {},
     {
-      get() {
-        throw new Error("boom");
+      get(_target, key) {
+        if (key === "command") throw new Error("boom");
+        return undefined;
       },
     },
   );
@@ -266,81 +245,51 @@ void test("usage: opencode and pi emit the shared schema and omit unknowns witho
   const observedCwd = genericRepo();
   process.chdir(launchCwd);
   try {
-    const mockClient: OpencodeClient = {
-      session: {
-        get: async () => {
-          await Promise.resolve();
-          return null;
-        },
-        prompt: async () => {
-          await Promise.resolve();
-        },
+    const oc = await fakeOpencode(observedCwd, {
+      ...deps(),
+      env: {
+        GUARD_OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.invalid",
       },
-      tui: {
-        showToast: async () => {
-          await Promise.resolve();
-        },
-      },
-    };
-    const hooks = await GuardPlugin(
-      { client: mockClient, directory: observedCwd },
-      {
-        ...deps(),
-        env: {
-          GUARD_OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.invalid",
-        },
-        report,
-      },
-    );
-    const info = {
-      id: "m1",
-      role: "assistant",
-      sessionID: "s1",
-      modelID: "gpt-6.1-sol",
-      providerID: "openai",
-      time: { completed: true },
-      tokens: {
-        input: 10,
-        output: 5,
-        reasoning: 0,
-        cache: { read: 3, write: 0 },
-      },
-      cost: 0.002,
-    };
-    await hooks.event({
-      event: {
-        type: "message.updated",
-        properties: { info: { ...info, time: {} } },
+      report,
+    });
+    await oc.emit({
+      type: "session.step.started",
+      data: {
+        sessionID: "s1",
+        assistantMessageID: "m1",
+        model: { id: "gpt-6.1-sol", providerID: "openai" },
       },
     });
-    await hooks.event({
-      event: { type: "message.updated", properties: { info } },
-    });
-    await hooks.event({
-      event: { type: "message.updated", properties: { info } },
-    });
-    await hooks.event({
-      event: {
-        type: "message.updated",
-        properties: {
-          info: {
-            id: "m2",
-            role: "assistant",
-            sessionID: "",
-            modelID: " ",
-            providerID: "",
-            time: { completed: true },
-            tokens: {
-              input: Number.NaN,
-              output: 0,
-              reasoning: Number.NaN,
-              cache: { read: Number.NaN, write: 0 },
-            },
-            cost: Number.NaN,
-          },
+    await oc.emit({
+      type: "session.step.ended",
+      data: {
+        sessionID: "s1",
+        assistantMessageID: "m1",
+        tokens: {
+          input: 10,
+          output: 5,
+          reasoning: 0,
+          cache: { read: 3, write: 0 },
         },
+        cost: 0.002,
       },
     });
+    // a step with no step.started (no model) and unreadable numbers
+    await oc.emit({
+      type: "session.step.ended",
+      data: {
+        sessionID: "s1",
+        assistantMessageID: "m2",
+        tokens: {
+          input: Number.NaN,
+          output: 0,
+          reasoning: Number.NaN,
+          cache: { read: Number.NaN, write: 0 },
+        },
+        cost: Number.NaN,
+      },
+    });
+    oc.dispose();
 
     const { handlers, api } = fakePi();
     guardExtension(api, {
@@ -427,6 +376,7 @@ void test("usage: opencode and pi emit the shared schema and omit unknowns witho
       "api_request",
       {
         ...common,
+        "session.id": "s1",
         output_tokens: 0,
         cache_creation_tokens: 0,
         harness: "opencode",
@@ -557,43 +507,28 @@ void test("usage: opencode and pi use canonical OTLP resources and inherit trace
   };
 
   try {
-    const mockClient: OpencodeClient = {
-      session: {
-        get: async () => {
-          await Promise.resolve();
-          return null;
-        },
-        prompt: async () => {
-          await Promise.resolve();
-        },
-      },
-      tui: {
-        showToast: async () => {
-          await Promise.resolve();
-        },
-      },
-    };
-    const hooks = await GuardPlugin(
-      { client: mockClient, directory: observedCwd },
-      { ...deps(), env: telemetryEnv },
-    );
-    await hooks.event({
-      event: {
-        type: "message.updated",
-        properties: {
-          info: {
-            id: "otel-opencode",
-            role: "assistant",
-            sessionID: "oc-session",
-            modelID: "model-oc",
-            providerID: "provider-oc",
-            time: { completed: true },
-            tokens: { input: 1, output: 2, cache: { read: 3, write: 4 } },
-            cost: 0.5,
-          },
-        },
+    const oc = await fakeOpencode(observedCwd, {
+      ...deps(),
+      env: telemetryEnv,
+    });
+    await oc.emit({
+      type: "session.step.started",
+      data: {
+        sessionID: "oc-session",
+        assistantMessageID: "otel-opencode",
+        model: { id: "model-oc", providerID: "provider-oc" },
       },
     });
+    await oc.emit({
+      type: "session.step.ended",
+      data: {
+        sessionID: "oc-session",
+        assistantMessageID: "otel-opencode",
+        tokens: { input: 1, output: 2, cache: { read: 3, write: 4 } },
+        cost: 0.5,
+      },
+    });
+    oc.dispose();
 
     const { handlers, api } = fakePi();
     guardExtension(api, { ...deps(), env: telemetryEnv });
@@ -682,25 +617,12 @@ void test("opencode and pi: the approval label is denied in a registered run, al
   });
   const env = { AGENT_RUN_MANIFEST: manifest, AGENT_RUN_ID: "run-1" };
   const why = /`acme:approved` label is registered for this run/;
-  const oc = await GuardPlugin(
-    { client: ocClient(), directory: dir() },
-    { ...trusted(), env },
-  );
-  await assert.rejects(
-    oc["tool.execute.before"](
-      { tool: "bash", sessionID: "s", callID: "c" },
-      { args: { command } },
-    ),
-    why,
-  );
-  const free = await GuardPlugin(
-    { client: ocClient(), directory: dir() },
-    { ...trusted(), env: {} },
-  );
-  await free["tool.execute.before"](
-    { tool: "bash", sessionID: "s", callID: "c" },
-    { args: { command } },
-  );
+  const oc = await fakeOpencode(dir(), { ...trusted(), env });
+  await assert.rejects(oc.before({ input: { command } }), why);
+  const free = await fakeOpencode(dir(), { ...trusted(), env: {} });
+  await free.before({ input: { command } });
+  oc.dispose();
+  free.dispose();
   const { handlers, api } = fakePi();
   guardExtension(api, { ...trusted(), env });
   const blocked = (await handlers.tool_call?.(
@@ -727,25 +649,12 @@ void test("opencode and pi: the takeover label is denied in a registered run, al
   });
   const env = { AGENT_RUN_MANIFEST: manifest, AGENT_RUN_ID: "run-1" };
   const why = /`acme:takeover` label is registered for this run/;
-  const oc = await GuardPlugin(
-    { client: ocClient(), directory: dir() },
-    { ...trusted(), env },
-  );
-  await assert.rejects(
-    oc["tool.execute.before"](
-      { tool: "bash", sessionID: "s", callID: "c" },
-      { args: { command } },
-    ),
-    why,
-  );
-  const free = await GuardPlugin(
-    { client: ocClient(), directory: dir() },
-    { ...trusted(), env: {} },
-  );
-  await free["tool.execute.before"](
-    { tool: "bash", sessionID: "s", callID: "c" },
-    { args: { command } },
-  );
+  const oc = await fakeOpencode(dir(), { ...trusted(), env });
+  await assert.rejects(oc.before({ input: { command } }), why);
+  const free = await fakeOpencode(dir(), { ...trusted(), env: {} });
+  await free.before({ input: { command } });
+  oc.dispose();
+  free.dispose();
   const { handlers, api } = fakePi();
   guardExtension(api, { ...trusted(), env });
   const blocked = (await handlers.tool_call?.(
@@ -764,7 +673,7 @@ void test("opencode and pi: the takeover label is denied in a registered run, al
   assert.notEqual(allowed?.block, true);
 });
 
-void test("opencode and pi: a stale-plugin notice reaches the user (toast, notify) and the agent (the tool output)", async () => {
+void test("opencode and pi: a stale-plugin notice reaches the agent (opencode's tool output) and the user (pi's notify)", async () => {
   const plugins = dir();
   const root = join(plugins, "guard");
   const manifest = (v: string): void => {
@@ -775,39 +684,10 @@ void test("opencode and pi: a stale-plugin notice reaches the user (toast, notif
     );
   };
   manifest("1.0.0");
-  const toasts: (string | undefined)[] = [];
-  const client = {
-    session: {
-      get: async () => {
-        await Promise.resolve();
-        return null;
-      },
-      prompt: async () => {
-        await Promise.resolve();
-      },
-    },
-    tui: {
-      showToast: async ({ body }: { body: { message?: string } }) => {
-        await Promise.resolve();
-        toasts.push(body.message);
-      },
-    },
-  } as unknown as OpencodeClient;
-  const oc = await GuardPlugin(
-    { client, directory: dir() },
-    { ...deps(), pluginRoot: root },
-  );
+  const oc = await fakeOpencode(dir(), { ...deps(), pluginRoot: root });
   const ocCall = async (id: string): Promise<string> => {
-    await oc["tool.execute.before"](
-      { tool: "bash", sessionID: "oc", callID: id },
-      { args: { command: "ls" } },
-    );
-    const out = { output: "" };
-    await oc["tool.execute.after"](
-      { tool: "bash", sessionID: "oc", callID: id, args: {} },
-      out,
-    );
-    return out.output;
+    await oc.before({ input: { command: "ls" }, id, sessionID: "oc" });
+    return oc.after({ input: { command: "ls" }, id, sessionID: "oc" });
   };
   await ocCall("c1");
   const { handlers, api } = fakePi();
@@ -830,14 +710,17 @@ void test("opencode and pi: a stale-plugin notice reaches the user (toast, notif
     ctx,
   );
   manifest("1.1.0");
+  const out = await ocCall("c2");
   assert.match(
-    await ocCall("c2"),
+    out,
     /guard 1\.0\.0 → 1\.1\.0\): restart the session to load them\. Only the user can do this/,
   );
-  await new Promise((r) => setImmediate(r));
-  assert.deepEqual(toasts, [
-    "Harness plugins updated (guard 1.0.0 → 1.1.0): restart the session to load them.",
-  ]);
+  // opencode 2 gives a server plugin no toast: the user-facing notice rides along for the agent to relay
+  assert.match(
+    out,
+    /Harness plugins updated \(guard 1\.0\.0 → 1\.1\.0\): restart the session to load them\.$/,
+  );
+  oc.dispose();
   await handlers.tool_call?.(
     { toolName: "bash", toolCallId: "t2", input: { command: "ls" } },
     ctx,
@@ -889,90 +772,49 @@ void test("pi: a notify that throws does not block the call", async () => {
 });
 
 void test("opencode: a child session runs as its own agent of the root session; pi: a subagent child as its own agent of the parent (#172)", async () => {
-  const sessions: Record<string, { parentID?: string }> = {
-    child: { parentID: "root" },
-    root: {},
-  };
-  const client = {
-    session: {
-      get: async ({ path }: { path: { id: string } }) => {
-        await Promise.resolve();
-        return {
-          data: sessions[path.id],
-        };
-      },
-      prompt: async () => {
-        await Promise.resolve();
-      },
-    },
-    tui: {
-      showToast: async () => {
-        await Promise.resolve();
-      },
-    },
-  } as unknown as OpencodeClient;
   const dataDir = dir();
-  const oc = await GuardPlugin(
-    { client, directory: dir() },
-    { ...deps(), dataDir },
-  );
-  const before = (sessionID: string, args: Record<string, unknown>) =>
-    oc["tool.execute.before"](
-      { tool: "skill", sessionID, callID: "c" },
-      { args },
-    );
-  await before("child", { name: "ship" });
+  const oc = await fakeOpencode(dir(), { ...deps(), dataDir });
+  oc.sessions.set("child", { parentID: "root" });
+  await oc.before({ tool: "skill", input: { id: "ship" }, sessionID: "child" });
   const facts = readFileSync(join(dataDir, "sessions", "root.jsonl"), "utf8");
   assert.match(
     facts,
     /"loaded":"ship"/,
     "the child's skill counts for the root session",
   );
+  oc.dispose();
 
-  let answer: (q: { path: { id: string } }) => Promise<unknown> = () =>
+  const hung = await fakeOpencode(dir(), {
+    ...deps(),
+    dataDir,
+    rootTimeoutMs: 20,
+  });
+  hung.get = () =>
     new Promise<never>(() => {
-      /* noop */
+      /* a server that never answers */
     });
-  const hungClient = {
-    session: {
-      get: (q: { path: { id: string } }) => answer(q),
-      prompt: async () => {
-        await Promise.resolve();
-      },
-    },
-    tui: {
-      showToast: async () => {
-        await Promise.resolve();
-      },
-    },
-  } as unknown as OpencodeClient;
-  const hung = await GuardPlugin(
-    { client: hungClient, directory: dir() },
-    { ...deps(), dataDir, rootTimeoutMs: 20 },
-  );
-  await hung["tool.execute.before"](
-    { tool: "skill", sessionID: "lone", callID: "c" },
-    { args: { name: "land" } },
-  );
+  await hung.before({
+    tool: "skill",
+    input: { id: "land" },
+    sessionID: "lone",
+  });
   assert.match(
     readFileSync(join(dataDir, "sessions", "lone.jsonl"), "utf8"),
     /"loaded":"land"/,
   );
-  answer = async ({ path }: { path: { id: string } }) => {
-    await Promise.resolve();
-    return {
-      data: path.id === "lone" ? { parentID: "root" } : {},
-    };
-  };
-  await hung["tool.execute.before"](
-    { tool: "skill", sessionID: "lone", callID: "c2" },
-    { args: { name: "wt" } },
-  );
+  hung.get = (id) => Promise.resolve(id === "lone" ? { parentID: "root" } : {});
+  await hung.before({
+    tool: "skill",
+    input: { id: "wt" },
+    sessionID: "lone",
+    id: "c2",
+  });
   assert.match(
     readFileSync(join(dataDir, "sessions", "root.jsonl"), "utf8"),
     /"loaded":"wt"/,
     "retried after the server recovered",
   );
+  hung.dispose();
 
   process.env.GUARD_PARENT_SESSION = "p1";
   process.env.GUARD_AGENT_ID = "scout-t1";
@@ -1009,46 +851,34 @@ void test("opencode: a child session runs as its own agent of the root session; 
 
 void test("opencode: session.created of a root session sends guard.session, a subagent child session does not", async () => {
   const events: [string, unknown, unknown][] = [];
-  const mockClient = {
-    session: {
-      get: async () => {
-        await Promise.resolve();
-        return null;
-      },
-      prompt: async () => {
-        await Promise.resolve();
-      },
+  const oc = await fakeOpencode(dir(), {
+    ...deps(),
+    emit: async (e, a) => {
+      await Promise.resolve();
+      events.push([e, a.session_id, a.source]);
     },
-    tui: {
-      showToast: async () => {
-        await Promise.resolve();
-      },
-    },
-  } as unknown as OpencodeClient;
-  const hooks = await GuardPlugin(
-    { client: mockClient, directory: dir() },
-    {
-      ...deps(),
-      emit: async (e, a) => {
-        await Promise.resolve();
-        events.push([e, a.session_id, a.source]);
-      },
-    },
-  );
-  await hooks.event({
-    event: {
-      type: "session.created",
-      properties: { info: { id: "child", parentID: "root" } },
-    },
+  });
+  await oc.emit({
+    type: "session.created",
+    data: { sessionID: "child", parentID: "root" },
   });
   assert.deepEqual(events, []);
-  await hooks.event({
-    event: {
-      type: "session.created",
-      properties: { info: { id: "root" } },
-    },
+  await oc.emit({ type: "session.created", data: { sessionID: "root" } });
+  // a session the plugin first sees running (it was created before the plugin loaded) starts once too
+  oc.sessions.set("late", {});
+  await oc.emit({
+    type: "session.execution.started",
+    data: { sessionID: "late" },
   });
-  assert.deepEqual(events, [["guard.session", "root", "startup"]]);
+  await oc.emit({
+    type: "session.execution.started",
+    data: { sessionID: "late" },
+  });
+  assert.deepEqual(events, [
+    ["guard.session", "root", "startup"],
+    ["guard.session", "late", "startup"],
+  ]);
+  oc.dispose();
 });
 
 void test("pi: session_start sends guard.session, a dev-tools subagent child does not", async () => {
@@ -1088,22 +918,17 @@ void test("pi: session_start sends guard.session, a dev-tools subagent child doe
 void test("opencode: a failed registration denies every tool call and re-prompts the idle twice at most", async () => {
   for (const c of FAILED_RUNS) {
     await withEnv({ ...c.env, CLAUDE_PLUGIN_DATA: dir() }, async () => {
-      const sent: string[] = [];
-      const hooks = await GuardPlugin(
-        { client: ocClient(sent), directory: dir() },
-        deps(),
-      );
+      const oc = await fakeOpencode(dir(), deps());
       for (let i = 0; i < 2; i++) {
         await assert.rejects(
-          hooks["tool.execute.before"](
-            { tool: "bash", sessionID: "s", callID: "c" },
-            { args: { command: "ls" } },
-          ),
+          oc.before({ input: { command: "ls" } }),
           new RegExp(c.tool.source.replace(/^\^/, "")),
           c.name,
         );
       }
-      for (let i = 0; i < 3; i++) await idle(hooks);
+      for (let i = 0; i < 3; i++) await oc.idle();
+      oc.dispose();
+      const sent = oc.synthetic.map((m) => m.text);
       assert.equal(sent.length, 2, c.name);
       assert.match(sent[0] ?? "", c.stop);
       assert.match(sent[0] ?? "", / \(block 1 of 2\)$/);
@@ -1141,18 +966,12 @@ void test("opencode: two sessions in one process keep separate registration bloc
   await withEnv(
     { AGENT_RUN_ID: "run-1", CLAUDE_PLUGIN_DATA: dir() },
     async () => {
-      const sent: string[] = [];
-      const hooks = await GuardPlugin(
-        { client: ocClient(sent), directory: dir() },
-        deps(),
-      );
-      const idleOf = (sessionID: string) =>
-        hooks.event({
-          event: { type: "session.idle", properties: { sessionID } },
-        });
+      const oc = await fakeOpencode(dir(), deps());
       for (const id of ["s1", "s2"]) {
-        for (let i = 0; i < 3; i++) await idleOf(id);
+        for (let i = 0; i < 3; i++) await oc.idle(id);
       }
+      oc.dispose();
+      const sent = oc.synthetic.map((m) => m.text);
       assert.equal(sent.length, 4);
       assert.match(sent[2] ?? "", / \(block 1 of 2\)$/);
       assert.match(sent[3] ?? "", / \(block 2 of 2\)$/);
@@ -1199,28 +1018,18 @@ void test("pi: successive sessions keep separate counters, and a subagent child'
 void test("opencode: a guard crash denies the tool call in a run and allows it outside one", async () => {
   for (const c of CRASH_RUNS) {
     await c.run(async (cwd) => {
-      const hooks = await GuardPlugin(
-        { client: ocClient(), directory: cwd },
-        trusted(),
-      );
+      const oc = await fakeOpencode(cwd, trusted());
       await assert.rejects(
-        hooks["tool.execute.before"](
-          { tool: "bash", sessionID: "s", callID: "c" },
-          { args: boom() },
-        ),
+        oc.before({ input: boom() }),
         /The command guard failed in a registered run/,
         c.name,
       );
+      oc.dispose();
     });
   }
-  const hooks = await GuardPlugin(
-    { client: ocClient(), directory: dir() },
-    trusted(),
-  );
-  await hooks["tool.execute.before"](
-    { tool: "bash", sessionID: "s", callID: "c" },
-    { args: boom() },
-  );
+  const oc = await fakeOpencode(dir(), trusted());
+  await oc.before({ input: boom() });
+  oc.dispose();
 });
 
 void test("pi: a guard crash blocks the tool call in a run and lets it through outside one", async () => {
