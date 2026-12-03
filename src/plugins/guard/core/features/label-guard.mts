@@ -6,8 +6,7 @@ import {
   unreadableBody,
 } from "./gh-reader.mjs";
 import { defined } from "../command/util.mjs";
-import type { ShellWord } from "../types.mjs";
-import { units, analyze, commandWords } from "../shell.mjs";
+import { units, analyze, commandWords, dynamicText } from "../shell.mjs";
 
 // Fail closed while a registered run is active. A command that names the label, approval or takeover (in any quoting or case, as
 // GitHub compares), is denied unless it is one plain `gh` read; adding and removing alike are the owner's. A `gh` command with a
@@ -45,27 +44,6 @@ export function touchesApprovalLabel(command: string, label: string): boolean {
   return false;
 }
 
-// Whether a word's text changes at run time: a parameter or command substitution, or an unquoted glob or brace
-// list. `$'…'` is not: the reader already decoded it into the word's value.
-export function dynamicText(raw: string) {
-  for (let i = 0, q = null; i < raw.length; i++) {
-    const c = raw[i];
-    if (q === "'") q = c === "'" ? null : q;
-    else if (c === "\\") i++;
-    else if (c === "`" || (c === "$" && /[\w{(@*#?!$-]/.test(raw[i + 1] ?? "")))
-      return true;
-    else if (q === '"') q = c === '"' ? null : q;
-    else if (c === "$" && raw[i + 1] === "'")
-      i = !raw.includes("'", i + 2) ? raw.length : raw.indexOf("'", i + 2);
-    else if (c === "'" || c === '"') q = c;
-    else if (
-      /[*?[]/.test(defined(c)) ||
-      (c === "{" && /^\{[^}]*(?:,|\.\.)[^}]*\}/.test(raw.slice(i)))
-    )
-      return true;
-  }
-  return false;
-}
 // Whether a word holds an expansion outside double quotes, which the shell splits into more words: a value can then
 // carry a flag (`-b $F` with F='y --label x').
 function unquotedExpansion(raw: string) {
@@ -81,63 +59,6 @@ function unquotedExpansion(raw: string) {
     else if (c === "'" || c === '"') q = c;
   }
   return false;
-}
-// Words that open a compound command or negate one: the reader keeps them in front of the command they hold
-// (`{ gh …`, `then gh …`, `! gh …`, `coproc gh …`, `function f { gh …`). `time` (with its `-p` and `--`) is one of
-// them only before another reserved word (`time { gh …; }`, `time ! gh …`); before a command it is a wrapper, which
-// the wrapper table reads (`time -p gh …`).
-const RESERVED = new Set([
-  "{",
-  "(",
-  "!",
-  "do",
-  "then",
-  "else",
-  "elif",
-  "if",
-  "while",
-  "until",
-  "coproc",
-]);
-export function dropReserved(words: ShellWord[]) {
-  let i = 0;
-  while (i < words.length) {
-    if (
-      defined(words[i]).val === "time" &&
-      !dynamicText(defined(words[i]).raw)
-    ) {
-      let t = i + 1;
-      while (
-        t < words.length &&
-        (defined(words[t]).val === "-p" || defined(words[t]).val === "--")
-      )
-        t++;
-      if (
-        !words[t] ||
-        dynamicText(defined(words[t]).raw) ||
-        !(
-          RESERVED.has(defined(words[t]).val) ||
-          defined(words[t]).val === "function"
-        )
-      )
-        break;
-      i = t;
-    }
-    // A named coprocess (`coproc NAME { … }`): the name is not the command.
-    else if (
-      defined(words[i]).val === "coproc" &&
-      /^[{(]$/.test(words[i + 2]?.val ?? "")
-    )
-      i += 2;
-    else if (
-      RESERVED.has(defined(words[i]).val) &&
-      !dynamicText(defined(words[i]).raw)
-    )
-      i++;
-    else if (defined(words[i]).val === "function") i += 2;
-    else break;
-  }
-  return words.slice(i);
 }
 // `gh issue|pr create|edit` flags that take no value: a word after one of them is not its value.
 const GH_BOOLEAN = new Set([
@@ -163,7 +84,7 @@ const GH_BOOLEAN = new Set([
 // (`-$'l'`). Read with the shell reader, so `$'…'` and line continuations are already resolved.
 export function ghBuildsLabelFlag(command: string) {
   for (const u of units(analyze(command))) {
-    const words = commandWords(dropReserved(u.cmd.words));
+    const words = commandWords(u.cmd.words);
     if (
       (words[0]?.val.split(/[\\/]/).pop() ?? "").replace(/\.exe$/i, "") !== "gh"
     )

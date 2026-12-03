@@ -767,3 +767,40 @@ void test("pr-batch at the hook: a deny logs reason=none, an accepted split logs
         ["deny", "invalid"],
     ]);
 });
+// A run of 100k digits took the quadratic redirect scan about 50 s, past the 30 s hook budget, so the hook timed out and
+// the command ran unjudged (#310). Through the real hook it is judged at once, and a risky command after it still asks.
+void test("a 100k-digit word is judged well within the hook budget (#310)", () => {
+    const script = fileURLToPath(new URL("./guard.mjs", import.meta.url));
+    const digits = "1".repeat(100_000);
+    for (const [command, want] of [
+        [`nice -${digits}`, null],
+        [`echo ${digits}; rm -rf src`, "ask"],
+    ]) {
+        const started = Date.now();
+        const r = hookSync(script, ["PreToolUse"], JSON.stringify({
+            hook_event_name: "PreToolUse",
+            tool_name: "Bash",
+            tool_input: { command },
+            cwd: tmpdir(),
+            session_id: "s",
+        }), {
+            timeout: 30_000,
+            env: {
+                ...process.env,
+                GUARD_OTEL: "off",
+                GUARD_PUSH_SCAN: "off",
+                GUARD_LIFECYCLE: "off",
+                GUARD_UNATTENDED: "",
+                AGENT_RUN_EVENTS_FILE: "",
+                CLAUDE_PLUGIN_DATA: mkdtempSync(join(tmpdir(), "guard-test-")),
+            },
+        });
+        const took = Date.now() - started;
+        assert.equal(r.status, 0, r.stderr);
+        assert.ok(took < 10_000, `took ${String(took)} ms`);
+        if (want)
+            assert.match(r.stdout, /"permissionDecision":"ask"/);
+        else
+            assert.equal(r.stdout, "");
+    }
+});

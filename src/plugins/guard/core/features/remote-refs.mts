@@ -17,7 +17,7 @@ import type {
   RunnerFn,
   SafeFact,
 } from "../types.mjs";
-import { commandWords, units } from "../shell.mjs";
+import { commandWords, reservedEnd, units } from "../shell.mjs";
 
 // Branch refs every `gh api -X DELETE …/git/refs/heads/<b>` deletes: { dir, repo, name }, `repo` null for gh's
 // `{owner}/{repo}` placeholder, which gh fills from the repo in `dir`. The endpoint is gh's first operand, read from
@@ -61,7 +61,8 @@ function refEndpoint(words: ShellWord[]) {
   }
   return endpoint && REF_ENDPOINT.exec(endpoint);
 }
-// A variable a command sets anywhere (prefix, export, env, a plain assignment), at any level on this machine.
+// A variable a command sets anywhere (prefix, export, env, a plain assignment), at any level on this machine, also
+// past reserved words (`{ GH_REPO=o/r gh …; }`, `then export GH_REPO=o/r`).
 const setsVariable = (command: string, re: RegExp) =>
   units(analysis(command)).some(
     ({ cmd, remote }) =>
@@ -70,7 +71,7 @@ const setsVariable = (command: string, re: RegExp) =>
         (w, i, ws) =>
           re.test(w.val) &&
           ws
-            .slice(0, i)
+            .slice(reservedEnd(ws), i)
             .every(
               (x) => /^[A-Za-z_]\w*=/.test(x.val) || DECLARE_WORDS.test(x.val),
             ),

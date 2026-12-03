@@ -1,5 +1,6 @@
 import { ASSIGNMENT, basename } from "./scan.mjs";
 import { KEYWORD_NEXT, requote } from "./payloads.mjs";
+import { reservedEnd } from "./reserved.mjs";
 import type { ShellWord, WrapperSpec, WrappedResult } from "../types.mjs";
 import { WRAPPERS, WRAPPER_OPTIONS } from "../constants.mjs";
 
@@ -71,9 +72,10 @@ function shortOptions(
   return { words: 1, letters };
 }
 
-/** Unwrap prefix assignments and wrapper commands (`sudo`, `env`, `timeout`, ...) from `words`. */
+/** Unwrap reserved words at command position (`then`, `{`, `!`, `do`, …), prefix assignments and wrapper commands
+ * (`sudo`, `env`, `timeout`, ...) from `words`. `heads` index into `words`. */
 export function wrapped(words: readonly ShellWord[]): WrappedResult {
-  let k = 0;
+  let k = reservedEnd(words);
   const heads: number[] = [];
   let unsure = false;
   while (k < words.length && ASSIGNMENT.test(words[k]?.val ?? "")) k++;
@@ -162,6 +164,6 @@ export function wrapped(words: readonly ShellWord[]): WrappedResult {
   return { words: words.slice(k), heads, payload: null, unsure };
 }
 
-/** Return the words of a simple command after prefix assignments and wrappers (`sudo`, `env`, `xargs`, ...). */
+/** Return the words of a simple command after reserved words, prefix assignments and wrappers (`sudo`, `env`, `xargs`, ...). */
 export const commandWords = (words: readonly ShellWord[]): ShellWord[] =>
   wrapped(words).words;

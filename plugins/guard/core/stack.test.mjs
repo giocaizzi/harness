@@ -87,6 +87,21 @@ void test("stackFacts: a create that builds on an open PR not in the default bra
     assert.ok(calls.includes("git merge-base --is-ancestor origin/feat/a HEAD"));
     assert.ok(!calls.some((c) => c.includes("origin/feat/b ")), "the head itself is skipped");
 });
+void test("stackFacts: each target of a chained command is judged on its own base; a create hit wins over a merge (#440)", async () => {
+    const create = {
+        below: { number: 7, branch: "feat/a" },
+        base: "main",
+        verb: "create",
+        head: "feat/b",
+    };
+    for (const c of [
+        "gh pr create --base feat/a --fill; gh pr create --fill",
+        "gh pr create -B feat/a --fill && gh pr create --base main --fill",
+        "gh pr merge 9 --squash; gh pr create --fill",
+    ])
+        assert.deepEqual(await stackFacts(c, rules, fake().run, env), create, c);
+    assert.deepEqual(await stackFacts("gh pr create --base feat/a --fill; gh pr create -B feat/a --fill", rules, fake().run, env), {});
+});
 void test("stackFacts: a merge reads head and base from the PR and tests origin/<head>", async () => {
     const { run, calls } = fake();
     assert.equal(defined((await stackFacts("gh pr merge 9 --squash", rules, run, env)).below)

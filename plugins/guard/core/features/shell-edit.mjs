@@ -1,7 +1,7 @@
 import { defined } from "../command/util.mjs";
 import { executable } from "../command/analysis.mjs";
 import { isTempPath } from "../command/temp-paths.mjs";
-import { expandPath, inDir, segments } from "../command/segments.mjs";
+import { FD_DUP, expandPath, inDir, segments } from "../command/segments.mjs";
 import { plainArgs } from "./deletes.mjs";
 // Shell writes to a file the agent could make with its edit tool, which the post-edit lint and the docs and skill hints
 // never see: `sed -i`, `perl -pi`, inline Python or Node that writes a file, and `echo`, `printf`, `cat` (a heredoc
@@ -56,7 +56,7 @@ export function shellEdit(command, env = {}) {
             continue;
         const at = (t) => inDir(dir, resolve(t));
         const seg = c
-            .replace(/\d*[<>]&\d+/g, " ")
+            .replace(FD_DUP, " ")
             .replace(/&>/g, ">")
             .replace(/<<-?\S*/g, " ")
             .trim();

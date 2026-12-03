@@ -7,7 +7,7 @@ import {
   readFileSync,
 } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test } from "node:test";
 import type { HostFacts } from "../core/types.mjs";
 import { fallbackDataDir } from "../runtime/services/data.mjs";
@@ -847,7 +847,12 @@ void test("a registration that fails denies every tool with run-registration, wh
       d.permissionDecisionReason ?? "",
       /^Run registration failed: /,
     );
-    assert.doesNotMatch(d.permissionDecisionReason ?? "", /r1/);
+    // the run id is not echoed; the temp dir's random name (in any spelling of its path) can hold "r1", so it is cut
+    // out first
+    assert.doesNotMatch(
+      (d.permissionDecisionReason ?? "").replaceAll(basename(dir), ""),
+      /r1/,
+    );
   }
   const lines = readFileSync(events, "utf8")
     .trim()
