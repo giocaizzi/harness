@@ -3,7 +3,7 @@ import { analysis } from "../command/analysis.mjs";
 import { DECLARE_WORDS, NO_TARGET, REMOTE_DIR, segments, } from "../command/segments.mjs";
 import { riskyRe } from "./risky.mjs";
 import { PLAIN_PATH, isAncestor, plainArgs } from "./deletes.mjs";
-import { commandWords, reservedEnd, units } from "../shell.mjs";
+import { commandWords, units } from "../shell.mjs";
 // Branch refs every `gh api -X DELETE …/git/refs/heads/<b>` deletes: { dir, repo, name }, `repo` null for gh's
 // `{owner}/{repo}` placeholder, which gh fills from the repo in `dir`. The endpoint is gh's first operand, read from
 // the words with every option's value skipped (a `--jq` or `--template` value naming a ref is not the endpoint). Any
@@ -49,12 +49,11 @@ function refEndpoint(words) {
     }
     return endpoint && REF_ENDPOINT.exec(endpoint);
 }
-// A variable a command sets anywhere (prefix, export, env, a plain assignment), at any level on this machine, also
-// past reserved words (`{ GH_REPO=o/r gh …; }`, `then export GH_REPO=o/r`).
+// A variable a command sets anywhere (prefix, export, env, a plain assignment), at any level on this machine.
 const setsVariable = (command, re) => units(analysis(command)).some(({ cmd, remote }) => !remote &&
     cmd.words.some((w, i, ws) => re.test(w.val) &&
         ws
-            .slice(reservedEnd(ws), i)
+            .slice(0, i)
             .every((x) => /^[A-Za-z_]\w*=/.test(x.val) || DECLARE_WORDS.test(x.val))));
 export function refTargets(command, rules, env = {}) {
     const re = riskyRe(rules.risky.find((r) => r.id === "gh-delete"));
