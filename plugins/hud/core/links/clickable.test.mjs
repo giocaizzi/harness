@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MAX_URL, clickableMarkdown, hrefUrl, labelledUrls, openCommand, schemeHref, webUrl, } from "./clickable.mjs";
+import { MAX_URL, clickableMarkdown, hrefUrl, urlKey, webUrls, openCommand, schemeHref, webUrl, } from "./clickable.mjs";
 const S = "hud-open";
 const href = (u) => schemeHref(S, u);
 const md = (t) => clickableMarkdown(t, S);
@@ -95,7 +95,12 @@ void test("a link in the middle of streaming is left until it closes", () => {
     assert.equal(md("see [docs](https://exa"), "see [docs](https://exa");
     assert.equal(md("see [docs](<https://example.com/a b"), "see [docs](<https://example.com/a b");
 });
-void test("labelledUrls lists only destinations hidden behind a label", () => {
-    const found = labelledUrls("[docs](https://example.com/d) https://example.com/bare [https://example.com/s](https://example.com/s) `[c](https://example.com/c)`");
-    assert.deepEqual([...found], ["https://example.com/d"]);
+void test("webUrls lists every web URL the text links to, labelled, autolinked or bare, outside code", () => {
+    const found = webUrls("[docs](https://example.com/d) https://example.com/a_(b) <https://example.com/s> `[c](https://example.com/c)`");
+    assert.deepEqual([...found], [
+        "https://example.com/d",
+        "https://example.com/a_(b)",
+        "https://example.com/s",
+    ]);
+    assert.ok(found.has(urlKey("https://example.com/a_%28b%29")), "hud's escaped parentheses compare equal");
 });

@@ -131,6 +131,8 @@ export interface ClickableOptions {
    * adapter answers no for links hud wrote itself, whose labels name what they point at.
    */
   showUrl?: (url: string) => boolean;
+  /** Called with every web URL the text links to (labelled, autolinked or bare). */
+  seen?: (url: string) => void;
 }
 
 /** Whether a link's label does not show its destination. */
@@ -176,6 +178,7 @@ function line(text: string, scheme: string, o: ClickableOptions): string {
       if (!url) {
         out += text.slice(i, l.end);
       } else {
+        o.seen?.(url);
         const href = schemeHref(scheme, url);
         out += `[${l.label}](${href}${l.rest})`;
         if (hides(l, url) && (o.showUrl?.(url) ?? true))
@@ -188,6 +191,7 @@ function line(text: string, scheme: string, o: ClickableOptions): string {
       const m = /^<(https?:\/\/[^\s<>]+)>/i.exec(text.slice(i));
       const url = m?.[1] ? webUrl(m[1]) : null;
       if (m?.[1] && url) {
+        o.seen?.(url);
         out += bare(url, m[1]);
         i += m[0].length;
         continue;
@@ -197,6 +201,7 @@ function line(text: string, scheme: string, o: ClickableOptions): string {
       const raw = bareAt(text, i);
       const url = raw ? webUrl(raw) : null;
       if (raw && url) {
+        o.seen?.(url);
         out += bare(url, raw);
         i += raw.length;
         continue;
@@ -251,14 +256,15 @@ export function clickableMarkdown(
     .join("\n");
 }
 
-/** The web URLs `markdown` links to under a label of their own: the destinations a reader cannot see from the label. */
-export function labelledUrls(markdown: string): Set<string> {
+/** A URL as compared across rewrites: hud's own links escape the parentheses a model may have written bare. */
+export const urlKey = (url: string): string =>
+  url.replace(/%28/gi, "(").replace(/%29/gi, ")");
+
+/** The web URLs `markdown` links to, as {@link urlKey}s: what the model wrote, before hud's rewrite shortens it. */
+export function webUrls(markdown: string): Set<string> {
   const found = new Set<string>();
   clickableMarkdown(markdown, "x-probe", {
-    showUrl: (url) => {
-      found.add(url);
-      return false;
-    },
+    seen: (url) => found.add(urlKey(url)),
   });
   return found;
 }

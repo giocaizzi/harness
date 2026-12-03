@@ -4,7 +4,8 @@ import {
   MAX_URL,
   clickableMarkdown,
   hrefUrl,
-  labelledUrls,
+  urlKey,
+  webUrls,
   openCommand,
   schemeHref,
   webUrl,
@@ -184,9 +185,20 @@ void test("a link in the middle of streaming is left until it closes", () => {
   );
 });
 
-void test("labelledUrls lists only destinations hidden behind a label", () => {
-  const found = labelledUrls(
-    "[docs](https://example.com/d) https://example.com/bare [https://example.com/s](https://example.com/s) `[c](https://example.com/c)`",
+void test("webUrls lists every web URL the text links to, labelled, autolinked or bare, outside code", () => {
+  const found = webUrls(
+    "[docs](https://example.com/d) https://example.com/a_(b) <https://example.com/s> `[c](https://example.com/c)`",
   );
-  assert.deepEqual([...found], ["https://example.com/d"]);
+  assert.deepEqual(
+    [...found],
+    [
+      "https://example.com/d",
+      "https://example.com/a_(b)",
+      "https://example.com/s",
+    ],
+  );
+  assert.ok(
+    found.has(urlKey("https://example.com/a_%28b%29")),
+    "hud's escaped parentheses compare equal",
+  );
 });

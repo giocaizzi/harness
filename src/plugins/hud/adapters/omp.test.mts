@@ -642,7 +642,7 @@ void test("links: hud claims its scheme and points web links at it after its own
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(l.schemes, ["hud-open"]);
   const out = l.draw(
-    "See #3 and [the docs](https://example.com/d), or https://example.org/x.",
+    "See #3 and [the docs](https://example.com/d), or https://example.org/x, and https://github.com/x/y/issues/9 end",
   );
   assert.ok(out);
   const issue = enc("https://github.com/o/r/issues/3");
@@ -658,7 +658,15 @@ void test("links: hud claims its scheme and points web links at it after its own
     "a labelled link the model wrote keeps its destination visible",
   );
   assert.ok(
-    out.includes(`[https://example.org/x](${enc("https://example.org/x")}).`),
+    out.includes(`[https://example.org/x](${enc("https://example.org/x")}),`),
+  );
+  const nine = enc("https://github.com/x/y/issues/9");
+  assert.match(
+    out,
+    new RegExp(
+      `x/y#9\\]\\(${nine}\\) \\(\\[https://github\\.com/x/y/issues/9\\]\\(${nine}\\)\\) end`,
+    ),
+    "a URL the model wrote stays visible after hud's short label",
   );
   assert.doesNotMatch(
     out,

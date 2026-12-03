@@ -482,12 +482,14 @@ void test("links: hud claims its scheme and points web links at it after its own
     const l = linksSetup();
     await new Promise((r) => setTimeout(r, 0));
     assert.deepEqual(l.schemes, ["hud-open"]);
-    const out = l.draw("See #3 and [the docs](https://example.com/d), or https://example.org/x.");
+    const out = l.draw("See #3 and [the docs](https://example.com/d), or https://example.org/x, and https://github.com/x/y/issues/9 end");
     assert.ok(out);
     const issue = enc("https://github.com/o/r/issues/3");
     assert.match(out, new RegExp(`#3\\]\\(${issue}\\)(?! \\()`), "hud's own ref link is clickable and shows no URL");
     assert.ok(out.includes(`[the docs](${enc("https://example.com/d")}) ([https://example.com/d](${enc("https://example.com/d")}))`), "a labelled link the model wrote keeps its destination visible");
-    assert.ok(out.includes(`[https://example.org/x](${enc("https://example.org/x")}).`));
+    assert.ok(out.includes(`[https://example.org/x](${enc("https://example.org/x")}),`));
+    const nine = enc("https://github.com/x/y/issues/9");
+    assert.match(out, new RegExp(`x/y#9\\]\\(${nine}\\) \\(\\[https://github\\.com/x/y/issues/9\\]\\(${nine}\\)\\) end`), "a URL the model wrote stays visible after hud's short label");
     assert.doesNotMatch(out, /\]\(https?:/, "no web link is left to the terminal");
 });
 void test("links: drawn as is while OMP cannot route a pick, or with clickableLinks off", () => {

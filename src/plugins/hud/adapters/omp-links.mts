@@ -6,7 +6,8 @@ import { execFile } from "node:child_process";
 import {
   clickableMarkdown,
   hrefUrl,
-  labelledUrls,
+  urlKey,
+  webUrls,
   openCommand,
 } from "../core/links/clickable.mjs";
 import type { SettingHandle } from "./omp-focus.mjs";
@@ -129,14 +130,15 @@ export function ompLinks(host: LinksHost) {
     },
     /**
      * A drawn reply with its web links on hud's scheme, while OMP can route a pick of one; `original` is the text
-     * before hud's rewrite: a link hud wrote shows only its label, a labelled link the model wrote shows its URL too.
+     * before hud's rewrite: a URL the model wrote stays visible after the label hud or the model gave it, a link hud
+     * made itself (`#3`, a commit) shows only its label.
      */
     render(drawn: string, original: string, enabled: boolean): string {
       if (!claimed || !enabled || ui?.getLinkClicksAvailable?.() !== true)
         return drawn;
-      const shown = labelledUrls(original);
+      const written = webUrls(original);
       return clickableMarkdown(drawn, LINK_SCHEME, {
-        showUrl: (url) => shown.has(url),
+        showUrl: (url) => written.has(urlKey(url)),
       });
     },
     /** `link_activate`: opens the URL a hud-open link carries, validated again; anything else is ignored. */
