@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { branchFacts, evaluateCommand, pureRead, pushFacts, pushScanFacts, refFacts, regenFacts, remoteDeleteFacts, worktreeFacts, } from "./engine.mjs";
 import { rules } from "./rules.mjs";
-const OPEN = new Set();
+const OPEN = new Set(["G66"]);
 const parsedCorpus = JSON.parse(readFileSync(new URL("./corpus.json", import.meta.url), "utf8"));
 const corpus = readCorpus(parsedCorpus);
 // Every directory a `cd` names exists.

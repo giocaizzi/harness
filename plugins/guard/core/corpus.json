@@ -798,5 +798,13 @@
   ["u=$(git remote get-url origin)#readme; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G65","review #487 r6: # right after $( ) continues the word, no comment (r1-r5 denied)"],
   ["echo `pwd`#x; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G65","review #487 r6: # right after a backtick substitution is no comment (r1-r5 denied)"],
   ["echo {#,a}; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G65","review #487 r6: # inside a brace word is no comment (r1-r5 denied)"],
-  ["echo a\\\n#b; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G65","review #487 r6: # after a line continuation is mid-word, no comment (r1-r5 denied)"]
+  ["echo a\\\n#b; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G65","review #487 r6: # after a line continuation is mid-word, no comment (r1-r5 denied)"],
+  ["for i (a b) rm -rf ~/x","ask:rm","G66","review #487 r7: zsh short for (`for x (list) cmd`, run by zsh) is a parse error whose text the resync drops (main asked)"],
+  ["select i (a) git push --force origin main","ask:force","G66","review #487 r7: zsh short select, same drop (main asked)"],
+  ["for i in a; do; git reset --hard HEAD~1; done","ask:reset","G66","review #487 r7: zsh accepts `do;`; unbash errors and the body is dropped (main asked)"],
+  ["if true; then; rm -rf ~/x; fi","ask:rm","G66","review #487 r7: zsh accepts `then;`; the body is dropped (main asked)"],
+  ["if true; then echo; else; gh repo delete o/r --yes; fi","ask:gh-delete","G66","review #487 r7: zsh accepts `else;`; the body is dropped (main asked)"],
+  ["case x in x) ; rm -rf ~/x ;; esac","ask:rm","G66","review #487 r7: zsh accepts `x) ;`; the item body is dropped (main asked)"],
+  ["for i in /tmp/a; do rm -rf $i; cat <<EOF\nx\nEOF\ndone\nrm -rf ~/x","ask:rm","G66","review #487 r7: expandLoops copies the loop body without its heredoc body, so the next line becomes heredoc text in the removal segments (main denied; without the heredoc this head asks)"],
+  ["for i in /tmp/a; do rm -rf $i <<EOF\nx\nEOF\ndone\nrm -rf ~/x","ask:rm","G66","review #487 r7: the same with the heredoc on the rm itself (main asked)"]
 ]
