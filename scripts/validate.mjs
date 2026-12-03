@@ -667,6 +667,24 @@ function checkBuildSync(r) {
         r.ok("all agents in sync");
     }
 }
+function checkVendoredUnbash(r) {
+    r.section("Vendored unbash <-> node_modules");
+    const script = join(REPO_ROOT, "scripts", "vendor_unbash.mjs");
+    const result = spawnSync(process.execPath, [script, "--check"], {
+        cwd: REPO_ROOT,
+        encoding: "utf-8",
+    });
+    if (result.status !== 0) {
+        for (const line of (result.stdout + result.stderr).split(/\r?\n/)) {
+            if (line.trim().length > 0) {
+                r.fail(line);
+            }
+        }
+    }
+    else {
+        r.ok("vendored unbash in sync");
+    }
+}
 function checkPiPackage(r) {
     r.section("pi package (root package.json)");
     const path = join(REPO_ROOT, "package.json");
@@ -933,6 +951,7 @@ function checkTypescriptSync(r) {
 export function run() {
     const r = new Reporter();
     checkTypescriptSync(r);
+    checkVendoredUnbash(r);
     checkNativeValidator(r);
     checkRepoSpecificManifests(r);
     checkMarketplace(r);
