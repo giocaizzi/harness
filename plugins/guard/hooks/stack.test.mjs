@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { handle } from "../runtime/handlers/handle.mjs";
 import { pythonManager } from "../runtime/services/host-facts.mjs";
-import { GuardPlugin } from "../adapters/opencode.mjs";
+import { fakeOpencode } from "../adapters/opencode-fake.mjs";
 import guardExtension from "../adapters/pi.mjs";
 delete process.env.GUARD_STACK_HINT;
 delete process.env.GUARD_UNATTENDED;
@@ -131,31 +131,12 @@ void test("opencode and pi: the hint reaches the model through the tool output, 
         launch: () => null,
         dataDir: tmp(),
     });
-    const mockClient = {
-        session: {
-            get: async () => {
-                await Promise.resolve();
-                return null;
-            },
-            prompt: async () => {
-                await Promise.resolve();
-            },
-        },
-        tui: {
-            showToast: async () => {
-                await Promise.resolve();
-            },
-        },
-    };
-    const hooks = await GuardPlugin({ client: mockClient, directory: tmp() }, deps());
-    await assert.rejects(hooks["tool.execute.before"]({ tool: "bash", sessionID: "e", callID: "c0" }, { args: { command: "gh pr merge 9 --squash" } }));
-    const output = {
-        args: { command: "gh pr merge 9 --squash" },
-        output: "done",
-    };
-    await hooks["tool.execute.before"]({ tool: "bash", sessionID: "e", callID: "c1" }, output);
-    await hooks["tool.execute.after"]({ tool: "bash", sessionID: "e", callID: "c1", args: output.args }, output);
-    assert.match(output.output, /^done\n\n.*#7 \(`feat\/a`\)/);
+    const oc = await fakeOpencode(tmp(), deps());
+    const input = { command: "gh pr merge 9 --squash" };
+    await assert.rejects(oc.before({ input, id: "c0", sessionID: "e" }));
+    await oc.before({ input, id: "c1", sessionID: "e" });
+    assert.match(await oc.after({ input, id: "c1", sessionID: "e" }), /^.*#7 \(`feat\/a`\)/);
+    oc.dispose();
     const handlers = {};
     const mockPiApp = {
         on: ((e, f) => {

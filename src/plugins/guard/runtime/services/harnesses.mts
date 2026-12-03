@@ -48,8 +48,7 @@ export const HARNESS_CONFIGS: Record<HarnessName, HarnessConfig> = {
     readTools: ["read"],
     editTools: ["edit", "write", "create"],
     taskTools: [],
-    supportsNativeAsk: false,
-    requiresAutoApprovalDeny: true,
+    supportsNativeAsk: true,
   },
   omp: {
     name: "omp",
