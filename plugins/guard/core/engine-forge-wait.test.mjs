@@ -260,7 +260,7 @@ void test("forge-wait: many unterminated heredocs stay linear", () => {
     assert.ok(slow <= base * 1.5 + 200, `${String(slow)} ms vs ${String(base)} ms`);
 });
 // G62 (review #487 r6): each unclosed `((` rescans to the end of the command, so 60 KB takes 15-25 s.
-void test("forge-wait: many unclosed arithmetic openers stay linear", { todo: "G62: arith() rescans the rest of the command per opener" }, () => {
+void test("forge-wait: many unclosed arithmetic openers stay linear", () => {
     const time = (command) => {
         const t = performance.now();
         deniedBy(command, rules);
@@ -273,6 +273,19 @@ void test("forge-wait: many unclosed arithmetic openers stay linear", { todo: "G
         const slow = time(opener.repeat(16000 / opener.length));
         assert.ok(slow <= base * 1.5 + 200, `${opener}: ${String(slow)} ms vs ${String(base)} ms`);
     }
+});
+void test("forge-wait: a # that is no comment hides nothing, a real comment hides nothing either", () => {
+    const poll = "while true; do gh pr view 5; sleep 5; done";
+    for (const head of [
+        "u=$(git remote get-url origin)#readme;",
+        "echo `pwd`#x;",
+        "echo {#,a};",
+        "echo a\\\n#b;",
+        "echo a#b;",
+    ])
+        assert.equal(judge(`${head} ${poll}`).action, "deny", head);
+    for (const head of ["echo a # <<EOF", "# <<EOF", "echo a;# <<EOF", "(# x"])
+        assert.equal(judge(`${head}\n${poll}`).action, "deny", head);
 });
 void test("gh event subscription delete asks", () => {
     const d = judge("gh event subscription delete 123");

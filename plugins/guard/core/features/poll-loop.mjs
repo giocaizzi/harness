@@ -1,92 +1,16 @@
-// Hand-made forge waits, read from the command as written (pure: no I/O), in one linear pass over its tokens
-// (`shell-words.mts`). Only a command word counts: `echo gh pr view 5` and `echo sleep 30` run neither. The word may
-// be quoted (`"gh"`, `g"h"`, `\gh`), a path (`/usr/bin/sleep`) or wrapped (`command`, `builtin`, `exec`, `nohup`,
-// `nice`, `env`, `timeout`, `gtimeout`). The payload of `sh -c`, `eval` and `pwsh -Command` is read again.
-// Fail open: a command over CAP characters, or one the scan cannot parse, is no wait.
-import { defined } from "../command/util.mjs";
-import { positions, tokenize } from "./shell-words.mjs";
+// Hand-made forge waits, read from the shared shell reader (pure: no I/O): the AST's loops and the commands the
+// reader scans (`analysis`), with each command's `sh -c`, `eval`, `pwsh -Command`, `watch` and `$( … )` payloads
+// folded in. Only a command word counts: `echo gh pr view 5` and `echo sleep 30` run neither, and quotes, paths and
+// wrappers (`env`, `timeout`, `nohup`, …) are resolved by the reader.
+// Fail open: a command over CAP characters, one the reader cannot parse and any error are no wait.
+// Known limit: PowerShell loops (`foreach`, `while`, `for`, `do … until`), which the bash parser cannot read, are
+// taken to run from their keyword to the end of the command (the closing brace is not looked for).
+import { analysis } from "../command/analysis.mjs";
+import { parseShell } from "../shell/parse.mjs";
+import { commandWords, wrapped } from "../shell/wrappers.mjs";
+import { forEachChild } from "../vendor/unbash/parser.mjs";
 export const CAP = 64 * 1024;
-const WRAPPERS = new Set([
-    "command",
-    "builtin",
-    "exec",
-    "nohup",
-    "nice",
-    "env",
-    "timeout",
-    "gtimeout",
-]);
 const base = (w) => w.slice(w.lastIndexOf("/") + 1).toLowerCase();
-const word = (toks, i) => {
-    const tk = toks[i];
-    return tk && !tk.sep ? tk : undefined;
-};
-// The index after a wrapper's own options (and `timeout`'s duration), or -1 when it only looks something up.
-function skipWrapper(toks, from, wrapper) {
-    // Options that take the next word as their value.
-    const valued = new Set(wrapper === "env"
-        ? ["-u", "-C", "-S"]
-        : wrapper === "nice"
-            ? ["-n"]
-            : wrapper.endsWith("timeout")
-                ? ["-k", "-s"]
-                : []);
-    let j = from;
-    for (let tk = word(toks, j); tk; tk = word(toks, j)) {
-        if (wrapper === "command" && /^-[vV]$/.test(tk.w))
-            return -1;
-        if (tk.w.startsWith("-") && tk.w !== "-")
-            j += valued.has(tk.w) ? 2 : 1;
-        else if (wrapper === "env" && tk.w.includes("="))
-            j++;
-        else
-            break;
-    }
-    return wrapper.endsWith("timeout") ? j + 1 : j;
-}
-// A leading `VAR=value` word sets a variable for the command after it, as `env VAR=value` does.
-const ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/;
-// The index after an assignment word at `j`: a value with `$( … )` or backticks inside double quotes is several
-// tokens (its code stays live), then the word's rest.
-function pastAssign(toks, j) {
-    let k = j + 1;
-    while (toks[k]?.sub === 1) {
-        let open = 0;
-        for (; k < toks.length; k++) {
-            const s = toks[k]?.sub;
-            if (s === 1)
-                open++;
-            else if (s === 2 && --open === 0) {
-                k++;
-                break;
-            }
-        }
-        if (word(toks, k))
-            k++;
-    }
-    return k;
-}
-// The command word a command runs, past its assignments and wrappers: an index, or -1.
-function resolve(toks, from) {
-    let j = from;
-    for (let tk = word(toks, j); tk; tk = word(toks, j)) {
-        if (ASSIGN.test(tk.w)) {
-            j = pastAssign(toks, j);
-            continue;
-        }
-        const b = base(tk.w);
-        if (!WRAPPERS.has(b))
-            return j;
-        j = skipWrapper(toks, j + 1, b);
-    }
-    return -1;
-}
-const args = (toks, from) => {
-    const out = [];
-    for (let i = from; i < toks.length && !toks[i]?.sep; i++)
-        out.push(defined(toks[i]).w);
-    return out;
-};
 // A forge read: `gh pr view|checks|status`, `gh run view|list`, `gh api` on pulls, actions/runs, check-runs,
 // commits/<x>/status, or graphql unless the call holds a mutation (a write, quoted or not).
 function isRead(words) {
@@ -106,165 +30,128 @@ function isRead(words) {
         (/\bgraphql\b/.test(all) && !/mutation/i.test(all)));
 }
 const SLEEPS = new Set(["sleep", "start-sleep"]);
-const BASH_SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
-const PS_SHELLS = new Set(["pwsh", "powershell", "pwsh.exe", "powershell.exe"]);
-const WATCH_VALUE = new Set(["-n", "--interval"]);
-const BASH_C = /^-[a-z]*c$/;
-const PS_C = /^-(?:c|command)$/i;
-// The quoted payloads a command runs: `sh -c [--] '…'`, `eval '…'`, `pwsh -Command "…"`.
-function payloadsOf(toks, j, b) {
-    const out = [];
-    if (b === "eval") {
-        for (let k = j + 1; word(toks, k); k++) {
-            const q = toks[k]?.q;
-            if (q !== undefined)
-                out.push(q);
-        }
-        return out;
+const LOOPS = new Set(["While", "For", "Select", "ArithmeticFor"]);
+const PS_LOOPS = new Set(["foreach", "while", "for", "do", "until"]);
+const MAX_DEPTH = 3;
+// A sleep of 10 seconds or more: `10`, `10s`, `1m`, `0.5h`, `1d` (what `sleepRead` waits for; a loop needs no length).
+const LONG_SLEEP = /^(?:\d{2,}(?:\.\d+)?[smhd]?|[1-9](?:\.\d+)?[mhd]|0?\.[2-9]\d*m|0?\.\d+[hd])$/;
+// The command a command runs, past assignments and wrappers (`builtin` too, which the shared reader leaves).
+function runWords(words) {
+    let w = commandWords(words);
+    while (w[0] && base(w[0].val) === "builtin")
+        w = commandWords(w.slice(1));
+    return w;
+}
+// Whether a sorted list holds a position in [from, to].
+function holdsAny(sorted, from, to) {
+    let lo = 0;
+    let hi = sorted.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if ((sorted[mid] ?? 0) < from)
+            lo = mid + 1;
+        else
+            hi = mid;
     }
-    const ps = PS_SHELLS.has(b);
-    if (!ps && !BASH_SHELLS.has(b))
-        return out;
-    for (let k = j + 1; word(toks, k); k++) {
-        if (!(ps ? PS_C : BASH_C).test(toks[k]?.w ?? ""))
+    return lo < sorted.length && (sorted[lo] ?? 0) <= to;
+}
+// The ranges of `src` that loop: bash loops from the AST, PowerShell's from their keyword to the end.
+function loopRanges(src, a) {
+    const ranges = [];
+    const parsed = parseShell(src);
+    if (!parsed)
+        return ranges;
+    const walk = (node, offset) => {
+        if (node.type === "Word")
+            return;
+        if (LOOPS.has(node.type))
+            ranges.push([
+                offset + node.pos,
+                node.end > node.pos ? offset + node.end : src.length,
+            ]);
+        forEachChild(node, (child) => {
+            walk(child, offset);
+        });
+    };
+    for (const { offset, script } of parsed.fragments)
+        walk(script, offset);
+    for (const { pos, text } of parsed.skipped)
+        if (PS_LOOPS.has(text.toLowerCase()))
+            ranges.push([pos, src.length]);
+    for (const c of a.commands) {
+        const first = c.words[0];
+        if (!c.keyword && first && PS_LOOPS.has(first.val.toLowerCase()))
+            ranges.push([c.start, src.length]);
+    }
+    return ranges;
+}
+function level(src, a, depth) {
+    const out = {
+        poll: false,
+        watch: false,
+        read: false,
+        sleep: false,
+        long: false,
+    };
+    const facts = [];
+    for (const c of a.commands) {
+        if (c.keyword)
             continue;
-        const n = word(toks, k + 1)?.w === "--" ? k + 2 : k + 1;
-        const q = word(toks, n)?.q;
-        // PowerShell's escape is the backtick (`$ is $).
-        if (q !== undefined)
-            out.push(ps ? q.replace(/`([\s\S])/g, "$1") : q);
+        const fact = { pos: c.start, read: false, sleep: false };
+        const words = runWords(c.words);
+        const name = base(words[0]?.val ?? "");
+        if (SLEEPS.has(name)) {
+            fact.sleep = true;
+            out.long ||= LONG_SLEEP.test(words[1]?.val ?? "");
+        }
+        else if (name === "gh" && isRead(words.slice(1).map((w) => w.val)))
+            fact.read = true;
+        const watching = wrapped(c.words).heads.some((h) => base(c.words[h]?.val ?? "") === "watch");
+        for (const p of c.payloads) {
+            if (p.remote || (p.kind !== "subst" && p.kind !== "shell"))
+                continue;
+            if (depth >= MAX_DEPTH)
+                continue;
+            const inner = level(p.text, p.analysis, depth + 1);
+            out.poll ||= inner.poll;
+            out.watch ||= inner.watch;
+            out.long ||= inner.long;
+            if (watching)
+                out.watch ||= inner.read;
+            else
+                fact.read ||= inner.read;
+            fact.sleep ||= inner.sleep;
+        }
+        out.read ||= fact.read;
+        out.sleep ||= fact.sleep;
+        facts.push(fact);
+    }
+    if (!out.poll && out.read && out.sleep) {
+        const at = (pick) => facts
+            .filter(pick)
+            .map((f) => f.pos)
+            .sort((x, y) => x - y);
+        const sleeps = at((f) => f.sleep);
+        const reads = at((f) => f.read);
+        out.poll = loopRanges(src, a).some(([from, to]) => holdsAny(sleeps, from, to) && holdsAny(reads, from, to));
     }
     return out;
 }
-// `watch [options] <command>`: the command's words, quoted or not.
-function watchTail(toks, j) {
-    let k = j + 1;
-    while (word(toks, k)?.w.startsWith("-"))
-        k += WATCH_VALUE.has(toks[k]?.w ?? "") ? 2 : 1;
-    const tail = [];
-    for (let tk = word(toks, k); tk; tk = word(toks, ++k))
-        tail.push(tk.q ?? tk.w);
-    return tail.join(" ");
-}
-// Matching `(`/`)` and `{`/`}` token indexes (-1: none).
-function pairs(toks) {
-    const pair = new Int32Array(toks.length).fill(-1);
-    const parens = [];
-    const braces = [];
-    toks.forEach((tk, i) => {
-        if (!tk.sep)
-            return;
-        const open = tk.t === "(" ? parens : tk.t === "{" ? braces : undefined;
-        if (open)
-            open.push(i);
-        const stack = tk.t === ")" ? parens : tk.t === "}" ? braces : undefined;
-        const o = stack?.pop();
-        if (o !== undefined) {
-            pair[o] = i;
-            pair[i] = o;
-        }
-    });
-    return pair;
-}
-const BASH_LOOPS = new Set(["while", "until", "for", "select"]);
-const PS_LOOPS = new Set(["foreach", "while", "for"]);
-function analyze(src, depth) {
-    const toks = tokenize(src);
-    const cmd = positions(toks);
-    const n = toks.length;
-    const sleeps = new Int32Array(n + 1);
-    const reads = new Int32Array(n + 1);
-    const found = { poll: false, watch: false, read: false, sleep: false };
-    const nested = (payload) => depth < 3 ? analyze(payload, depth + 1) : undefined;
-    const merge = (f) => {
-        found.poll ||= f?.poll ?? false;
-        found.watch ||= f?.watch ?? false;
-        found.read ||= f?.read ?? false;
-        found.sleep ||= f?.sleep ?? false;
-    };
-    toks.forEach((tk, i) => {
-        let sleep = 0;
-        let read = 0;
-        const j = cmd[i] ? resolve(toks, i) : -1;
-        if (j >= 0) {
-            const b = base(defined(toks[j]).w);
-            if (SLEEPS.has(b))
-                sleep = 1;
-            else if (b === "gh" && isRead(args(toks, j + 1)))
-                read = 1;
-            else if (b === "watch") {
-                const inner = nested(watchTail(toks, j));
-                found.watch ||= inner?.read ?? false;
-            }
-            else
-                for (const p of payloadsOf(toks, j, b))
-                    merge(nested(p));
-        }
-        sleeps[i + 1] = defined(sleeps[i]) + sleep;
-        reads[i + 1] = defined(reads[i]) + read;
-    });
-    found.read ||= defined(reads[n]) > 0;
-    found.sleep ||= defined(sleeps[n]) > 0;
-    const holds = (from, to) => defined(sleeps[to + 1]) > defined(sleeps[from]) &&
-        defined(reads[to + 1]) > defined(reads[from]);
-    const pair = pairs(toks);
-    const end = (open) => (pair[open] ?? -1) >= 0 ? defined(pair[open]) : n - 1;
-    const skipNewlines = (from) => {
-        let i = from;
-        while (toks[i]?.t === "\n")
-            i++;
-        return i;
-    };
-    // `while|until|for|foreach (…)` then a `{` block is PowerShell's; otherwise the parens are a bash subshell.
-    const psBlock = (i) => {
-        if (toks[i + 1]?.t !== "(")
-            return -1;
-        const block = skipNewlines(end(i + 1) + 1);
-        return toks[block]?.t === "{" ? block : -1;
-    };
-    let bashDepth = 0;
-    let outer = 0;
-    for (let i = 0; i < n && !found.poll; i++) {
-        if (!cmd[i])
-            continue;
-        const t = defined(toks[i]).t;
-        const lower = t.toLowerCase();
-        const block = PS_LOOPS.has(lower) ? psBlock(i) : -1;
-        if (block >= 0) {
-            found.poll = holds(i, end(block));
-        }
-        else if (lower === "do" && toks[skipNewlines(i + 1)]?.t === "{") {
-            // PowerShell `do { … } until|while (…)`.
-            const open = skipNewlines(i + 1);
-            const tail = skipNewlines(end(open) + 1);
-            const l = toks[tail]?.t.toLowerCase();
-            if ((l === "until" || l === "while") && toks[tail + 1]?.t === "(")
-                found.poll = holds(i, end(tail + 1));
-        }
-        else if (BASH_LOOPS.has(t)) {
-            if (bashDepth++ === 0)
-                outer = i;
-        }
-        else if (t === "done" && bashDepth > 0 && --bashDepth === 0) {
-            found.poll = holds(outer, i);
-        }
-    }
-    return found;
-}
-// A command the scan reads: not over the cap, and the scan itself never fails it.
+// A command the reader reads: not over the cap, and the reading never fails it.
 const check = (command, pick) => {
     if (command.length > CAP)
         return false;
     try {
-        return pick(analyze(command, 0));
+        const a = analysis(command);
+        return a.commands.length > 0 && pick(level(command, a, 0));
     }
     catch {
         return false;
     }
 };
-// A loop that sleeps and reads the forge, both inside it (its condition or body, up to its `done` or closing brace).
-export const pollLoop = (command) => check(command, (f) => f.poll);
+// A loop that sleeps and reads the forge, both inside it (its condition or body, up to its end).
+export const pollLoop = (command) => check(command, (l) => l.poll);
 // `watch` re-running a forge read, the read quoted or not.
-export const watchRead = (command) => check(command, (f) => f.watch);
-// A sleep command and a forge read command, anywhere in the command.
-export const sleepRead = (command) => check(command, (f) => f.sleep && f.read);
+export const watchRead = (command) => check(command, (l) => l.watch);
+// A sleep of 10 seconds or more and a forge read command, anywhere in the command.
+export const sleepRead = (command) => check(command, (l) => l.long && l.read);

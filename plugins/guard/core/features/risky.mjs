@@ -3,7 +3,6 @@ import { gitPlain, matchable, pipelines } from "../command/analysis.mjs";
 import { NO_TARGET, REMOTE_DIR, UNKNOWN_DIR, segments, } from "../command/segments.mjs";
 import { REMOVAL, branchTargets, plainArgs, removalTargets, safeBranchDelete, safeRefDelete, safeRemoteDelete, safeRemoval, } from "./deletes.mjs";
 import { CAP, sleepRead, pollLoop, watchRead } from "./poll-loop.mjs";
-import { withoutBodies } from "./shell-words.mjs";
 import { leaseCurrent, leaseProtected, leaseTargets } from "./lease-push.mjs";
 // A `pipeline` rule fires on one pipeline whose code matches, whose text matches `raw` and not `unless`. A `help` rule
 // leaves out a secret CLI that only prints its usage (`bws secret get --help`, `op help`, `gh auth token -h`): the help
@@ -40,16 +39,11 @@ const CHECKS = {
     "watch-read": watchRead,
     "sleep-read": sleepRead,
 };
-// A rule with a `check` prefilters on the command with its quotes and escapes removed too (`'gh'`, `"sleep"`): the
-// check reads the words itself.
+// A rule with a `check` is decided by the check alone: it reads the command's words itself.
 const denyHit = (r, command) => {
-    const re = new RegExp(r.match, "i");
     return r.check
-        ? command.length <= CAP &&
-            (re.test(matchable(command)) ||
-                re.test(withoutBodies(command).replace(/["'\\]/g, ""))) &&
-            CHECKS[r.check](command)
-        : re.test(matchable(command));
+        ? command.length <= CAP && CHECKS[r.check](command)
+        : new RegExp(r.match, "i").test(matchable(command));
 };
 // The deny rule a command hits, so adapters gather repo facts (the Python manager) only when one applies.
 export const deniedBy = (command, rules, toggles = {}) => (rules.deny ?? [])
