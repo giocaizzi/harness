@@ -88,7 +88,7 @@ export function ompLinks(host) {
             if (!claimed || !enabled || !mouseOff || told)
                 return;
             told = true;
-            ui?.notify?.(`hud: links open on a click with ${MOUSE} on: omp config set ${MOUSE} true (the link-hint key picks them without it).`, "info");
+            ui?.notify?.(`hud: ${MOUSE} is off, so links open on a click only in fullscreen; for inline too: omp config set ${MOUSE} true (the link-hint key, Alt+O, picks them either way).`, "info");
         },
         /**
          * A drawn reply with its web links on hud's scheme, while OMP can route a pick of one; `original` is the text

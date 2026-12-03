@@ -123,7 +123,7 @@ export function ompLinks(host: LinksHost) {
       if (!claimed || !enabled || !mouseOff || told) return;
       told = true;
       ui?.notify?.(
-        `hud: links open on a click with ${MOUSE} on: omp config set ${MOUSE} true (the link-hint key picks them without it).`,
+        `hud: ${MOUSE} is off, so links open on a click only in fullscreen; for inline too: omp config set ${MOUSE} true (the link-hint key, Alt+O, picks them either way).`,
         "info",
       );
     },
