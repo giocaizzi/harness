@@ -6,7 +6,8 @@
 // Claude delivery covers it (validate.mjs checks its format rules). Usage: node scripts/parity.mjs
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { plan } from "./install.mjs";
 import { loadAgents } from "../plugins/dev-tools/pi/agents.mjs";
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -247,7 +248,7 @@ export function skillGaps({ agents }) {
     }
     return found;
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
     const inv = inventory();
     const found = [
         ...gaps(inv, deliveries()),

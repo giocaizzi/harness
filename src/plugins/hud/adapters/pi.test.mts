@@ -113,6 +113,7 @@ void test("message_end rewrites the reply once the repo is read; without a UI th
         return links;
       },
       options: {},
+      env: {},
       facts,
     },
   );
@@ -181,6 +182,7 @@ void test("before_agent_start adds the rule for references of other repositories
         };
       },
       options: {},
+      env: {},
     },
   );
   const e: Record<string, unknown> = { systemPromptOptions: {} };
@@ -244,6 +246,7 @@ void test("/refresh-refs makes the next reply look its references up again", asy
         return true;
       },
       options: {},
+      env: {},
       facts,
     },
   );

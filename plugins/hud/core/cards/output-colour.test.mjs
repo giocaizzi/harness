@@ -31,7 +31,7 @@ const build = (outputColor, size) => {
 };
 for (const size of [80, 150]) {
     void test(`colour output draws the same text as plain output at ${String(size)} cells`, () => {
-        const on = build(true, size);
+        const on = build("full", size);
         const off = build(false, size);
         assert.deepEqual(on.map(plain), off.map(plain));
         for (const l of on)
@@ -61,7 +61,11 @@ for (const size of [80, 150]) {
 void test("colour survives the cut without leaking", () => {
     const draw = (out) => {
         const c2 = { ...call, output: { stdout: out, stderr: "" } };
-        const d = describe(c2, { cwd: "/repo", glyphs: marks, outputColor: true });
+        const d = describe(c2, {
+            cwd: "/repo",
+            glyphs: marks,
+            outputColor: "full",
+        });
         assert.ok(d);
         const c = card(d, c2, cardSettings({ toolCardRows: 1 }), marks);
         return c.sections[1]?.rows ?? [];

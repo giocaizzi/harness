@@ -11,6 +11,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rm
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { codexRules } from "../plugins/guard/core/engine.mjs";
 import { rules } from "../plugins/guard/core/rules.mjs";
 import { antigravityHooks } from "../plugins/guard/runtime/services/describe.mjs";
@@ -99,10 +100,12 @@ export function plan(harness) {
     }
     throw new Error(`unknown harness ${harness}: codex, opencode or antigravity`);
 }
-// Before opencode 2, install.mjs listed hud's TUI plugin in tui.json; opencode 2 finds it in plugins/ instead. The old
-// entry is taken out, the rest of the file left alone; a tui.json that is not plain JSON (comments) is not touched.
-export function dropOldTuiPlugin(dir) {
-    const file = join(dir, "tui.json");
+// Before opencode 2, install.mjs listed hud's TUI plugin in tui.json (`plugin`); opencode 2 finds it in plugins/ instead
+// and, on its first start without a cli.json, migrates tui.json into cli.json (`plugins`: a string, or an object with a
+// `package`). The old entry is taken out of both, the rest of each file left alone; a file that is not plain JSON
+// (comments) is not touched, and neither file is ever created (a cli.json would stop opencode's one-time migration).
+const OLD_HUD_ENTRY = "/plugins/hud/hooks/opencode-tui.mjs";
+function dropHudEntry(file, key) {
     let config;
     try {
         config = JSON.parse(readFileSync(file, "utf8"));
@@ -110,13 +113,26 @@ export function dropOldTuiPlugin(dir) {
     catch {
         return;
     }
-    const plugin = config?.plugin;
-    if (!Array.isArray(plugin))
+    if (typeof config !== "object" || config === null || Array.isArray(config))
         return;
-    const kept = plugin.filter((p) => !String(Array.isArray(p) ? p[0] : p).endsWith("/plugins/hud/hooks/opencode-tui.mjs"));
-    if (kept.length === plugin.length)
+    const entries = config[key];
+    if (!Array.isArray(entries))
         return;
-    writeFileSync(file, JSON.stringify({ ...config, plugin: kept }, null, 2) + "\n");
+    const kept = entries.filter((entry) => {
+        const spec = typeof entry === "object" && entry !== null && !Array.isArray(entry)
+            ? entry.package
+            : Array.isArray(entry)
+                ? entry[0]
+                : entry;
+        return !(typeof spec === "string" && spec.endsWith(OLD_HUD_ENTRY));
+    });
+    if (kept.length === entries.length)
+        return;
+    writeFileSync(file, JSON.stringify({ ...config, [key]: kept }, null, 2) + "\n");
+}
+export function dropOldTuiPlugin(dir) {
+    dropHudEntry(join(dir, "tui.json"), "plugin");
+    dropHudEntry(join(dir, "cli.json"), "plugins");
 }
 const isInside = (root, path) => {
     const rel = relative(root, path);
@@ -170,7 +186,7 @@ export function install(harness, dir = targetDir(harness)) {
         dropOldTuiPlugin(dir);
     return now.map((rel) => relative(process.cwd(), join(dir, rel)));
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
     const harnesses = process.argv.slice(2);
     if (!harnesses.length) {
         console.error("usage: node scripts/install.mjs codex|opencode|antigravity [...]");

@@ -9,6 +9,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 function findRepoRoot(startDir) {
     let cur = startDir;
     while (cur !== dirname(cur)) {
@@ -558,7 +559,7 @@ async function main(argv) {
         console.error(`Eval stubs written under ${evals}`);
     }
 }
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
     main(process.argv.slice(2)).catch((e) => {
         const msg = e instanceof Error ? e.message : typeof e === "string" ? e : "";
         console.error(msg);

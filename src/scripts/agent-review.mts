@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 
 function findRepoRoot(startDir: string): string {
   let cur = startDir;
@@ -804,7 +805,7 @@ async function main(argv: string[]): Promise<void> {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((e: unknown) => {
     const msg = e instanceof Error ? e.message : typeof e === "string" ? e : "";
     console.error(msg);

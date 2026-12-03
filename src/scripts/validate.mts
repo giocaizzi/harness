@@ -33,8 +33,8 @@
  *  13. Every eval case (plugins/<plugin>/evals/<case>/case.yaml) parses as YAML.
  *  14. OMP loads executable integrations from each plugin's own package.json `omp.extensions`: the guard, hud and
  *      sounds manifests name existing files inside the plugin, and no root `plugin.json` exists.
- *  15. No committed skill, agent, doc, README or AGENTS.md text holds a resolved plugin install path: scripts are
- *      named `${CLAUDE_PLUGIN_ROOT}/...`, which the harness renders per session.
+ *  15. No committed skill, agent, hook entry, doc, README (a plugin's included) or AGENTS.md text holds a resolved
+ *      plugin install path: scripts are named `${CLAUDE_PLUGIN_ROOT}/...`, which the harness renders per session.
  */
 
 import { spawnSync } from "node:child_process";
@@ -49,7 +49,8 @@ import {
 import os from "node:os";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import process from "node:process";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.mjs";
 import YAML from "yaml";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -968,6 +969,11 @@ const RESOLVED_PATH_PATTERNS: [string, RegExp][] = [
     /plugins\/cache\/[^\s`'"<>)]*\d+\.\d+\.\d+/,
   ],
   ["Claude plugin cache path", /~\/\.claude\/plugins\/cache\//],
+  [
+    "Codex plugin cache path",
+    /(?:\$\{?CODEX_HOME\}?|~\/\.codex)\/plugins\/cache\//,
+  ],
+  ["OMP plugin cache path", /~\/\.omp\/(?:[^\s`'"<>)]*\/)?plugins\/cache\//],
   ["installed-plugins path", /installed-plugins\//],
 ];
 
@@ -997,7 +1003,16 @@ export function resolvedPathErrors(root: string): string[] {
           join(plugins, entry.name, "agents"),
           (p) => extname(p) === ".md",
         ),
+        // The hook entries and hooks files; their tests may hold such a path as a fixture.
+        ...findFilesRecursive(
+          join(plugins, entry.name, "hooks"),
+          (p) =>
+            [".json", ".mjs", ".md"].includes(extname(p)) &&
+            !p.includes(".test."),
+        ),
       );
+      const readme = join(plugins, entry.name, "README.md");
+      if (existsSync(readme)) paths.push(readme);
     }
   }
   paths.push(
@@ -1150,7 +1165,7 @@ export function main(): void {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
   try {
     main();
   } catch (e: unknown) {

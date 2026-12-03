@@ -3,10 +3,9 @@
 // `node mesh.mjs <Event> [--harness=<name>]` reads the payload on stdin and answers on stdout. It never fails: a hook
 // that exits non-zero can block a turn, and the mesh is never worth that.
 
-import { pathToFileURL } from "node:url";
-
 import { handleCommand, harnessOf } from "../adapters/command.mjs";
 import { openMesh } from "../runtime/create.mjs";
+import { isMain } from "../runtime/is-main.mjs";
 import { readPayload } from "../runtime/stdin.mjs";
 
 async function main(): Promise<void> {
@@ -34,7 +33,6 @@ async function main(): Promise<void> {
   }
 }
 
-const entry = process.argv[1];
-if (entry !== undefined && import.meta.url === pathToFileURL(entry).href) {
+if (isMain(import.meta.url, process.argv[1])) {
   await main();
 }

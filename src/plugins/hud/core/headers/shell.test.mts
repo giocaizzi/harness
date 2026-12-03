@@ -58,7 +58,7 @@ void test("outputColor colours stdout, and stderr over the error tone; absent ke
   };
   const rowsOf = (c: DescribeContext) =>
     describe(call, c)?.sections.at(1)?.rows ?? [];
-  const on = rowsOf({ ...ctx, outputColor: true });
+  const on = rowsOf({ ...ctx, outputColor: "ansi16" });
   assert.deepEqual(on.at(0), [
     { text: "red", fg: "ansi256(1)" },
     { text: " ok" },

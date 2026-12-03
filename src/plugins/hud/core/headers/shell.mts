@@ -42,7 +42,7 @@ export function bash(
       ];
   }
   const sections: Section[] = [{ rows: head, keep: "head" }];
-  const colour = ctx.outputColor === true;
+  const colour = ctx.outputColor ?? false;
   const out: Line[] = [
     ...textRows(text(call.output, "stdout") ?? "", undefined, colour),
     ...textRows(text(call.output, "stderr") ?? "", "error", colour),

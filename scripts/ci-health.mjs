@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CI health: run volume, run time, queueing, re-runs and workflow hygiene, for the repos you merged a PR into (all
 // owners, every authenticated host). A repo with a failed or truncated query is counted as partial, never read as zeros. Aggregates only; --repos adds a per-repo table for local reading. Runbook: docs/agent-review.md.
-import { pathToFileURL } from "node:url";
+import { isMain } from "./is-main.mjs";
 import { parseRange, ghRunner, hosts, isRecord, parseJsonSafe, } from "./pr-graph.mjs";
 export { isRecord, parseJsonSafe };
 const DAY = 86400000;
@@ -993,7 +993,7 @@ export async function main(argv, runner = includeRunner, now = Date.now()) {
 export async function run(argv = process.argv.slice(2), runner = includeRunner, now = Date.now()) {
     await main(argv, runner, now);
 }
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+if (isMain(import.meta.url, process.argv[1])) {
     run().catch((e) => {
         console.error(errorLine(e));
         process.exit(1);

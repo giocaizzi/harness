@@ -1,7 +1,7 @@
 // The card of any tool with no header of its own: its name, what its input asks (one dim row) and its output.
 import { isRecord } from "../look/record.mjs";
 import type { PathStyle } from "../headers/settings.mjs";
-import { colourRows } from "../look/sgr.mjs";
+import { colourRows, type OutputPalette } from "../look/sgr.mjs";
 import { rows } from "../look/text.mjs";
 import type {
   Described,
@@ -19,8 +19,8 @@ export interface DescribeContext {
   readonly home?: string | null;
   readonly commandMeta?: boolean;
   readonly pathStyle?: PathStyle;
-  // Keep the SGR colours of a command's output (look/sgr.mts); absent, the output is plain.
-  readonly outputColor?: boolean;
+  // Keep the SGR colours of a command's output in this palette (look/sgr.mts); absent or false, the output is plain.
+  readonly outputColor?: OutputPalette | false;
 }
 
 // The input fields that say what a call is about, in the order they are tried.
@@ -56,12 +56,16 @@ function intentOf(input: unknown): string {
   return text.length > JSON_MAX ? `${text.slice(0, JSON_MAX - 1)}…` : text;
 }
 
-const toLines = (text: string, tone?: "error", colour = false): Line[] =>
+const toLines = (
+  text: string,
+  tone?: "error",
+  colour: OutputPalette | false = false,
+): Line[] =>
   colour
-    ? colourRows(text, tone)
+    ? colourRows(text, tone, colour)
     : rows(text).map((t) => [tone ? { text: t, tone } : { text: t }]);
 
-function outputRows(output: unknown, colour: boolean): Line[] {
+function outputRows(output: unknown, colour: OutputPalette | false): Line[] {
   if (typeof output === "string") return toLines(output, undefined, colour);
   if (
     isRecord(output) &&
@@ -92,7 +96,7 @@ export function generic(call: ToolCall, ctx: DescribeContext): Described {
   if (call.output !== undefined) {
     sections.push({
       label: "Output",
-      rows: outputRows(call.output, ctx.outputColor === true),
+      rows: outputRows(call.output, ctx.outputColor ?? false),
       keep: "tail",
     });
   }

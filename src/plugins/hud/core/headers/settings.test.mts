@@ -7,7 +7,7 @@ void test("defaults: headers, command annotations and repo paths on", () => {
     enabled: true,
     commandMeta: true,
     pathStyle: "repo",
-    outputColor: true,
+    outputColor: "ansi16",
   });
 });
 
@@ -28,6 +28,15 @@ void test("valid values are kept", () => {
   );
 });
 
+void test("toolOutputColor: on, full and off, and the 0.18 booleans", () => {
+  const of = (v: unknown) => headerSettings({ toolOutputColor: v }).outputColor;
+  assert.equal(of("on"), "ansi16");
+  assert.equal(of("full"), "full");
+  assert.equal(of("off"), false);
+  assert.equal(of(true), "ansi16");
+  assert.equal(of(false), false);
+});
+
 void test("wrong types fall back", () => {
   assert.deepEqual(
     headerSettings({
@@ -36,6 +45,11 @@ void test("wrong types fall back", () => {
       toolPathStyle: "absolute",
       toolOutputColor: "yes",
     }),
-    { enabled: true, commandMeta: true, pathStyle: "repo", outputColor: true },
+    {
+      enabled: true,
+      commandMeta: true,
+      pathStyle: "repo",
+      outputColor: "ansi16",
+    },
   );
 });

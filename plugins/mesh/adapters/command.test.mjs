@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { antigravityHooks } from "../core/antigravity.mjs";
+import { antigravityHooks, MAX_STOP_CONTINUES } from "../core/antigravity.mjs";
 import { deriveSessionId } from "../core/ids.mjs";
 import { enroll, rig } from "../runtime/testkit.mjs";
 import { eventOf, handleCommand } from "./command.mjs";
@@ -94,8 +94,36 @@ void test("Antigravity: PreToolUse enrols and never answers (no allow that could
     assert.match(stop.reason, /hello agy/);
     r.cleanup();
 });
+void test("Antigravity: SessionStart enrols and says nothing", () => {
+    const r = rig();
+    const h = host(r);
+    const start = { conversationId: "conv-s", cwd: "/work/app" };
+    assert.equal(handleCommand(h, "antigravity", "SessionStart", start), "");
+    assert.equal(r.mesh.hasSession(deriveSessionId("antigravity", "conv-s")), true);
+    r.cleanup();
+});
+void test("Antigravity: a continuation past the cap stops and leaves the mail for a later turn", () => {
+    const r = rig();
+    const h = host(r);
+    const base = { conversationId: "conv-c", cwd: "/work/app" };
+    handleCommand(h, "antigravity", "SessionStart", base);
+    const id = deriveSessionId("antigravity", "conv-c");
+    enroll(r, { id: "omp-b" });
+    const stop = (executionNum) => handleCommand(h, "antigravity", "Stop", {
+        ...base,
+        executionNum,
+        continuationActive: executionNum > 0,
+    });
+    r.mesh.send("omp-b", id, "one");
+    assert.match(stop(MAX_STOP_CONTINUES - 1), /"continue"/);
+    r.mesh.send("omp-b", id, "two");
+    assert.equal(stop(MAX_STOP_CONTINUES), "");
+    assert.match(stop(0), /two/, "the held mail arrives at the next turn's end");
+    r.cleanup();
+});
 void test("the Antigravity hook group names the installed script", () => {
     const hooks = antigravityHooks("/p/mesh");
+    assert.equal(hooks.SessionStart[0]?.command, 'node "/p/mesh/hooks/mesh.mjs" SessionStart --harness=antigravity');
     assert.equal(hooks.PreToolUse[0]?.hooks[0]?.command, 'node "/p/mesh/hooks/mesh.mjs" PreToolUse --harness=antigravity');
     assert.equal(hooks.Stop[0]?.command, 'node "/p/mesh/hooks/mesh.mjs" Stop --harness=antigravity');
 });
