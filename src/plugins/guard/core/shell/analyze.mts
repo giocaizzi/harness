@@ -1,4 +1,4 @@
-import { DECODERS, basename, scan } from "./scan.mjs";
+import { DECODERS, basename, scanResult } from "./scan.mjs";
 import { commandWords } from "./wrappers.mjs";
 import { payloadsOf } from "./payloads.mjs";
 import type { ShellAnalysis, UnitContext, CommandUnit } from "../types.mjs";
@@ -6,7 +6,8 @@ import { MAX_SHELL_DEPTH } from "../constants.mjs";
 
 /** Analyze a shell command recursively up to `MAX_SHELL_DEPTH` payload levels. */
 export function analyze(src: string, depth = 0): ShellAnalysis {
-  const commands = scan(src);
+  const commands = scanResult(src);
+  if (!commands) return { commands: [], opaque: true };
   let opaque = false;
   commands.forEach((cmd, i) => {
     const prev = cmd.sep === "|" || cmd.sep === "|&" ? commands[i - 1] : null;
@@ -45,9 +46,7 @@ export function units(
   },
 ): CommandUnit[] {
   const out: CommandUnit[] = [];
-  const siblings = analysis.commands.filter(
-    (c) => !/^(?:do|done|then|fi|else|esac|\{|\})?$/.test(c.code.trim()),
-  ).length;
+  const siblings = analysis.commands.filter((c) => !c.keyword).length;
   for (const cmd of analysis.commands) {
     out.push({ cmd, ...ctx, siblings });
     for (const p of cmd.payloads) {

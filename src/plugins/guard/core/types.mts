@@ -102,6 +102,8 @@ export interface ScannedCommand {
   decoder?: boolean;
   end: number;
   heredocs: string[];
+  /** A keyword of a compound command (`do`, `fi`, `{`, a `for` header…), not a command that runs. */
+  keyword?: true;
   payloads: AnalyzedPayload[];
   raw: string;
   redirs: ShellWord[];
