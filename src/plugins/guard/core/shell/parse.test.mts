@@ -87,3 +87,22 @@ void test("pos + offset indexes the command in the original string", () => {
 void test("memo returns the same object for the same string", () => {
   assert.equal(parseShell("echo memo"), parseShell("echo memo"));
 });
+
+void test("zsh =(cmd) is read as a substitution; bash arrays and quoted text are not touched", () => {
+  const substs = (src: string): string[] => {
+    const found: string[] = [];
+    const walk = (node: unknown): void => {
+      const n = node as { type: string; text: string };
+      if (n.type === "CommandExpansion") found.push(n.text);
+      forEachChild(node as Parameters<typeof forEachChild>[0], walk);
+    };
+    walk(defined(parseShell(src)).fragments[0]?.script);
+    return found;
+  };
+  assert.deepEqual(substs("cat =(rm -rf src)"), ["$(rm -rf src)"]);
+  assert.deepEqual(substs("diff =(ls) =(ls -a)"), ["$(ls)", "$(ls -a)"]);
+  assert.deepEqual(substs("x=(a b)"), []);
+  assert.deepEqual(substs('echo "a=(b)"'), []);
+  assert.deepEqual(substs("echo a==(b)"), []);
+  assert.equal(defined(parseShell("cat =(rm x)")).skipped.length, 0);
+});

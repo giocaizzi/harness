@@ -53,10 +53,10 @@ void test("scan: a ( after =, @, ?, *, + or ! joins the word, closed or not (G27
         [["ls @(a|b)", ["ls", "@(a|b)"], []]],
     ]);
 });
-// unbash stops at zsh's `=(cmd)` and parseShell resumes after it, so the body is read as stray words, not a substitution.
-void test("scan: zsh =(cmd) is a substitution (G27)", { todo: "unbash does not read =(…); see the G27 corpus row" }, () => {
+void test("scan: zsh =(cmd) is a substitution (G27)", () => {
     const [cat] = scan("cat =(rm -rf src)");
     assert.deepEqual(defined(cat).words.flatMap((w) => w.substs.map((x) => x.text)), ["rm -rf src"]);
+    assert.equal(defined(cat).raw, "cat =(rm -rf src)");
 });
 void test("payloads: shell -c in every flag spelling, eval, heredoc and echo or printf piped into a shell", () => {
     for (const c of [
