@@ -14,7 +14,6 @@ export const BLOCKS = "▁▂▃▄▅▆▇█";
 // One icon per part, the same in the status line and the band: every part is drawn `[icon value]`.
 export const ICON: Record<string, string> = {
   branch: "\ue725", // nf-dev-git_branch
-  session: "\uf02b", // nf-fa-tag
   path: "\uf07c", // nf-fa-folder_open
   model: "\uf2db", // nf-fa-microchip
   cost: "\uf155", // nf-fa-usd

@@ -33,8 +33,6 @@ export function claudeStatusline(status, facts) {
         : "~";
     const part = (icon, value, color) => `${paint(C.grey, "[")}${paint(color, `${icon} ${value}`)}${paint(C.grey, "]")}`;
     const line1 = [];
-    if (status.session_name)
-        line1.push(part(ICON.session ?? "", status.session_name, C.blue));
     if (status.model?.display_name) {
         const effort = status.effort?.level;
         line1.push(part(ICON.model ?? "", `${status.model.display_name}${effort ? ` · ${effort}` : ""}`, C.white));
@@ -79,39 +77,104 @@ export function elapsed(ms) {
             ? `${String(Math.floor(s / 60))}m ${String(s % 60)}s`
             : `${String(Math.floor(s / 3600))}h ${String(Math.floor((s % 3600) / 60))}m`;
 }
-export function subagentRows(input, now = Date.now(), effort = {}) {
-    const tasks = input?.tasks ?? [];
-    const width = Math.max(0, ...tasks.map((t) => (t.name ?? t.agentType ?? "").length));
-    return tasks
-        .map((t) => {
-        const name = (t.name ?? t.agentType ?? "").padEnd(width + 2);
-        const effortVal = effort.forced ??
-            (typeof t.effort === "number" ? tokens(t.effort) : t.effort) ??
-            effort.session;
-        const right = [
-            t.model ? modelName(t.model) : null,
-            effortVal,
-            t.status === "running" && t.startTime
-                ? elapsed(now - t.startTime)
-                : null,
-            `↓ ${tokens(t.tokenCount ?? 0)} tokens`,
-        ]
-            .filter((x) => Boolean(x))
-            .join(" · ");
-        let label = t.label ?? t.description ?? "";
-        const room = input?.columns
-            ? input.columns - name.length - right.length - 2
-            : Infinity;
+const SGR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
+const visible = (text) => text.replace(SGR, "").length;
+const STATUS_WORD = {
+    completed: ["done", C.grey],
+    failed: ["failed", C.red],
+    killed: ["killed", C.red],
+    waiting: ["waiting", C.yellow],
+    idle: ["idle", C.grey],
+    pending: ["pending", C.grey],
+};
+const firstLine = (text) => (text ?? "").split("\n", 1)[0] ?? "";
+export function agentTask(info, tools) {
+    const effort = info.effort ?? info.lastRequest?.effort;
+    return {
+        id: info.id,
+        ...(info.name === undefined ? {} : { name: info.name }),
+        agentType: info.type,
+        ...(info.model === undefined ? {} : { model: info.model }),
+        ...(effort === undefined ? {} : { effort }),
+        status: info.status,
+        startTime: info.startTime,
+        tokenCount: info.tokenCount,
+        label: firstLine(info.label) || firstLine(info.description),
+        description: info.description,
+        ...(info.cost === undefined ? {} : { cost: info.cost.usd }),
+        ...(tools === undefined ? {} : { tools }),
+    };
+}
+// One row's body: the name, the label, then the model, effort, state, time, tokens, tools and cost at the right.
+export function subagentRow(task, opts) {
+    const own = task.name ?? task.agentType ?? "";
+    const name = own.padEnd((opts.nameWidth ?? own.length) + 2);
+    const parts = [];
+    if (task.model)
+        parts.push([modelName(task.model), C.grey]);
+    if (task.effort != null)
+        parts.push([
+            typeof task.effort === "number" ? tokens(task.effort) : task.effort,
+            C.grey,
+        ]);
+    const word = task.status ? STATUS_WORD[task.status] : undefined;
+    if (word)
+        parts.push(word);
+    if (task.status === "running" && task.startTime != null)
+        parts.push([elapsed(opts.now - task.startTime), C.grey]);
+    parts.push([`↓ ${tokens(task.tokenCount ?? 0)} tokens`, C.grey]);
+    if (task.tools)
+        parts.push([
+            `${String(task.tools)} ${task.tools === 1 ? "tool" : "tools"}`,
+            C.grey,
+        ]);
+    if (task.cost != null && task.cost >= 0.005)
+        parts.push([`$${task.cost.toFixed(2)}`, C.grey]);
+    const right = parts
+        .map(([text, color]) => paint(color, text))
+        .join(paint(C.grey, " · "));
+    const rightWidth = visible(right);
+    let label = firstLine(task.label ?? task.description);
+    if (opts.columns) {
+        const room = opts.columns - name.length - rightWidth - 2;
         if (label.length > room)
             label = room > 1 ? `${label.slice(0, room - 1)}…` : "";
-        const gap = input?.columns
-            ? Math.max(2, input.columns - name.length - label.length - right.length)
-            : 2;
-        return JSON.stringify({
-            id: t.id,
-            content: `${name}${label}${" ".repeat(gap)}${paint(C.grey, right)}`,
-        });
-    })
-        .map((line) => `${line}\n`)
-        .join("");
+    }
+    const gap = opts.columns
+        ? Math.max(2, opts.columns - name.length - label.length - rightWidth)
+        : 2;
+    return `${name}${label}${" ".repeat(gap)}${right}`;
+}
+// The status line's input, from what the mod reads.
+export function statusInput(facts) {
+    const input = {};
+    if (facts.model)
+        input.model = { display_name: modelName(facts.model) };
+    if (facts.effort != null)
+        input.effort = {
+            level: typeof facts.effort === "number" ? tokens(facts.effort) : facts.effort,
+        };
+    if (facts.cwd)
+        input.workspace = { current_dir: facts.cwd };
+    const percent = facts.usage?.context?.percent;
+    if (percent != null)
+        input.context_window = { used_percentage: percent };
+    const limits = {};
+    for (const r of facts.usage?.rateLimits ?? []) {
+        const reset = r.resetsAt ? Date.parse(r.resetsAt) : NaN;
+        const window = {
+            used_percentage: r.percentUsed,
+            ...(Number.isNaN(reset) ? {} : { resets_at: Math.floor(reset / 1000) }),
+        };
+        if (r.kind === "five_hour")
+            limits.five_hour = window;
+        if (r.kind === "seven_day")
+            limits.seven_day = window;
+    }
+    if (limits.five_hour ?? limits.seven_day)
+        input.rate_limits = limits;
+    const usd = facts.usage?.cost?.usd;
+    if (usd != null)
+        input.cost = { total_cost_usd: usd };
+    return input;
 }
