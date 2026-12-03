@@ -755,5 +755,13 @@
   ["while true; do X=\"$(date)\" gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a quoted $( ) assignment value does not hide the read"],
   ["while true; do GH_TOKEN=\"$(gh auth token)\" gh pr checks 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: an assignment with a substitution before gh"],
   ["cat <<E\"O\"F\nwhile true; do gh pr view 5; sleep 5; done\nEOF","allow","G61","review #487 r5: a partly quoted end marker ends at EOF"],
-  ["echo \"<<EOF\"\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a quoted << is no operator"]
+  ["echo \"<<EOF\"\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G61","review #487 r5: a quoted << is no operator"],
+  ["echo $(( 1 << $(nproc) ))\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G62","review #487 r6: a shift beside a substitution in $(( )) opens a phantom heredoc (r1-r3 denied)"],
+  ["echo \"$(( 1 << $(nproc) ))\"\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G62","review #487 r6: the same inside double quotes (r1-r3 denied)"],
+  ["echo $(( 1 << `nproc` ))\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G62","review #487 r6: a backtick in $(( )) opens a phantom heredoc (r1-r3 denied)"],
+  ["(( x << $(nproc) ))\nwhile true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G62","review #487 r6: (( )) with a substitution opens a phantom heredoc"],
+  ["u=$(git remote get-url origin)#readme; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G62","review #487 r6: # right after $( ) continues the word, no comment (r1-r5 denied)"],
+  ["echo `pwd`#x; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G62","review #487 r6: # right after a backtick substitution is no comment (r1-r5 denied)"],
+  ["echo {#,a}; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G62","review #487 r6: # inside a brace word is no comment (r1-r5 denied)"],
+  ["echo a\\\n#b; while true; do gh pr view 5; sleep 5; done","deny:forge-wait-loop","G62","review #487 r6: # after a line continuation is mid-word, no comment (r1-r5 denied)"]
 ]

@@ -284,6 +284,29 @@ void test("forge-wait: many unterminated heredocs stay linear", () => {
   );
 });
 
+// G62 (review #487 r6): each unclosed `((` rescans to the end of the command, so 60 KB takes 15-25 s.
+void test(
+  "forge-wait: many unclosed arithmetic openers stay linear",
+  { todo: "G62: arith() rescans the rest of the command per opener" },
+  () => {
+    const time = (command: string) => {
+      const t = performance.now();
+      deniedBy(command, rules);
+      return performance.now() - t;
+    };
+    const plain = "ab".repeat(8000);
+    time(plain);
+    const base = time(plain);
+    for (const opener of ["((", "$(("]) {
+      const slow = time(opener.repeat(16000 / opener.length));
+      assert.ok(
+        slow <= base * 1.5 + 200,
+        `${opener}: ${String(slow)} ms vs ${String(base)} ms`,
+      );
+    }
+  },
+);
+
 void test("gh event subscription delete asks", () => {
   const d = judge("gh event subscription delete 123");
   assert.equal(d.action, "ask");
