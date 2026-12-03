@@ -51,6 +51,6 @@ export { evaluateEdit } from "./evaluate/edit.mjs";
 export { evaluateRouting } from "./evaluate/routing.mjs";
 export { evaluateSpawn, throttleMode, usageLevel } from "./evaluate/spawn.mjs";
 export { hostJudged, isHeavy, isRisky } from "./evaluate/host.mjs";
-export { codexRules, nativeAsk, opencodeAsks } from "./features/native-ask.mjs";
+export { codexRules, nativeAsk } from "./features/native-ask.mjs";
 export { previewCommand, withPreview } from "./features/preview.mjs";
 export { cmdClass } from "./telemetry-class.mjs";

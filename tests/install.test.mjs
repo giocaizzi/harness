@@ -11,18 +11,31 @@ void test("codex: every generated agent lands in agents/", () => {
         assert.ok(existsSync(join(dir, "agents", `${agent}.toml`)), agent);
     }
 });
-void test("opencode: skills, agents and a plugin stub that points at this checkout; stale items are removed", () => {
+void test("opencode: skills, agents, server stubs and TUI plugin dirs that point at this checkout; stale items are removed", () => {
     const dir = mkdtempSync(join(tmpdir(), "install-opencode-"));
     mkdirSync(join(dir, "skills", "gone"), { recursive: true });
-    writeFileSync(join(dir, ".giocaizzi-harness.json"), JSON.stringify(["skills/gone"]));
+    mkdirSync(join(dir, "plugins"), { recursive: true });
+    writeFileSync(join(dir, "plugins", "giocaizzi-sounds.js"), "");
+    writeFileSync(join(dir, ".giocaizzi-harness.json"), JSON.stringify(["skills/gone", "plugins/giocaizzi-sounds.js"]));
     install("opencode", dir);
     assert.ok(existsSync(join(dir, "skills", "ship", "SKILL.md")));
     assert.ok(existsSync(join(dir, "agents", "scout.md")));
-    assert.match(readFileSync(join(dir, "plugins", "giocaizzi-guard.js"), "utf8"), /export \* from "file:.*plugins\/guard\/hooks\/opencode\.mjs"/);
-    assert.match(readFileSync(join(dir, "plugins", "giocaizzi-sounds.js"), "utf8"), /export \* from "file:.*plugins\/sounds\/hooks\/opencode\.mjs"/);
+    // opencode 2 takes the default export, which `export *` would drop
+    for (const [stub, target] of [
+        ["giocaizzi-guard.js", "guard/hooks/opencode.mjs"],
+        ["giocaizzi-mesh.js", "mesh/hooks/opencode.mjs"],
+        ["giocaizzi-hud/tui.js", "hud/hooks/opencode-tui.mjs"],
+        ["giocaizzi-sounds/tui.js", "sounds/hooks/opencode.mjs"],
+    ]) {
+        const text = readFileSync(join(dir, "plugins", stub), "utf8");
+        const from = /^export \{ default \} from "(file:[^"]+)"$/m.exec(text)?.[1];
+        assert.ok(from?.endsWith(`plugins/${target}`), stub);
+        assert.ok(existsSync(new URL(from ?? "file:///missing")), stub);
+    }
     assert.ok(!existsSync(join(dir, "skills", "gone")));
+    assert.ok(!existsSync(join(dir, "plugins", "giocaizzi-sounds.js")), "the opencode 1 server stub is pruned");
 });
-void test("opencode: hud's TUI plugin is merged into tui.json, keeping the user's settings; one that is not JSON is left alone", () => {
+void test("opencode: the old tui.json hud entry is taken out, keeping the user's settings; one that is not JSON is left alone", () => {
     const dir = mkdtempSync(join(tmpdir(), "install-opencode-tui-"));
     writeFileSync(join(dir, "tui.json"), JSON.stringify({
         theme: "tokyonight",
@@ -32,19 +45,13 @@ void test("opencode: hud's TUI plugin is merged into tui.json, keeping the user'
         ],
     }));
     install("opencode", dir);
-    install("opencode", dir);
-    const config = JSON.parse(readFileSync(join(dir, "tui.json"), "utf8"));
-    const plugins = config.plugin ?? [];
-    assert.equal(config.theme, "tokyonight");
-    assert.equal(plugins.length, 2);
-    assert.equal(plugins[0], "npm-thing");
-    const secondPlugin = plugins[1] ?? "";
-    assert.match(secondPlugin, /^file:.*plugins\/hud\/hooks\/opencode-tui\.mjs$/);
-    assert.ok(existsSync(new URL(secondPlugin)));
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, "tui.json"), "utf8")), {
+        theme: "tokyonight",
+        plugin: ["npm-thing"],
+    });
     const fresh = mkdtempSync(join(tmpdir(), "install-opencode-tui-"));
     install("opencode", fresh);
-    const freshConfig = JSON.parse(readFileSync(join(fresh, "tui.json"), "utf8"));
-    assert.deepEqual((freshConfig.plugin ?? []).length, 1);
+    assert.ok(!existsSync(join(fresh, "tui.json")), "no tui.json is created");
     for (const other of ["{ // mine\n}", '{"plugin":"x"}', "null", "[]"]) {
         writeFileSync(join(fresh, "tui.json"), other);
         install("opencode", fresh);

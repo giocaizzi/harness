@@ -7,8 +7,7 @@ import { fileURLToPath } from "node:url";
 import { beforeEach, afterEach, test } from "node:test";
 import { createGuard } from "../adapters/bridge.mjs";
 import { takeAgentNotes } from "../runtime/services/lifecycle.mjs";
-import { GuardPlugin } from "../adapters/opencode.mjs";
-import type { OpencodeClient } from "../adapters/opencode.mjs";
+import { fakeOpencode } from "../adapters/opencode-fake.mjs";
 import guardExtension from "../adapters/pi.mjs";
 import type { PiApp, PiContext } from "../adapters/pi.mjs";
 import type { GuardDeps } from "../runtime/types.mjs";
@@ -307,40 +306,14 @@ void test("command harnesses: a failed registration blocks Stop in each harness'
   }
 });
 
-void test("opencode: an idle session with unpushed work gets a toast once, never a prompt, and a queued note", async () => {
+void test("opencode: an idle session with unpushed work gets a queued note once, never a synthetic message", async () => {
   await withLifecycle(async () => {
-    const toasts: { body: { message?: string; variant?: string } }[] = [];
-    const prompts: unknown[] = [];
-    const client = {
-      session: {
-        get: async () => {
-          await Promise.resolve();
-          return null;
-        },
-        prompt: async (p: unknown) => {
-          await Promise.resolve();
-          prompts.push(p);
-        },
-      },
-      tui: {
-        showToast: async (t: { body: { message?: string } }) => {
-          await Promise.resolve();
-          toasts.push(t);
-        },
-      },
-    } as unknown as OpencodeClient;
     const d = deps();
-    const hooks = await GuardPlugin({ client, directory: lifecycleRepo() }, d);
-    const idleOnce = () =>
-      hooks.event({
-        event: { type: "session.idle", properties: { sessionID: "oc-life" } },
-      });
-    await idleOnce();
-    await idleOnce();
-    assert.equal(toasts.length, 1);
-    assert.match(toasts[0]?.body.message ?? "", REMINDER);
-    assert.equal(toasts[0]?.body.variant, "warning");
-    assert.equal(prompts.length, 0);
+    const oc = await fakeOpencode(lifecycleRepo(), d);
+    await oc.idle("oc-life");
+    await oc.idle("oc-life");
+    oc.dispose();
+    assert.equal(oc.synthetic.length, 0);
     assert.match(takeAgentNotes(d.dataDir ?? "", "oc-life")[0] ?? "", REMINDER);
   });
 });
