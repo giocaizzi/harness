@@ -822,5 +822,7 @@
   ["echo \"#\"; rm -rf ~/x","ask:rm","G70","review #487 r8: unquoteSimple unquotes `\"#\"`, which turns the rest of the line into a comment (main allows too)"],
   ["printf \"%s'\" a; git push --force origin main","ask:force","G70","review #487 r8: the same with a quote at the end of a printf format (main allows too)"],
   ["echo \"<<EOF\"\ngit push --force origin main","ask:force","G70","review #487 r8: unquoteSimple unquotes `\"<<EOF\"` into a heredoc that swallows the next lines (main allows too)"],
-  ["Start-Sleep -ms 500; gh pr view 5","allow","G71","review #487 r8: `-ms` (and a prefix such as `-Milli`) is Start-Sleep's milliseconds alias; 500 is read as seconds (false deny)"]
+  ["Start-Sleep -ms 500; gh pr view 5","allow","G71","review #487 r8: `-ms` (and a prefix such as `-Milli`) is Start-Sleep's milliseconds alias; 500 is read as seconds (false deny)"],
+  ["rm -rf \"$TMP\"DIR/x","ask:rm","G72","review #487 r9: unquoteSimple drops the quotes of `\"$TMP\"` next to word characters, so the rest joins the name and `$TMPDIR/x` reads as a temp path (main allows too)"],
+  ["\"X=/var/folders/ab/xyz/T/\"; rm -rf $X/Users/me/proj","ask:rm","G73","review #487 r9: a quoted `\"X=…\"` command word is no assignment to the shell, but unquoted it sets X and the rm reads as a temp path (main allows too)"]
 ]
