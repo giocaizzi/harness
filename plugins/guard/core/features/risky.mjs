@@ -34,10 +34,12 @@ export const riskyMatch = (r, command) => r.pipeline
     ? pipelines(command, { injected: !r.skipInjected }).some((p) => pipelineHit(r, p))
     : riskyRe(r).test(matchable(command, { injected: !r.skipInjected })) &&
         (!r.raw || new RegExp(r.raw, "i").test(command));
+// Wrapped, not referenced: poll-loop reads the shared analysis, which imports this module back through segments and
+// deletes, so its bindings are not initialised yet when this table is built.
 const CHECKS = {
-    "poll-loop": pollLoop,
-    "watch-read": watchRead,
-    "sleep-read": sleepRead,
+    "poll-loop": (c) => pollLoop(c),
+    "watch-read": (c) => watchRead(c),
+    "sleep-read": (c) => sleepRead(c),
 };
 // A rule with a `check` is decided by the check alone: it reads the command's words itself.
 const denyHit = (r, command) => {
