@@ -16,8 +16,6 @@ import { analyze, commandWords } from "../shell.mjs";
 // core/shell.mjs and added, one line per level. `remote: false` leaves out what runs on another host or in a
 // container; `injected: false` leaves out a $(…) whose output only becomes a variable's value (`T="$(…)" cmd`).
 // A command the guard cannot read (an encoded PowerShell command, base64 decoded into a shell) adds OPAQUE.
-export const HEREDOC =
-  /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g;
 export const OPAQUE = "<guard:opaque>";
 const cache = new Map<string, ShellAnalysis>();
 export function analysis(command: string): ShellAnalysis {
