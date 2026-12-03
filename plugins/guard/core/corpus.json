@@ -806,5 +806,8 @@
   ["if true; then echo; else; gh repo delete o/r --yes; fi","ask:gh-delete","G66","review #487 r7: zsh accepts `else;`; the body is dropped (main asked)"],
   ["case x in x) ; rm -rf ~/x ;; esac","ask:rm","G66","review #487 r7: zsh accepts `x) ;`; the item body is dropped (main asked)"],
   ["for i in /tmp/a; do rm -rf $i; cat <<EOF\nx\nEOF\ndone\nrm -rf ~/x","ask:rm","G66","review #487 r7: expandLoops copies the loop body without its heredoc body, so the next line becomes heredoc text in the removal segments (main denied; without the heredoc this head asks)"],
-  ["for i in /tmp/a; do rm -rf $i <<EOF\nx\nEOF\ndone\nrm -rf ~/x","ask:rm","G66","review #487 r7: the same with the heredoc on the rm itself (main asked)"]
+  ["for i in /tmp/a; do rm -rf $i <<EOF\nx\nEOF\ndone\nrm -rf ~/x","ask:rm","G66","review #487 r7: the same with the heredoc on the rm itself (main asked)"],
+  ["echo \"a\\\"b\" && rm -rf ~/x","ask:rm","G67","review #487 r7: SIMPLE_QUOTED unquotes the escaped \\\"b\", leaving an open quote over the rest of the line (main allows too)"],
+  ["printf \"%s\\\"\" x && git reset --hard HEAD~1","ask:reset","G67","review #487 r7: the same with an escaped quote before the closing one (main allows too)"],
+  ["echo \"$(echo \"$(echo hi)\")\" && git push --force origin main","ask:force","G67","review #487 r7: SIMPLE_QUOTED reads `\")\"` across a nested substitution as a quoted word (main allows too)"]
 ]
