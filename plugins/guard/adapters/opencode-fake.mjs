@@ -4,9 +4,13 @@ import { guardDefinition, } from "./opencode.mjs";
 class ToolError extends Error {
     _tag = "Tool.Error";
 }
-export async function fakeOpencode(directory, deps = {}, answer = "once") {
+export async function fakeOpencode(directory, deps = {}, answer = "once", 
+/** Hook names whose registration fails, as in an opencode without them. */
+missing = []) {
     const hooks = new Map();
     const on = (name, cb) => {
+        if (missing.includes(name))
+            return Promise.reject(new Error(`unknown hook ${name}`));
         hooks.set(name, [...(hooks.get(name) ?? []), cb]);
         return Promise.resolve({ dispose: () => Promise.resolve() });
     };

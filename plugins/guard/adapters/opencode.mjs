@@ -8,6 +8,9 @@
 //   (GUARD_ASK_TIMEOUT_MS; 0 waits) rejects it through `permission.reply`.
 // - The stop check runs in `session.hook("experimental.idle")`, which holds the session: a failure goes back
 //   as a synthetic message that runs in the same execution.
+// - opencode drops a plugin whose `setup` throws, enforcement included. So only the two enforcing hooks may fail
+//   setup; any other that fails to register, or an idle hook that never fires (opencode accepts an unknown hook
+//   name silently), is logged to stderr and told to the agent in the next tool output of each session.
 import { resolve } from "node:path";
 import { createGuard } from "./bridge.mjs";
 import { isRecord } from "../runtime/types.mjs";
@@ -174,6 +177,35 @@ export const guardDefinition = (deps = {}) => ({
                 asks.delete(e.id);
             }
         };
+        // What does not work in this opencode, told once per session to the agent (and logged once).
+        const degraded = [];
+        const told = new Set();
+        const degrade = (what) => {
+            if (degraded.includes(what))
+                return;
+            degraded.push(what);
+            told.clear();
+            console.error(`guard: ${what}`);
+        };
+        const optional = async (name, register) => {
+            try {
+                await register();
+            }
+            catch (err) {
+                degrade(`the ${name} hook did not register (${err instanceof Error ? err.message : String(err)})`);
+            }
+        };
+        // The evaluate hook first: without it, the guard's ask would fall to the user's own rules.
+        await ctx.permission.hook("evaluate", (e) => {
+            if (e.action !== GUARD_ACTION || e.source?.type !== "tool")
+                return;
+            if (e.effect === "deny")
+                return;
+            const reason = asks.get(e.source.id);
+            // An ask the guard did not raise (a stale request after a reload): never let it through unasked.
+            e.effect = reason === undefined ? "deny" : "ask";
+            e.message = reason ?? "guard: this request has no pending ask";
+        });
         await ctx.tool.hook("execute.before", async (e) => {
             const call = guardCall(e.tool, e.input);
             const identity = await who(e.sessionID);
@@ -193,21 +225,16 @@ export const guardDefinition = (deps = {}) => ({
                 await ask(e, command, d.reason ?? "", e.tool, identity.sessionId);
             }
             // opencode 2 gives a server plugin no toast: the notice goes to the agent beside the context.
-            const note = [d.context, d.notice].filter(Boolean).join("\n\n");
+            const warn = degraded.length && !told.has(e.sessionID)
+                ? `Guard is degraded in this opencode: ${degraded.join("; ")}. Tell the user.`
+                : undefined;
+            if (warn)
+                told.add(e.sessionID);
+            const note = [d.context, d.notice, warn].filter(Boolean).join("\n\n");
             if (note)
                 notes.set(e.id, note);
         });
-        await ctx.permission.hook("evaluate", (e) => {
-            if (e.action !== GUARD_ACTION || e.source?.type !== "tool")
-                return;
-            if (e.effect === "deny")
-                return;
-            const reason = asks.get(e.source.id);
-            // An ask the guard did not raise (a stale request after a reload): never let it through unasked.
-            e.effect = reason === undefined ? "deny" : "ask";
-            e.message = reason ?? "guard: this request has no pending ask";
-        });
-        await ctx.tool.hook("execute.after", (e) => {
+        await optional("execute.after", () => ctx.tool.hook("execute.after", (e) => {
             const call = guardCall(e.tool, e.input);
             const lint = guard.postTool({
                 cwd: directory,
@@ -225,8 +252,8 @@ export const guardDefinition = (deps = {}) => ({
                     ],
                 };
             }
-        });
-        await ctx.session.hook("prompt", async (e) => {
+        }));
+        await optional("prompt", () => ctx.session.hook("prompt", async (e) => {
             if (!e.prompt.text)
                 return;
             await guard.prompt({
@@ -234,9 +261,13 @@ export const guardDefinition = (deps = {}) => ({
                 cwd: directory,
                 prompt: e.prompt.text,
             });
-        });
+        }));
         const blocked = new Set();
-        await ctx.session.hook("experimental.idle", async (e) => {
+        // An idle hook opencode does not know registers without an error and never fires: a finished root turn
+        // with no idle call since setup tells.
+        let idleRan = false;
+        await optional("experimental.idle", () => ctx.session.hook("experimental.idle", async (e) => {
+            idleRan = true;
             const id = e.sessionID;
             if ((await info(id))?.parentID)
                 return;
@@ -252,10 +283,12 @@ export const guardDefinition = (deps = {}) => ({
                 return;
             }
             blocked.add(id);
-            await ctx.session.synthetic({ sessionID: id, text: reason }).catch(() => {
+            await ctx.session
+                .synthetic({ sessionID: id, text: reason })
+                .catch(() => {
                 // the session is gone
             });
-        });
+        }));
         // Session start and end, and each model step's usage, from the event stream.
         const started = new Set();
         const models = new Map();
@@ -268,7 +301,11 @@ export const guardDefinition = (deps = {}) => ({
             const id = data.sessionID;
             if (!id || !(await mine(ev, id)))
                 return;
-            if (ev.type === "session.created" ||
+            if (ev.type === "session.execution.succeeded") {
+                if (!idleRan && !(await info(id))?.parentID)
+                    degrade("the stop check is off: opencode's experimental.idle hook did not run at the end of a turn, so make check and a run's result gate do not run");
+            }
+            else if (ev.type === "session.created" ||
                 ev.type === "session.execution.started") {
                 if (started.has(id))
                     return;
@@ -320,6 +357,7 @@ export const guardDefinition = (deps = {}) => ({
                 types: [
                     "session.created",
                     "session.execution.started",
+                    "session.execution.succeeded",
                     "session.deleted",
                     "session.step.started",
                     "session.step.ended",

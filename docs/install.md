@@ -45,6 +45,10 @@ Update: `codex plugin marketplace upgrade`, then `git -C ~/.local/share/giocaizz
 
 ## opencode
 
+> **opencode 2 only.** The guard, sounds and hud plugins use opencode 2's plugin API (`@opencode/cli`). On opencode 1 they do not load, so **opencode 1 has no guard**: risky and denied commands run unchecked there. Upgrade to opencode 2 before installing.
+>
+> **`--auto` and `--yolo` approve the guard's asks.** The guard asks through opencode's own permission prompt, and `opencode run --auto` (or `--yolo`) approves every prompt in the client, where the guard cannot see the flag. For such runs set `GUARD_UNATTENDED=1` in the environment that starts opencode, so every risky command is denied instead ([guard.md](guard.md#unattended-and-auto-approve-runs)). Deny rules (pip, protected paths, run registration) hold either way.
+
 opencode has no plugin marketplace, so everything comes from a checkout:
 
 ```bash

@@ -57,9 +57,13 @@ export async function fakeOpencode(
   directory: string,
   deps: OpencodeGuardDeps = {},
   answer: FakeAnswer = "once",
+  /** Hook names whose registration fails, as in an opencode without them. */
+  missing: readonly string[] = [],
 ): Promise<FakeOpencode> {
   const hooks = new Map<string, Hook[]>();
   const on = (name: string, cb: Hook) => {
+    if (missing.includes(name))
+      return Promise.reject(new Error(`unknown hook ${name}`));
     hooks.set(name, [...(hooks.get(name) ?? []), cb]);
     return Promise.resolve({ dispose: () => Promise.resolve() });
   };

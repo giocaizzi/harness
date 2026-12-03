@@ -218,6 +218,42 @@ void test("opencode: an answered ask clears its timer, so no reply is sent later
     assert.equal(oc.replies.length, 0);
     oc.dispose();
 });
+void test("opencode: a hook that fails to register leaves the guard enforcing and is told once per session", async (t) => {
+    const logged = t.mock.method(console, "error", () => undefined);
+    const oc = await fakeOpencode(dir({ "uv.lock": "" }), deps(), "once", [
+        "prompt",
+    ]);
+    await assert.rejects(oc.before({ input: { command: "pip install requests" }, id: "c0" }), /uv/);
+    await oc.before({ input: { command: "ls" } });
+    assert.match(await oc.after({ input: { command: "ls" } }), /Guard is degraded in this opencode: the prompt hook did not register \(unknown hook prompt\)\. Tell the user\./);
+    await oc.before({ input: { command: "ls" }, id: "c2" });
+    assert.equal(await oc.after({ input: { command: "ls" }, id: "c2" }), "");
+    assert.equal(logged.mock.callCount(), 1);
+    oc.dispose();
+});
+void test("opencode: a finished turn the idle hook never saw says the stop check is off; one it saw says nothing", async (t) => {
+    t.mock.method(console, "error", () => undefined);
+    const silent = await fakeOpencode(dir(), deps());
+    await silent.emit({
+        type: "session.execution.succeeded",
+        data: { sessionID: "s" },
+    });
+    await silent.before({ input: { command: "ls" } });
+    assert.match(await silent.after({ input: { command: "ls" } }), /the stop check is off: opencode's experimental\.idle hook did not run/);
+    silent.dispose();
+    const held = await fakeOpencode(dir(), {
+        ...deps(),
+        env: { GUARD_STOP_CHECK: "off" },
+    });
+    await held.idle("s");
+    await held.emit({
+        type: "session.execution.succeeded",
+        data: { sessionID: "s" },
+    });
+    await held.before({ input: { command: "ls" } });
+    assert.equal(await held.after({ input: { command: "ls" } }), "");
+    held.dispose();
+});
 void test("opencode: the v2 tools reach the guard under the names and arguments its rules read", () => {
     assert.deepEqual(guardCall("shell", { command: "ls", workdir: "a" }), {
         tool: "bash",
