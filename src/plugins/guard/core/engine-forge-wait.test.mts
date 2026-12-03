@@ -284,7 +284,7 @@ void test("forge-wait: many unterminated heredocs stay linear", () => {
   );
 });
 
-// G64 (review #487 r6): each unclosed `((` rescans to the end of the command, so 60 KB takes 15-25 s.
+// G65 (review #487 r6): each unclosed `((` rescans to the end of the command, so 60 KB takes 15-25 s.
 void test("forge-wait: many unclosed arithmetic openers stay linear", () => {
   const time = (command: string) => {
     const t = performance.now();

@@ -6,7 +6,9 @@ import { isRecord } from "../types.mjs";
 import { unattendedSet, isHeavy, pushScanFacts, pushFacts, isRisky, worktreeFacts, branchFacts, regenFacts, refFacts, remoteDeleteFacts, stackTargets, stackEarlyTargets, stackFacts, stackEarlyFacts, prBatchFacts, tagTargets, tagFacts, deniedBy, deniedDir, hostJudged, evaluateCommand, cmdClass, previewCommand, withPreview, pureRead, } from "../../core/engine.mjs";
 import { hostCaps } from "../../core/host.mjs";
 import { rules } from "../../core/rules.mjs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { devToolsFile } from "../services/lifecycle.mjs";
+import { PLUGIN_ROOT } from "../services/plugin-root.mjs";
 import { runFacts } from "../services/run-context.mjs";
 import { appendDecision, commandHash } from "../services/telemetry.mjs";
 export async function onShell(input, state, deps, ctx) {
@@ -23,8 +25,16 @@ export async function onShell(input, state, deps, ctx) {
     try {
         const caps = hostCaps(deps.env, rules.host);
         const hostOff = !toggles.host;
-        const host = !hostOff && isHeavy(command, rules)
-            ? await (deps.hostFacts ?? hostFacts)(input.cwd)
+        const heavy = !hostOff && isHeavy(command, rules);
+        // dev-tools' heavy wrapper beside this plugin, named in the host deny (#437).
+        const heavyScript = heavy
+            ? devToolsFile(deps.pluginRoot ?? PLUGIN_ROOT, input.cwd ?? process.cwd(), join("skills", "host-hygiene", "scripts", process.platform === "win32" ? "heavy.ps1" : "heavy.sh"))
+            : null;
+        const host = heavy
+            ? {
+                ...(await (deps.hostFacts ?? hostFacts)(input.cwd)),
+                ...(heavyScript ? { heavyScript } : {}),
+            }
             : {};
         let unfinished = false;
         const envObj = {

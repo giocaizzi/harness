@@ -997,7 +997,7 @@ void test("telemetry: the logged action is the effective one, with via, a comman
   }
 });
 
-void test("telemetry: a heavy command allowed on a calm host is always recorded, as rule host with its facts", async () => {
+void test("telemetry: a bare heavy command on a calm host is denied once (#437) and recorded with its facts", async () => {
   const events: DecisionEventAttrs[] = [];
   await setup({
     emit: (_event, attrs) => {
@@ -1012,8 +1012,8 @@ void test("telemetry: a heavy command allowed on a calm host is always recorded,
   const first = events[0];
   assert.ok(first);
   assert.deepEqual(
-    [first.action, first.rule, first.sample_rate, first.load1, first.free_gb],
-    ["allow", "host", 1, 1, 100],
+    [first.action, first.rule, first.load1, first.free_gb],
+    ["deny", "host", 1, 100],
   );
 });
 
@@ -1119,6 +1119,13 @@ void test("skills count for the whole session, reminders per agent; the read and
     Boolean(
       decision(await h({ ...pre("Bash", command), agent_id }))
         ?.additionalContext,
+    );
+  // pytest is heavy: the once-a-session host reminder goes first, per agent (#437)
+  for (const agent_id of ["a1", undefined])
+    assert.equal(
+      decision(await h({ ...pre("Bash", "make test"), agent_id }))
+        ?.permissionDecision,
+      "deny",
     );
   assert.equal(await hinted("pytest -q", "a1"), true);
   assert.equal(await hinted("pytest -q", "a1"), false, "once per agent");

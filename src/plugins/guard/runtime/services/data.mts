@@ -18,8 +18,9 @@ export const fallbackDataDir = (): string => {
   return join(tmpdir(), `guard-plugin-${String(uid ?? userInfo().username)}`);
 };
 
+// Copilot CLI sets CLAUDE_PLUGIN_DATA too, so its own variable comes first, as in harness detection (#457).
 export const pluginDataDir = (env: NodeJS.ProcessEnv = process.env): string =>
-  env.CLAUDE_PLUGIN_DATA ?? env.COPILOT_PLUGIN_DATA ?? fallbackDataDir();
+  env.COPILOT_PLUGIN_DATA ?? env.CLAUDE_PLUGIN_DATA ?? fallbackDataDir();
 
 // The data dir is writable by the agent, so a hook reads and appends to its files only through these two: opened
 // non-blocking and without following a link, checked through the descriptor, so a FIFO, a device or a symlink planted

@@ -727,8 +727,14 @@ void test("run: a command that resolves to gh without spelling it is denied (#27
 });
 
 void test("wrappers: each one's options are read with its own table, so the command behind it is judged (#282)", () => {
+  // the heavy-command reminder already shown: `make test` behind a wrapper is judged as itself
   const run = (command: string) =>
-    evaluateCommand({ command, state: fresh(), host: calm, rules });
+    evaluateCommand({
+      command,
+      state: { reminded: new Set(["host"]) },
+      host: calm,
+      rules,
+    });
   const asks: [string, string][] = [
     ["sudo -E bash -c 'rm -rf /x'", "rm"],
     ["sudo -n bash -c 'rm -rf /x'", "rm"],

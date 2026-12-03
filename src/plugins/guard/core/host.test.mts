@@ -140,6 +140,7 @@ void test("engine: raised caps let a heavy command through on a strained host", 
     const denied = run(host, {});
     assert.equal(denied.action, "deny");
     assert.equal(denied.rule, "host");
-    assert.notEqual(run(host, over).rule, "host");
+    // raised caps: not strained, so only the once-a-session routing reminder (#437)
+    assert.doesNotMatch(run(host, over).reason ?? "", /strained/);
   }
 });
