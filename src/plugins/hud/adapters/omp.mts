@@ -1,11 +1,13 @@
 // hud for oh-my-pi's native extension API. Reuses the pure pieces of the Pi adapter (piFacts, PI_DEFAULTS),
 // the repo reader and the rewrite engine, but none of the Pi host wiring: the reply rewrite is a display-only assistant
 // text renderer, so the stored and provider-visible messages stay as the model wrote them. The focus view is a
-// display-only transcript presenter (omp-focus.mts).
+// display-only transcript presenter (omp-focus.mts); clickable web links are a claimed link scheme (omp-links.mts).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ompFocus } from "./omp-focus.mjs";
 import type { SettingHandle, TranscriptAnswer } from "./omp-focus.mjs";
+import { mouseSetting, ompLinks } from "./omp-links.mjs";
+import type { Exec, LinksUi } from "./omp-links.mjs";
 import { PI_DEFAULTS, piFacts } from "./pi.mjs";
 import { readRepo } from "./repo-facts.mjs";
 import { isFocusView } from "../core/detail/view.mjs";
@@ -23,7 +25,7 @@ const SETTLE_MS = 1500;
 
 type Repo = RepoState & { links: ForgeRepoInfo | null };
 
-interface OmpUi {
+interface OmpUi extends LinksUi {
   notify?: (message: string, type?: string) => void;
   rerenderMessage?: (timestamp: number) => void;
   refreshTranscript?: (ids: string[]) => void;
@@ -59,10 +61,12 @@ export interface OmpApi {
   registerTranscriptPresenter?: (
     presenter: (block: unknown) => TranscriptAnswer,
   ) => unknown;
-  /** The host's package root: its settings and the presenter setting's handle. */
+  registerLinkScheme?: (scheme: string) => void;
+  /** The host's package root: its settings and the setting handles it exports. */
   pi?: {
     settings?: unknown;
     cfgExtensionTranscriptPresenters?: SettingHandle;
+    cfgTuiMouse?: SettingHandle;
   };
 }
 
@@ -73,6 +77,9 @@ export interface OmpDeps {
   env?: NodeJS.ProcessEnv;
   /** The active OMP agent directory, `getAgentDir()` of the host. */
   agentDir?: string;
+  /** Runs the system opener for a clicked link (no shell); the default is `execFile`. */
+  exec?: Exec;
+  platform?: string;
 }
 
 /** hud.json in the active OMP agent directory (handed in by the entry from OMP's getAgentDir); no directory, no file, or broken JSON gives the defaults. */
@@ -106,6 +113,15 @@ export default function ompHudExtension(api: OmpApi, deps: OmpDeps = {}): void {
     setting: api.pi?.cfgExtensionTranscriptPresenters,
     scope: api.pi?.settings,
   });
+  const links = ompLinks({
+    registerLinkScheme: api.registerLinkScheme?.bind(api),
+    mouse: mouseSetting(api.pi),
+    scope: api.pi?.settings,
+    ...(deps.exec ? { exec: deps.exec } : {}),
+    ...(deps.platform ? { platform: deps.platform } : {}),
+  });
+  const clickable = (): boolean => opts().clickableLinks !== false;
+  links.load(clickable());
 
   const refresh = async (ctx: OmpContext): Promise<void> => {
     try {
@@ -120,6 +136,7 @@ export default function ompHudExtension(api: OmpApi, deps: OmpDeps = {}): void {
     cwd = ctx.cwd;
     ui = ctx.hasUI ? ctx.ui : undefined;
     focus.sessionStart(ctx, isFocusView(opts().viewMode));
+    links.sessionStart(ctx, ctx.hasUI === true, clickable());
     void refresh(ctx);
     return undefined;
   });
@@ -141,6 +158,7 @@ export default function ompHudExtension(api: OmpApi, deps: OmpDeps = {}): void {
     focus.toolResult(e, ctx);
     return undefined;
   });
+  api.on("link_activate", (e, ctx) => links.activate(e, ctx));
 
   api.registerCommand?.("refresh-refs", {
     description:
@@ -177,43 +195,60 @@ export default function ompHudExtension(api: OmpApi, deps: OmpDeps = {}): void {
     return { systemPrompt: [...prompt.map(String), rule] };
   });
 
-  // Display only: runs synchronously on every draw, so it reads cached lookups and starts the missing ones.
-  api.registerAssistantTextRenderer?.(({ text: shown, message, streaming }) => {
-    try {
-      if (!cwd || (message?.role && message.role !== "assistant"))
-        return undefined;
-      const o = settings(opts(), env, false);
-      const f = (facts ??= (deps.facts ?? piFacts)(cwd));
-      const out = rewrite(
-        shown,
-        o,
-        {
-          repo: repo?.links ?? null,
-          cwd,
-          home: env.HOME ?? env.USERPROFILE,
-          now: Date.now(),
-          // only a block the host marks finished is drawn without the cut-off tail masked
-          streaming: streaming !== false,
-        },
-        f,
-      );
-      const ts = message?.timestamp;
-      if (f.pending && ui?.rerenderMessage && typeof ts === "number") {
-        if (!rerender.has(ts)) {
-          rerender.add(ts);
-          void f.settle(SETTLE_MS).then(() => {
-            rerender.delete(ts);
-            try {
-              ui?.rerenderMessage?.(ts);
-            } catch {
-              // the reply stays drawn as it is
-            }
-          });
-        }
+  /** hud's reply rewrite of `shown`, or `shown` itself; starts the missing lookups and redraws when they land. */
+  const hudRewrite = (
+    shown: string,
+    message: { timestamp?: number } | undefined,
+    streaming: boolean | undefined,
+  ): string => {
+    if (!cwd) return shown;
+    const o = settings(opts(), env, false);
+    const f = (facts ??= (deps.facts ?? piFacts)(cwd));
+    const out = rewrite(
+      shown,
+      o,
+      {
+        repo: repo?.links ?? null,
+        cwd,
+        home: env.HOME ?? env.USERPROFILE,
+        now: Date.now(),
+        // only a block the host marks finished is drawn without the cut-off tail masked
+        streaming: streaming !== false,
+      },
+      f,
+    );
+    const ts = message?.timestamp;
+    if (f.pending && ui?.rerenderMessage && typeof ts === "number") {
+      if (!rerender.has(ts)) {
+        rerender.add(ts);
+        void f.settle(SETTLE_MS).then(() => {
+          rerender.delete(ts);
+          try {
+            ui?.rerenderMessage?.(ts);
+          } catch {
+            // the reply stays drawn as it is
+          }
+        });
       }
-      return out === shown ? undefined : out;
-    } catch {
-      return undefined;
     }
+    return out;
+  };
+
+  // Display only: runs synchronously on every draw, so it reads cached lookups and starts the missing ones. The links
+  // run after hud's rewrite, so the links it adds are clickable too.
+  api.registerAssistantTextRenderer?.(({ text: shown, message, streaming }) => {
+    if (message?.role && message.role !== "assistant") return undefined;
+    let out = shown;
+    try {
+      out = hudRewrite(shown, message, streaming);
+    } catch {
+      // drawn without hud's rewrite
+    }
+    try {
+      out = links.render(out, shown, clickable());
+    } catch {
+      // drawn without clickable links
+    }
+    return out === shown ? undefined : out;
   });
 }
