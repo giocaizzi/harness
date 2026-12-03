@@ -35,7 +35,7 @@ const MOCK = join(REPO, "tests", "e2e", "mock-llm.mjs");
 const PACKAGES: Record<string, string> = {
   copilot: "@github/copilot",
   codex: "@openai/codex",
-  opencode: "opencode-ai",
+  opencode: "@opencode/cli",
   pi: "@earendil-works/pi-coding-agent",
 };
 
@@ -352,15 +352,15 @@ const HARNESSES: Record<string, HarnessOps> = {
       port: number,
       prompt = ["run the command"],
     ) {
+      // opencode 2's config: `providers` with a `package` and `settings`; with no `permission` key every tool is allowed.
       const config = {
         $schema: "https://opencode.ai/config.json",
         model: "mock/mock",
-        permission: { bash: "allow", edit: "allow" },
-        provider: {
+        providers: {
           mock: {
-            npm: "@ai-sdk/openai-compatible",
             name: "mock",
-            options: {
+            package: "@opencode/ai/providers/openai-compatible",
+            settings: {
               baseURL: `http://127.0.0.1:${String(port)}/v1`,
               apiKey: "mock",
             },
@@ -373,7 +373,8 @@ const HARNESSES: Record<string, HarnessOps> = {
         join(configHome, "opencode", "opencode.json"),
         JSON.stringify(config),
       );
-      return sh("opencode", ["run", ...prompt], {
+      // --standalone: a private server reads this config, not a background service another run started
+      return sh("opencode", ["run", "--standalone", ...prompt], {
         env: { ...env, PWD: cwd },
         cwd,
         input: "",
@@ -472,11 +473,13 @@ const EXPECT: Record<string, ExpectShape> = {
     asked: /approval required by policy/,
   },
   opencode: {
-    invoke: (skill, arg): string[] => ["--command", skill, arg],
-    substitutes: true,
+    // `opencode run` sends a slash prompt as text: the model loads the skill through the `skill` tool, unsubstituted
+    invoke: (skill, arg): string[] => [`use the ${skill} skill for ${arg}`],
+    invokeMock: { MOCK_SKILL: "wt", MOCK_SKILL_KEY: "id" },
+    substitutes: false,
     skill: (s): string => `<name>${s.name}</name>`,
     agent: (a): string => `- ${a.name}: `,
-    asked: /permission requested: bash \(git reset --hard/,
+    asked: /permission requested: guard \(git reset --hard/,
   },
   pi: {
     invoke: (skill, arg): string[] => [`/skill:${skill} ${arg}`],
@@ -831,7 +834,7 @@ async function check(name: string): Promise<string[]> {
         );
       rmSync(join(root, "mock.jsonl"), { force: true });
     }
-    if (name !== "opencode") {
+    {
       const dir = join(root, "gateproj");
       mkdirSync(dir, { recursive: true });
       sh("git", ["init", "-q", dir]);
@@ -875,26 +878,27 @@ async function check(name: string): Promise<string[]> {
     if (name === "pi") failures.push(...(await piWakeScenario(env, cwd, root)));
     if (name === "opencode") {
       const configHome = env.XDG_CONFIG_HOME ?? "";
-      const tui = JSON.parse(
-        readFileSync(join(configHome, "opencode", "tui.json"), "utf8"),
-      ) as { plugin?: string[] };
-      const plugin = (tui.plugin ?? []).find((p) =>
-        p.endsWith("/plugins/hud/hooks/opencode-tui.mjs"),
+      const tui = join(
+        configHome,
+        "opencode",
+        "plugins",
+        "giocaizzi-hud",
+        "tui.js",
       );
-      if (!plugin || !existsSync(new URL(plugin)))
-        failures.push(
-          `hud: tui.json lists no TUI plugin: ${JSON.stringify(tui)}`,
-        );
-      const m = await mock("echo from-scout", root, { MOCK_SUBAGENT: "1" });
+      if (!existsSync(tui)) failures.push(`hud: no TUI plugin at ${tui}`);
+      const m = await mock("echo from-scout", root, {
+        MOCK_SUBAGENT: "prompt",
+      });
       const out = await h.run(env, cwd, m.port);
       m.stop();
+      // opencode 2 runs every subagent in the background and `opencode run` ends with the parent's turn, so the check is
+      // that scout's child session started
       const results = m.entries().map((e) => e.result ?? "");
       if (
-        !results.some((r) => r.includes("from-scout")) ||
-        !results.some((r) => r.includes('<task id="ses_'))
+        !results.some((r) => /subagent is working.*sessionID: ses_/.test(r))
       ) {
         failures.push(
-          `task: results ${JSON.stringify(results).slice(0, 300)}\n${out.stdout.slice(-600)}\n${out.stderr.slice(-600)}`,
+          `subagent: results ${JSON.stringify(results).slice(0, 300)}\n${out.stdout.slice(-600)}\n${out.stderr.slice(-600)}`,
         );
       }
       rmSync(join(root, "mock.jsonl"), { force: true });
@@ -991,17 +995,16 @@ async function single(name: string): Promise<boolean> {
     );
     return Boolean(process.env.E2E_REQUIRE);
   }
-  // opencode 2 is a new plugin API (a `shell` tool, no `run --command`): only the mesh plugin speaks it yet, the guard,
-  // sounds and hud plugins and these checks target opencode 1 until #456 ports them.
+  // The guard, sounds and hud plugins speak opencode 2's plugin API only (#456).
   const major =
     name === "opencode"
       ? /(\d+)\.\d+\.\d+/.exec(
           sh("opencode", ["--version"], { allowFail: true }).stdout,
         )?.[1]
       : undefined;
-  if (major && Number(major) >= 2) {
+  if (major && Number(major) < 2) {
     console.log(
-      `${process.env.E2E_REQUIRE ? "✗" : "-"} ${name}: opencode ${major}.x is not supported yet (#456); run opencode 1 (CI pins it)`,
+      `${process.env.E2E_REQUIRE ? "✗" : "-"} ${name}: opencode ${major}.x is not supported; run opencode 2 (CI pins it)`,
     );
     return Boolean(process.env.E2E_REQUIRE);
   }

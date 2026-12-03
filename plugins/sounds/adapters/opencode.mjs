@@ -1,94 +1,98 @@
-// opencode plugin: sounds' turn and context alerts on opencode's events (https://opencode.ai/docs/plugins/). When a
-// session goes idle it plays the default clip for how the turn ended (macOS only) and shows the notices as TUI toasts
-// (`client.tui.showToast`); a permission prompt, a question and a finished main turn ring the terminal bell. The context is the last assistant message's tokens over the model's context limit.
-// scripts/install.mjs writes a one-line stub into ~/.config/opencode/plugins/ that re-exports this file, so it exports
-// nothing but the plugin (opencode calls every exported function as one).
+// opencode 2 TUI plugin: sounds' turn and context alerts on opencode's events (https://opencode.ai/docs/build/plugins/cli/).
+// It runs in the terminal client, which owns the terminal and the toasts; the server has neither. When a turn ends it
+// plays the default clip for how it ended (macOS only) and shows the notices as toasts; a permission prompt, a question
+// form and a finished main turn ring the terminal bell. The context is the last step's tokens over the model's context
+// limit. scripts/install.mjs writes a `tui.js` stub that re-exports the definition; `opencode run` has no TUI, so no
+// sounds.
 import { CLIPS, settle } from "../core/alerts.mjs";
 import { afplay, bell as ring } from "./play.mjs";
-/** Create the opencode sounds plugin handlers for chat messages and session events. */
-export const SoundsPlugin = ({ client }, deps = {}) => {
-    const play = deps.play ?? afplay;
-    const bell = deps.bell ?? ring;
-    const now = deps.now ?? Date.now;
-    const started = new Map(); // sessionID -> when its last prompt was sent
-    const errors = new Map(); // sessionID -> the error name that ended its turn
-    const last = new Map(); // sessionID -> its last assistant message
-    const levels = new Map(); // sessionID -> context levels raised so far
-    const children = new Set(); // subagent sessions
-    let limits; // `${providerID}/${modelID}` -> context window, read once
-    const contextOf = async (message) => {
-        limits ??= client.config
-            .providers()
-            .then((response) => Object.fromEntries((response.data?.providers ?? []).flatMap((provider) => Object.values(provider.models ?? {}).map((model) => [
-            `${provider.id}/${model.id}`,
-            model.limit?.context,
-        ]))))
-            .catch(() => ({}));
-        return (await limits)[`${message.providerID ?? ""}/${message.modelID ?? ""}`];
-    };
-    return Promise.resolve({
-        "chat.message": ({ sessionID }) => {
-            started.set(sessionID, now());
-            errors.delete(sessionID);
-            return Promise.resolve();
-        },
-        event: async ({ event }) => {
-            const properties = event.properties ?? {};
-            if (event.type === "permission.asked" ||
-                event.type === "question.asked") {
-                const clip = CLIPS.soundNeedsInput;
-                if (clip !== null)
-                    play(clip);
+/** The opencode sounds TUI plugin definition. */
+export const soundsDefinition = (deps = {}) => ({
+    id: "giocaizzi.sounds",
+    setup(context) {
+        const play = deps.play ?? afplay;
+        const bell = deps.bell ?? ring;
+        const now = deps.now ?? Date.now;
+        const started = new Map(); // sessionID -> when its turn started
+        const last = new Map(); // sessionID -> its last step's model and tokens
+        const models = new Map(); // sessionID -> the model of its running step
+        const levels = new Map(); // sessionID -> context levels raised so far
+        const children = new Set(); // subagent sessions
+        const location = context.location ?? context.data.location.default();
+        let synced;
+        const limitOf = async (model) => {
+            synced ??= context.data.location.model.sync(location).catch(() => null);
+            await synced;
+            return (context.data.location.model.list(location) ?? []).find((m) => m.providerID === model?.providerID && m.id === model.id)?.limit?.context;
+        };
+        const needsInput = () => {
+            const clip = CLIPS.soundNeedsInput;
+            if (clip !== null)
+                play(clip);
+            bell();
+        };
+        const end = async (id, how) => {
+            const step = last.get(id);
+            const t = step?.tokens;
+            const limit = step ? await limitOf(step.model) : undefined;
+            const used = t
+                ? t.input + t.output + t.reasoning + t.cache.read + t.cache.write
+                : 0;
+            const result = settle({
+                durationMs: now() - (started.get(id) ?? now()),
+                aborted: how.aborted === true,
+                error: how.error === true,
+                agentId: children.has(id) ? id : undefined,
+                pct: limit ? Math.round((used / limit) * 100) : null,
+                before: levels.get(id) ?? {},
+            });
+            levels.set(id, result.now);
+            for (const clip of result.clips)
+                play(clip);
+            if (!children.has(id) && !how.aborted)
                 bell();
-            }
-            else if (event.type === "session.created" &&
-                properties.info?.parentID &&
-                properties.info.id) {
-                children.add(properties.info.id);
-            }
-            else if (event.type === "message.updated" &&
-                properties.info?.role === "assistant" &&
-                properties.info.sessionID) {
-                last.set(properties.info.sessionID, properties.info);
-            }
-            else if (event.type === "session.error" && properties.sessionID) {
-                errors.set(properties.sessionID, properties.error?.name ?? "UnknownError");
-            }
-            else if (event.type === "session.idle" && properties.sessionID) {
-                const id = properties.sessionID;
-                const message = last.get(id);
-                const tokens = message?.tokens;
-                const limit = message ? await contextOf(message) : undefined;
-                const used = tokens
-                    ? tokens.input +
-                        tokens.output +
-                        tokens.reasoning +
-                        tokens.cache.read +
-                        tokens.cache.write
-                    : 0;
-                const err = errors.get(id);
-                const result = settle({
-                    durationMs: now() - (started.get(id) ?? now()),
-                    aborted: err === "MessageAbortedError",
-                    error: Boolean(err) && err !== "MessageAbortedError",
-                    agentId: children.has(id) ? id : undefined,
-                    pct: limit ? Math.round((used / limit) * 100) : null,
-                    before: levels.get(id) ?? {},
-                });
-                levels.set(id, result.now);
-                errors.delete(id);
-                for (const clip of result.clips)
-                    play(clip);
-                if (!children.has(id) && err !== "MessageAbortedError")
-                    bell();
-                for (const notice of result.notices) {
-                    void client.tui
-                        .showToast({ body: { message: notice, variant: "info" } })
-                        .catch(() => {
-                        // Ignore TUI toast failures.
-                    });
+            for (const message of result.notices) {
+                try {
+                    context.ui.toast.show({ message, variant: "info" });
+                }
+                catch {
+                    // a toast that fails never stops the sounds
                 }
             }
-        },
-    });
-};
+        };
+        const handlers = {
+            "permission.asked": needsInput,
+            "form.created": needsInput,
+            "session.created": (d) => {
+                if (d.parentID && d.sessionID)
+                    children.add(d.sessionID);
+            },
+            "session.execution.started": (d) => {
+                if (d.sessionID)
+                    started.set(d.sessionID, now());
+            },
+            "session.step.started": (d) => {
+                if (d.sessionID)
+                    models.set(d.sessionID, d.model);
+            },
+            "session.step.ended": (d) => {
+                if (d.sessionID)
+                    last.set(d.sessionID, { ...d, model: models.get(d.sessionID) });
+            },
+            "session.execution.succeeded": (d) => d.sessionID && end(d.sessionID, {}),
+            "session.execution.failed": (d) => d.sessionID && end(d.sessionID, { error: true }),
+            "session.execution.interrupted": (d) => d.sessionID && end(d.sessionID, { aborted: true }),
+        };
+        const offs = Object.entries(handlers).map(([type, handle]) => context.data.on(type, (event) => {
+            void Promise.resolve()
+                .then(() => handle(event.data ?? {}))
+                .catch(() => {
+                // a sound never fails the client
+            });
+        }));
+        return () => {
+            for (const off of offs)
+                off();
+        };
+    },
+});

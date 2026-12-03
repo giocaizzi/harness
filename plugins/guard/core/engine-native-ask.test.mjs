@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nativeAsk, codexRules, opencodeAsks } from "./engine.mjs";
+import { nativeAsk, codexRules } from "./engine.mjs";
 import { rules } from "./rules.mjs";
 function defined(value) {
     if (value === undefined || value === null)
@@ -54,21 +54,19 @@ void test("nativeAsk: only a plain command starting with a risky prefix is left 
     ])
         assert.equal(nativeAsk(defined(command), defined(rule), rules), false, command);
 });
-void test("every prefix is risky under its own rule, and renders for Codex and opencode", () => {
+void test("every prefix is risky under its own rule, and renders for Codex", () => {
     for (const r of rules.risky)
         for (const p of r.prefixes ?? [])
             assert.match(`${p.join(" ")} x`, new RegExp(r.match, "i"), p.join(" "));
     assert.match(codexRules(rules), /^prefix_rule\(pattern = \["rm","-rf"\], decision = "prompt", justification = "guard: recursive delete"\)$/m);
-    assert.equal(opencodeAsks(rules)["git reset --hard *"], "ask");
 });
-void test("the secrets prefixes leave plain secret reads to the Codex and opencode prompts", () => {
+void test("the secrets prefixes leave plain secret reads to the Codex prompts", () => {
     assert.equal(nativeAsk("bws secret get 0000", "secrets", rules), true);
     assert.equal(nativeAsk("cat .env", "secrets", rules), true);
     assert.equal(nativeAsk("op item get github --reveal", "secrets", rules), false);
     assert.equal(nativeAsk("env | grep TOKEN", "secrets-env", rules), false);
-    assert.equal(opencodeAsks(rules)["pass show *"], "ask");
 });
-void test("the new risky rules reach Codex and opencode as prompt prefixes (D3)", () => {
+void test("the new risky rules reach Codex as prompt prefixes (D3)", () => {
     const rulesFile = codexRules(rules);
     for (const p of [
         '["docker","volume","rm"]',
@@ -80,7 +78,6 @@ void test("the new risky rules reach Codex and opencode as prompt prefixes (D3)"
         '["mkfs"]',
     ])
         assert.ok(rulesFile.includes(`pattern = ${p}`), p);
-    assert.equal(opencodeAsks(rules)["docker volume rm *"], "ask");
     assert.equal(nativeAsk("docker volume rm app_db", "docker", rules), true);
     assert.equal(nativeAsk("gcloud projects delete p", "cloud-delete", rules), false);
 });

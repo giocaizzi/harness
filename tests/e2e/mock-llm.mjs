@@ -17,20 +17,18 @@ function shellCall(tools = []) {
     const names = tools
         .map((t) => t.name ?? t.function?.name ?? "")
         .filter(Boolean);
-    // MOCK_SUBAGENT=1: delegate to scout through pi's `subagent` tool or opencode's `task`, so its child session runs too.
+    // MOCK_SUBAGENT=1: delegate to scout through the `subagent` tool, so its child session runs too: pi takes a `task`,
+    // opencode 2 a `description` and a `prompt` (MOCK_SUBAGENT=prompt).
     if (process.env.MOCK_SUBAGENT && names.includes("subagent"))
         return {
             name: "subagent",
-            args: { agent: "scout", task: "run the command" },
-        };
-    if (process.env.MOCK_SUBAGENT && names.includes("task"))
-        return {
-            name: "task",
-            args: {
-                description: "run the command",
-                prompt: "run the command",
-                subagent_type: "scout",
-            },
+            args: process.env.MOCK_SUBAGENT === "prompt"
+                ? {
+                    agent: "scout",
+                    description: "run the command",
+                    prompt: "run the command",
+                }
+                : { agent: "scout", task: "run the command" },
         };
     // MOCK_SPAWN='{"agent_type":…}': call Codex's spawn_agent (in its multi_agent namespace) with those arguments.
     const spawnNs = tools.find((t) => t.type === "namespace" && t.tools?.some((f) => f.name === "spawn_agent"));
@@ -40,13 +38,17 @@ function shellCall(tools = []) {
             namespace: spawnNs.name,
             args: JSON.parse(process.env.MOCK_SPAWN),
         };
-    // MOCK_SKILL=<name>: load that skill through Copilot's `skill` tool (a slash prompt in `copilot -p` loads none).
+    // MOCK_SKILL=<name>: load that skill through the `skill` tool (a slash prompt in `copilot -p` or `opencode run` loads
+    // none); MOCK_SKILL_KEY names its argument (Copilot `skill`, opencode 2 `id`).
     if (process.env.MOCK_SKILL && names.includes("skill"))
-        return { name: "skill", args: { skill: process.env.MOCK_SKILL } };
+        return {
+            name: "skill",
+            args: { [process.env.MOCK_SKILL_KEY ?? "skill"]: process.env.MOCK_SKILL },
+        };
     if (names.includes("exec_command"))
         return { name: "exec_command", args: { cmd: command } };
-    // Copilot CLI offers `powershell` instead of `bash` on Windows, with the same arguments.
-    const bash = names.find((n) => /^(bash|powershell)$/i.test(n));
+    // Copilot CLI offers `powershell` instead of `bash` on Windows, opencode 2 `shell`, with the same arguments.
+    const bash = names.find((n) => /^(bash|powershell|shell)$/i.test(n));
     if (bash)
         return { name: bash, args: { command, description: "run the command" } };
     return null;

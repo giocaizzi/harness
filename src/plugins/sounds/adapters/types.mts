@@ -24,39 +24,7 @@ export interface CodexStopResult {
   systemMessage?: string;
 }
 
-export interface OpencodeProviderModel {
-  id: string;
-  limit?: {
-    context?: number;
-  };
-}
-
-export interface OpencodeProvider {
-  id: string;
-  models?: Record<string, OpencodeProviderModel>;
-}
-
-export interface OpencodeProvidersResponse {
-  data?: {
-    providers?: OpencodeProvider[];
-  };
-}
-
-export interface OpencodeToastBody {
-  message: string;
-  variant: "info";
-}
-
-export interface OpencodeClient {
-  config: {
-    providers: () => Promise<OpencodeProvidersResponse>;
-  };
-  tui: {
-    showToast: (options: { body: OpencodeToastBody }) => Promise<unknown>;
-  };
-}
-
-export interface OpencodeMessageTokens {
+export interface OpencodeTokens {
   cache: {
     read: number;
     write: number;
@@ -66,38 +34,46 @@ export interface OpencodeMessageTokens {
   reasoning: number;
 }
 
-export interface OpencodeEventInfo {
-  id?: string;
-  modelID?: string;
+/** The `data` of the opencode 2 events sounds reads. */
+export interface OpencodeEventData {
+  sessionID?: string;
   parentID?: string;
-  providerID?: string;
-  role?: string;
-  sessionID?: string;
-  tokens?: OpencodeMessageTokens;
+  model?: { id?: string; providerID?: string };
+  tokens?: OpencodeTokens;
+  error?: { type?: string };
 }
 
-export interface OpencodeEventProperties {
-  error?: {
-    name?: string;
+export interface OpencodeModelInfo {
+  id: string;
+  providerID: string;
+  limit?: { context?: number };
+}
+
+/** What opencode 2 hands a TUI plugin's `setup`: only the parts sounds uses. */
+export interface OpencodeTuiContext {
+  location?: unknown;
+  data: {
+    on: (
+      type: string,
+      cb: (event: { data?: OpencodeEventData }) => void,
+    ) => () => void;
+    location: {
+      default: () => unknown;
+      model: {
+        sync: (location: unknown) => Promise<unknown>;
+        list: (location: unknown) => readonly OpencodeModelInfo[] | undefined;
+      };
+    };
   };
-  info?: OpencodeEventInfo;
-  sessionID?: string;
-}
-
-export interface OpencodeEvent {
-  properties?: OpencodeEventProperties;
-  type: string;
+  ui: {
+    toast: { show: (toast: { message: string; variant: "info" }) => void };
+  };
 }
 
 export interface OpencodeDependencies {
   bell?: () => void;
   now?: () => number;
   play?: (clip: string) => void;
-}
-
-export interface OpencodeHooks {
-  "chat.message": (input: { sessionID: string }) => Promise<void>;
-  event: (input: { event: OpencodeEvent }) => Promise<void>;
 }
 
 export interface PiContext {

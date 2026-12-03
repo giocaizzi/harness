@@ -17,9 +17,9 @@ Heads-up display for Claude Code (a mod), a status line for Claude Code, reply r
 | `/ctx` pane | mod `Pane` | Claude | The context breakdown as a coloured grid with one row per category. |
 | Reply rewrites | mod `AssistantMessage`; pi `message_end` | Claude, pi | Each a setting, with its glyph and colour (no colour on pi): `#123` / `!45` / `owner/repo#12` / `AB#77` as links with their open, merged, closed or draft state; absolute paths as `<repo> › path` and `file:line` opening the editor (`editor`: vscode, cursor, zed, idea, sublime, file, custom); commit SHAs as links; long URLs as `owner/repo#12`; ISO times as `13 Oct 20:56 (5h ago)`; ✓ ✗ ⊘ statuses with counts; tokens and keys masked to their prefix. Settings and defaults: [docs/hud.md](../../docs/hud.md#reply-rewrites). |
 | `/refresh-refs` | mod `command.run`; pi command | Claude, pi | Forgets the looked-up states, files and commits so replies ask again (states also refresh by themselves after 5 minutes). |
-| Status line | `statusLine.command` | Claude | `┌[ session] [ model · effort] [ 55%] [ 5h 62% 2h15m] [ 7d 5% 3d4h] [ 1.84]` and `└[ path] [ branch *]`. |
-| opencode subagents | TUI plugin (`hooks/opencode-tui.mjs`, slot `session_prompt_right`) | opencode | Each running subagent beside the prompt: `[ scout · <model> · <variant>]`. |
-| Agent-panel rows | `subagentStatusLine.command` | Claude | The default subagent row with the subagent's model and effort before the time: `ticket-103  Ticket-run #103  Sonnet 5.5 · high · 3m 49s · ↓ 286.1k tokens`. |
+| Status line | `StatusLine` mod hook | Claude | `┌[ model · effort] [ 55%] [ 5h 62% 2h15m] [ 7d 5% 3d4h] [ 1.84]` and `└[ path] [ branch *]`. |
+| opencode subagents | opencode 2 TUI plugin (`hooks/opencode-tui.mjs`, slot `prompt.footer.status`) | opencode 2 | Each running subagent in the prompt footer's status row: `[ scout · <model> · <variant>]`. |
+| Agent-panel rows | `AgentRow` mod hook | Claude | The subagent row with its model, effort, status, time, tokens, tool count and cost: `ticket-103  Ticket-run #103  Sonnet 5.5 · high · 3m 49s · ↓ 286.1k tokens · 12 tools · $0.31`. |
 | Focus view | transcript presenter (`adapters/omp-focus.mjs`), `/focus` | OMP | Each prompt's tool calls as one line on its first call, `Searched for 1 pattern, read 2 files, ran 2 shell commands · 1 failed`, the rest hidden; `Ctrl+O` expands them. Off by default; `"viewMode": "focus"` in `hud.json` keeps it on. |
 
 ## OMP
@@ -32,7 +32,7 @@ No status line: OMP's native statusline owns the context, model and repository s
 /plugin install hud@giocaizzi-harness          # Claude Code
 pi install git:github.com/giocaizzi/harness      # pi (the whole repo)
 omp plugin install hud@giocaizzi-harness         # OMP (after omp plugin marketplace add giocaizzi/harness), then restart
-make install HARNESS=opencode                    # opencode, from a clone (TUI plugin in tui.json)
+make install HARNESS=opencode                    # opencode 2, from a clone (TUI plugin in plugins/giocaizzi-hud/tui.js)
 ```
 
 Claude Code status-line settings: [docs/hud.md](../../docs/hud.md#install).

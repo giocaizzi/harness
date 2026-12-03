@@ -69,7 +69,7 @@ Each plugin's README lists the skills, agents and hooks it ships.
 | OMP | `omp plugin marketplace add giocaizzi/harness`, then `omp plugin install <plugin>@giocaizzi-harness`; restart after installing `guard`, `hud`, `mesh` or `sounds` |
 | Antigravity | `make install HARNESS=antigravity` from a clone |
 
-The `hud` status line needs one more line in your settings: [docs/hud.md](docs/hud.md#install). Updating, verifying, trusting Codex hooks and running from a checkout: [docs/install.md](docs/install.md).
+The `hud` mod draws the status line and the agent-panel rows; no settings entry is needed ([docs/hud.md](docs/hud.md#install)). Updating, verifying, trusting Codex hooks and running from a checkout: [docs/install.md](docs/install.md).
 
 ---
 

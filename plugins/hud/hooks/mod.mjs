@@ -11,6 +11,7 @@ import { registerCodeFrame } from './code-frame.mjs'
 import { registerMarkdown } from './markdown.mjs'
 import { registerCards, startCards } from './cards.mjs'
 import { registerNotices } from './notices.mjs'
+import { registerStatus } from './status.mjs'
 import { registerToolDetail, startToolDetail } from './tool-detail.mjs'
 import { refreshFocusView } from './view-mode.mjs'
 import { refsRule } from '../core/rewrite/work-items.mjs'
@@ -26,10 +27,9 @@ const weather = atom({ plugin: 'hud', key: 'weather' }, null)
 // Context % and cache hit % of the last turns (null: unknown), oldest first.
 const history = atom({ plugin: 'hud', key: 'history' }, [])
 
-// Written here, drawn by footer.mjs and agents.mjs (each file declares the atoms it reads): the main loop's turns for
-// the footer, and the subagents for the tracker.
+// Written here, drawn by footer.mjs (each file declares the atoms it reads): the main loop's turns for
+// the footer.
 const turns = atom({ plugin: 'hud', key: 'turns' }, [])
-const agents = atom({ plugin: 'hud', key: 'agents' }, [])
 const KEEP_TURNS = 200
 
 // The branch's PR, unpushed work and uncommitted changes (the band says them).
@@ -97,7 +97,18 @@ async function refreshRepo($) {
   const counts = await run(['git', 'rev-list', '--left-right', '--count', '@{u}...HEAD'])
   const shortstat = await run(['git', 'diff', '--shortstat', 'HEAD'])
   const porcelain = await run(['git', 'status', '--porcelain'])
-  await update($, repo, () => repoState(pr, counts, shortstat, porcelain))
+  // The branch for the status line; a detached HEAD says its short commit.
+  const branch = (await run(['git', 'branch', '--show-current']))?.trim() || (await run(['git', 'rev-parse', '--short', 'HEAD']))?.trim() || null
+  await update($, repo, () => ({ ...repoState(pr, counts, shortstat, porcelain), branch }))
+}
+
+// The agents of this session that are running now; none where the list is unavailable.
+async function runningAgents($) {
+  try {
+    return (await $.agent.list()).filter((a) => a.status === 'running').length
+  } catch {
+    return 0
+  }
 }
 
 // The rate-limit windows by kind (five_hour, seven_day): percent used and the reset in epoch ms; empty when unavailable.
@@ -122,6 +133,7 @@ export function register(on, options = {}) {
   registerMarkdown(on, options)
   registerNotices(on, options)
   registerAgents(on)
+  registerStatus(on)
   registerContext(on)
   let ttlMs = TTL_MS['5m']
   let tick
@@ -149,7 +161,7 @@ export function register(on, options = {}) {
     repoTick = $.clock.every(REPO_REFRESH_MS, () => refreshRepo($))
     // The TTL countdown: one redraw a second while the band shows a last turn.
     tick = $.clock.every(1000, async () => {
-      if ((await read($, weather)) || (await read($, agents)).some((x) => x.state === 'running')) $.ui.invalidate('ui.render')
+      if ((await read($, weather)) || (await runningAgents($))) $.ui.invalidate('ui.render')
     })
     return next(e)
   })
@@ -159,16 +171,9 @@ export function register(on, options = {}) {
     return next(e)
   })
 
-  // A subagent's turn ends its row in the tracker; the weather and the footer follow the main loop only, since a
-  // subagent's turn says nothing about this conversation's cache.
+  // The weather and the footer follow the main loop only, since a subagent's turn says nothing about this
+  // conversation's cache.
   on('turn.complete', async ($, e, next) => {
-    if (e.agentId) {
-      const at = await $.clock.now()
-      const u = e.usage
-      const used = u ? u.input_tokens + u.cache_read_input_tokens + u.cache_creation_input_tokens + u.output_tokens : 0
-      const state = e.reason === 'answer' ? 'done' : 'failed'
-      await update($, agents, (a) => a.map((x) => (x.id === e.agentId ? { ...x, endedAt: at, state, tokens: x.tokens + used } : x)))
-    }
     if (!e.agentId && e.usage) {
       const usd = await sessionCost($)
       await update($, turns, (t) => {
@@ -231,7 +236,7 @@ export function register(on, options = {}) {
           }),
         )
       : null
-    const running = (await read($, agents)).filter((x) => x.state === 'running').length
+    const running = await runningAgents($)
     // A window that fills before it resets, at the pace of the last turns.
     const full = [['5h', 'five'], ['7d', 'seven']].flatMap(([label, key]) => {
       const last = all.at(-1)?.[key]

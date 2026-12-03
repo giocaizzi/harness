@@ -2,8 +2,8 @@
 // Install what a harness cannot take from the marketplace, from this checkout, on every OS (plain copies, no
 // symlinks). Re-run after `git pull`; files a previous run installed and this one no longer ships are removed.
 //   node scripts/install.mjs codex        agents (.generated/codex/*.toml) -> $CODEX_HOME/agents (default ~/.codex), guard prompt rules -> rules/
-//   node scripts/install.mjs opencode     skills, agents and the guard, mesh and sounds plugins -> $XDG_CONFIG_HOME/opencode (default ~/.config),
-//                                         hud's TUI plugin -> its tui.json
+//   node scripts/install.mjs opencode     skills, agents, the guard and mesh server plugins and the hud and sounds TUI plugins
+//                                         -> $XDG_CONFIG_HOME/opencode (default ~/.config); opencode 2 only
 //   node scripts/install.mjs antigravity  skills, agents (.generated/antigravity/*.md) -> $GEMINI_CONFIG_DIR (default ~/.gemini/config), guard and mesh hooks -> hooks.json
 // Claude Code, Copilot CLI and VS Code install from the marketplace, Codex its plugins too, pi with
 // `pi install git:github.com/giocaizzi/harness`: see docs/install.md.
@@ -36,12 +36,9 @@ export function plan(harness) {
             [null, join("rules", CODEX_RULES), codexRules(rules)],
         ];
     if (harness === "opencode") {
-        // opencode 2 loads a plugin's default export, which `export *` does not forward; mesh is the plugin that has one.
-        const stub = (plugin) => {
-            const source = JSON.stringify(pathToFileURL(join(PLUGINS, plugin, "hooks", "opencode.mjs")).href);
-            const forwardDefault = plugin === "mesh" ? `export { default } from ${source}\n` : "";
-            return `// Installed by giocaizzi/harness scripts/install.mjs; re-run it after a pull.\n${forwardDefault}export * from ${source}\n`;
-        };
+        // opencode 2 loads a plugin file's default export (`{ id, setup }`), which `export *` does not forward. A server
+        // plugin is a file in plugins/; a TUI plugin is a plugins/ directory holding tui.js (an .mjs root is not loaded).
+        const stub = (file) => `// Installed by giocaizzi/harness scripts/install.mjs; re-run it after a pull.\nexport { default } from ${JSON.stringify(pathToFileURL(file).href)}\n`;
         return [
             ...plugins().flatMap((p) => ls(join(p, "skills"))
                 .filter((d) => d.isDirectory())
@@ -55,10 +52,18 @@ export function plan(harness) {
                 join(p, ".generated", "opencode", f.name),
                 join("agents", f.name),
             ])),
-            ...["guard", "mesh", "sounds"].map((plugin) => [
+            ...["guard", "mesh"].map((plugin) => [
                 null,
                 join("plugins", `giocaizzi-${plugin}.js`),
-                stub(plugin),
+                stub(join(PLUGINS, plugin, "hooks", "opencode.mjs")),
+            ]),
+            ...[
+                ["hud", "opencode-tui.mjs"],
+                ["sounds", "opencode.mjs"],
+            ].map(([plugin = "", entry = ""]) => [
+                null,
+                join("plugins", `giocaizzi-${plugin}`, "tui.js"),
+                stub(join(PLUGINS, plugin, "hooks", entry)),
             ]),
         ];
     }
@@ -94,34 +99,24 @@ export function plan(harness) {
     }
     throw new Error(`unknown harness ${harness}: codex, opencode or antigravity`);
 }
-// opencode lists TUI plugins in tui.json, which may hold the user's own settings, so hud's entry is merged in: added,
-// or pointed at this checkout, the rest left alone. A tui.json that is not plain JSON (comments), or not an object
-// with a `plugin` list, is not touched.
-export const TUI_PLUGIN = pathToFileURL(join(PLUGINS, "hud", "hooks", "opencode-tui.mjs")).href;
-export function addTuiPlugin(dir) {
+// Before opencode 2, install.mjs listed hud's TUI plugin in tui.json; opencode 2 finds it in plugins/ instead. The old
+// entry is taken out, the rest of the file left alone; a tui.json that is not plain JSON (comments) is not touched.
+export function dropOldTuiPlugin(dir) {
     const file = join(dir, "tui.json");
-    let config = {};
-    if (existsSync(file)) {
-        try {
-            config = JSON.parse(readFileSync(file, "utf8"));
-        }
-        catch {
-            return false;
-        }
+    let config;
+    try {
+        config = JSON.parse(readFileSync(file, "utf8"));
     }
-    // Valid JSON of another shape (`null`, an array, a `plugin` that is no list) takes the same by-hand path.
-    if (!config || typeof config !== "object" || Array.isArray(config))
-        return false;
-    const tuiObj = config;
-    if (tuiObj.plugin !== undefined && !Array.isArray(tuiObj.plugin))
-        return false;
-    const ours = (p) => String(Array.isArray(p) ? p[0] : p).endsWith("/plugins/hud/hooks/opencode-tui.mjs");
-    tuiObj.plugin = [
-        ...(tuiObj.plugin ?? []).filter((p) => !ours(p)),
-        TUI_PLUGIN,
-    ];
-    writeFileSync(file, JSON.stringify(tuiObj, null, 2) + "\n");
-    return true;
+    catch {
+        return;
+    }
+    const plugin = config?.plugin;
+    if (!Array.isArray(plugin))
+        return;
+    const kept = plugin.filter((p) => !String(Array.isArray(p) ? p[0] : p).endsWith("/plugins/hud/hooks/opencode-tui.mjs"));
+    if (kept.length === plugin.length)
+        return;
+    writeFileSync(file, JSON.stringify({ ...config, plugin: kept }, null, 2) + "\n");
 }
 const isInside = (root, path) => {
     const rel = relative(root, path);
@@ -171,9 +166,8 @@ export function install(harness, dir = targetDir(harness)) {
         }
     }
     writeFileSync(record, JSON.stringify(now, null, 2) + "\n");
-    if (harness === "opencode" && !addTuiPlugin(dir)) {
-        console.error(`${join(dir, "tui.json")} is not a plain JSON object with a "plugin" list: add ${TUI_PLUGIN} to it by hand`);
-    }
+    if (harness === "opencode")
+        dropOldTuiPlugin(dir);
     return now.map((rel) => relative(process.cwd(), join(dir, rel)));
 }
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
