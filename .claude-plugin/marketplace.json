@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "Personal agent harness: skills, agents and guards for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity",
-    "version": "6.3.0"
+    "version": "6.4.0"
   },
   "plugins": [
     {
@@ -85,7 +85,7 @@
       "name": "guard",
       "source": "./plugins/guard",
       "description": "Agent guardrails for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity: skill enforcer, title guard, pip deny, host guard, risky-command ask, make check on stop, post-edit lint, keep-awake; Claude-only usage throttle",
-      "version": "2.1.1",
+      "version": "2.2.0",
       "keywords": [
         "hooks",
         "guardrails",
@@ -105,7 +105,7 @@
       "name": "sounds",
       "source": "./plugins/sounds",
       "description": "Toasts, configurable sounds and system notifications for Claude Code: usage limits, context, prompt-cache expiry, every way a turn ends, questions and permission prompts waiting and PR checks finishing (Claude mod); native completion and compaction cues for OMP",
-      "version": "0.7.1",
+      "version": "0.8.0",
       "keywords": ["sounds", "notifications", "mod", "claude-code"]
     },
     {
