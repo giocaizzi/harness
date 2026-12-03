@@ -18,6 +18,7 @@ import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { keepAwake } from "../runtime/services/awake.mjs";
 import { resultGate } from "../runtime/handlers/stop/result-gate.mjs";
+import { copilotProgress } from "./stop.mjs";
 import { stopCheck } from "../runtime/handlers/stop/stop-check.mjs";
 import type { CheckerOpts } from "../runtime/handlers/stop/result-gate.mjs";
 import type { SyncRunner } from "../runtime/handlers/stop/runner.mjs";
@@ -471,4 +472,40 @@ void test("result gate: a digest-trusted manifest whose checker has no checker_s
   } finally {
     delete process.env.CLAUDE_PLUGIN_DATA;
   }
+});
+
+// Copilot CLI's reading of hook stdout (hooks reference, "Progress messages"): each line that is one JSON object with
+// type "progress" is shown and removed; the rest, joined and trimmed, is parsed as the answer.
+const copilotReads = (stdout: string) => {
+  const progress: unknown[] = [];
+  const rest = stdout.split("\n").filter((line) => {
+    try {
+      const v: unknown = JSON.parse(line.trim());
+      if (
+        typeof v === "object" &&
+        v !== null &&
+        "type" in v &&
+        v.type === "progress"
+      ) {
+        progress.push("message" in v ? v.message : undefined);
+        return false;
+      }
+    } catch {
+      // not a progress line
+    }
+    return true;
+  });
+  return { progress, answer: JSON.parse(rest.join("\n").trim()) as unknown };
+};
+
+void test("Copilot stop: a warn-only systemMessage also goes out as a progress line, and the answer still parses (#418, #416)", () => {
+  const warn = {
+    systemMessage: "2 commits not pushed\nno draft PR for feat/x",
+  };
+  const seen = copilotReads(copilotProgress(warn) + JSON.stringify(warn));
+  assert.deepEqual(seen.progress, [warn.systemMessage]);
+  assert.deepEqual(seen.answer, warn);
+  const block = { decision: "block" as const, reason: "make check failed" };
+  assert.equal(copilotProgress(block), "");
+  assert.deepEqual(copilotReads(JSON.stringify(block)).answer, block);
 });

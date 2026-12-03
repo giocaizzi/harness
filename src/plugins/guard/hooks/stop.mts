@@ -44,6 +44,15 @@ interface AntigravityStopInput {
   workspacePaths?: readonly string[];
 }
 
+// Copilot CLI's agentStop reads only `decision` and `reason`, so a warn-only `systemMessage` (the branch lifecycle
+// reminder, a deferred make check) would never show. A progress line does: Copilot strips each stdout line that is one
+// JSON object with `"type": "progress"`, shows it in the timeline, and parses the rest as the answer (hooks reference,
+// "Progress messages"). One line (JSON.stringify escapes the message's newlines), before the answer (#418, #416).
+export const copilotProgress = (out: StopCheckResult): string =>
+  out.systemMessage
+    ? `${JSON.stringify({ type: "progress", message: out.systemMessage })}\n`
+    : "";
+
 export async function run(): Promise<void> {
   const flagHarness = process.argv
     .find((a) => a.startsWith("--harness="))
@@ -76,7 +85,10 @@ export async function run(): Promise<void> {
         }),
       );
     } else {
-      process.stdout.write(JSON.stringify(out));
+      process.stdout.write(
+        (activeHarness === "copilot" ? copilotProgress(out) : "") +
+          JSON.stringify(out),
+      );
     }
   };
   // A crash outside the try below (an uncaught exception or rejection) answers like an internal error: a block when

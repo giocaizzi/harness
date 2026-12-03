@@ -677,5 +677,9 @@
   ["if true; then bash -c 'echo hi'; fi", "allow", "G51", "control (#309)"],
   ["{ watch 'git status'; }", "allow", "G51", "control (#309)"],
   ["gh pr create --base feat/a --fill; gh pr create --fill", "deny:stack", "G52", "#440: the second create targets the default branch with #7's commits", {"stack": {"below": {"number": 7, "branch": "feat/a"}, "base": "main", "verb": "create", "head": "feat/b"}}],
-  ["gh pr create --base feat/a --fill && gh pr create --fill", "deny:pr-batch", "G52", "#440: the second create's own overlap", {"prBatch": {"": {"reason": {"kind": "none"}, "overlaps": []}, "#2": {"reason": {"kind": "none"}, "overlaps": [{"files": ["src/a.ts"], "head": "feat/a", "number": 7}]}}}]
+  ["gh pr create --base feat/a --fill && gh pr create --fill", "deny:pr-batch", "G52", "#440: the second create's own overlap", {"prBatch": {"": {"reason": {"kind": "none"}, "overlaps": []}, "#2": {"reason": {"kind": "none"}, "overlaps": [{"files": ["src/a.ts"], "head": "feat/a", "number": 7}]}}}],
+  ["make check", "deny:host", "G53", "#437: a bare heavy command on a calm host, first of the session", {"host": true}],
+  ["cd app && npm test", "deny:host", "G53", "#437: a heavy step after cd", {"host": true}],
+  ["scripts/heavy.sh make check", "allow", "G53", "control (#437: already through the wrapper)", {"host": true}],
+  ["git log --oneline -5", "allow", "G53", "control (#437: not heavy)", {"host": true}]
 ]

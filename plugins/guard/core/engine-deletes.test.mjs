@@ -7,7 +7,8 @@ function defined(value) {
         throw new Error("Missing expected value");
     return value;
 }
-const fresh = () => ({ reminded: new Set() });
+// The once-a-session heavy-command reminder (rule host) is already shown: these tests judge deletes.
+const fresh = () => ({ reminded: new Set(["host"]) });
 const calm = { load1: 2, freeGb: 100 };
 const decide = (command, facts = {}) => evaluateCommand({ command, state: fresh(), host: calm, rules, ...facts });
 // Fake git: one linked worktree per path with `ahead` unpushed commits and `status` porcelain output.
