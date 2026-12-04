@@ -2,7 +2,7 @@
 // merge-async `pending` reply without a uuid.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { drive, harness } from "../../ci-watch/runtime/fakes.mjs";
+import { drive, harness, } from "../../forge-watch/runtime/fakes.mjs";
 import { LandMany } from "./run.mjs";
 const HEAD = "a".repeat(40);
 const config = { prs: ["11"], interval: 30, timeout: 600, requeues: 2 };

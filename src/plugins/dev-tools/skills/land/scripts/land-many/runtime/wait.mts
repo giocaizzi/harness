@@ -1,18 +1,18 @@
 // The wait between rounds: the first event on any PR still open, or the interval, whichever is first. While a PR's
 // required checks are pending, its head's runs are polled and their job lines printed meanwhile.
-import { makeLimited, STEP_LIMIT_MS } from "../../ci-watch/runtime/call.mjs";
-import { listenFirst } from "../../ci-watch/runtime/listen.mjs";
+import { makeLimited, STEP_LIMIT_MS } from "../../forge-watch/runtime/call.mjs";
+import { listenFirst } from "../../forge-watch/runtime/listen.mjs";
 import {
   during,
   sleepThrough,
   stepViewOf,
   type StepOptions,
   type StepView,
-} from "../../ci-watch/runtime/stepview.mjs";
+} from "../../forge-watch/runtime/stepview.mjs";
 import { unavailableLine } from "../core/lines.mjs";
 import type { Land } from "./state.mjs";
 
-/** land-many's step-view gap after the first minute: every pending PR polls on its own, so slower than ci-watch --pr's 15 s. */
+/** land-many's step-view gap after the first minute: every pending PR polls on its own, so slower than forge-watch --pr's 15 s. */
 const STEP_SLOW_S = 30;
 
 /** A step-view poll holds a round at most 15 s: its calls have their own 15 s limit, and a hung one skips that poll. */

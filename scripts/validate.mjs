@@ -479,7 +479,7 @@ const PINNED_ENTRIES = [
     "plugins/sounds/hooks/pi.mjs",
     "plugins/dev-tools/pi/subagent.mjs",
     "plugins/dev-tools/skills/host-hygiene/scripts/repo-sweep.mjs",
-    "plugins/dev-tools/skills/land/scripts/ci-watch.mjs",
+    "plugins/dev-tools/skills/land/scripts/forge-watch.mjs",
     "plugins/dev-tools/skills/land/scripts/land-many.mjs",
 ];
 function checkPinnedEntries(r) {
@@ -666,6 +666,24 @@ function checkBuildSync(r) {
     }
     else {
         r.ok("all agents in sync");
+    }
+}
+function checkVendoredUnbash(r) {
+    r.section("Vendored unbash <-> node_modules");
+    const script = join(REPO_ROOT, "scripts", "vendor_unbash.mjs");
+    const result = spawnSync(process.execPath, [script, "--check"], {
+        cwd: REPO_ROOT,
+        encoding: "utf-8",
+    });
+    if (result.status !== 0) {
+        for (const line of (result.stdout + result.stderr).split(/\r?\n/)) {
+            if (line.trim().length > 0) {
+                r.fail(line);
+            }
+        }
+    }
+    else {
+        r.ok("vendored unbash in sync");
     }
 }
 function checkPiPackage(r) {
@@ -945,6 +963,7 @@ function checkTypescriptSync(r) {
 export function run() {
     const r = new Reporter();
     checkTypescriptSync(r);
+    checkVendoredUnbash(r);
     checkNativeValidator(r);
     checkRepoSpecificManifests(r);
     checkMarketplace(r);

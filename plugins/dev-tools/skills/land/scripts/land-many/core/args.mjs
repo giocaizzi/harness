@@ -1,5 +1,5 @@
 // argv and environment in, one validated Config out (or undefined: usage, exit 2).
-import { nonEmpty } from "../../ci-watch/core/args.mjs";
+import { nonEmpty } from "../../forge-watch/core/args.mjs";
 export const USAGE = "usage: land-many [--interval <1-3600 s>] [--timeout <1-86400 s>] <pr>...";
 /** A plain decimal integer from 1 to `max`: no sign, no leading zero, no whitespace. */
 function whole(value, max) {

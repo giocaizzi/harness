@@ -150,19 +150,24 @@ jobs:
       - run: pwsh -NoProfile -File tests/host-hygiene.test.ps1
       # node passes a run whose tests all skipped, or where none matched (it then counts the file as one passing
       # test): each step expects its exact count, so a renamed or lost test, or a missing pwsh, fails it.
+      # forge-watch --pr and land-many run through node: the 2 POSIX-only SIGTERM tests of each are not registered here.
       - shell: bash
         run: |
-          node --test --test-reporter=tap tests/wait-pr-ps1.test.mjs | tee tap.txt
-          if ! grep -qx '# tests 17' tap.txt || ! grep -qx '# pass 17' tap.txt; then echo "::error::expected 17 wait-pr.ps1 tests to pass"; exit 1; fi
-      # ci-watch (wait-pr.ps1's engine) end to end against a scripted gh.cmd; the 3 POSIX-only tests are not registered here.
+          node --test --test-reporter=tap tests/forge-watch-pr.test.mjs | tee tap.txt
+          if ! grep -qx '# tests 16' tap.txt || ! grep -qx '# pass 16' tap.txt; then echo "::error::expected 16 forge-watch --pr tests to pass"; exit 1; fi
       - shell: bash
         run: |
-          node --test --test-reporter=tap tests/ci-watch.test.mjs | tee tap.txt
-          if ! grep -qx '# tests 16' tap.txt || ! grep -qx '# pass 16' tap.txt; then echo "::error::expected 16 ci-watch tests to pass"; exit 1; fi
+          node --test --test-reporter=tap tests/land-many.test.mjs | tee tap.txt
+          if ! grep -qx '# tests 55' tap.txt || ! grep -qx '# pass 55' tap.txt; then echo "::error::expected 55 land-many tests to pass"; exit 1; fi
+      # forge-watch end to end against a scripted gh.cmd; the 7 POSIX-only tests are not registered here.
+      - shell: bash
+        run: |
+          node --test --test-reporter=tap tests/forge-watch.test.mjs | tee tap.txt
+          if ! grep -qx '# tests 18' tap.txt || ! grep -qx '# pass 18' tap.txt; then echo "::error::expected 18 forge-watch tests to pass"; exit 1; fi
       - shell: bash
         run: |
           node --test --test-reporter=tap tests/land-scripts-ps1.test.mjs | tee tap.txt
-          if ! grep -qx '# tests 97' tap.txt || ! grep -qx '# pass 97' tap.txt; then echo "::error::expected 97 land-many.ps1, resync-after-squash.ps1 and verify-merge-only.ps1 tests to pass"; exit 1; fi
+          if ! grep -qx '# tests 42' tap.txt || ! grep -qx '# pass 42' tap.txt; then echo "::error::expected 42 resync-after-squash.ps1 and verify-merge-only.ps1 tests to pass"; exit 1; fi
       # The repo sweep on Windows paths: node and git only, so it runs without a POSIX shell.
       - shell: bash
         env:

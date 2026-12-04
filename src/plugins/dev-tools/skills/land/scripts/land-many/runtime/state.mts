@@ -1,9 +1,9 @@
 // What a land-many run keeps for each PR, and the steps every part of a round shares: ending a PR, striking it,
 // waiting on gh's `is expected` refusal, disarming a stack.
-import type { PrRead } from "../../ci-watch/core/checks.mjs";
-import { firstLine, lastLine } from "../../ci-watch/core/model.mjs";
-import type { Call, Ctx } from "../../ci-watch/runtime/ports.mjs";
-import type { StepView } from "../../ci-watch/runtime/stepview.mjs";
+import type { PrRead } from "../../forge-watch/core/checks.mjs";
+import { firstLine, lastLine } from "../../forge-watch/core/model.mjs";
+import type { Call, Ctx } from "../../forge-watch/runtime/ports.mjs";
+import type { StepView } from "../../forge-watch/runtime/stepview.mjs";
 import type { Config } from "../core/args.mjs";
 import { disarmSuffix, disarms, resultLine } from "../core/lines.mjs";
 

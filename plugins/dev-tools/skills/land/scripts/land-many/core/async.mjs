@@ -1,5 +1,5 @@
 // The reply of the merge-async REST API (the request, or a poll of it) and what each reply means for a PR.
-import { isRecord, parseJson } from "../../ci-watch/core/model.mjs";
+import { isRecord, parseJson } from "../../forge-watch/core/model.mjs";
 /** A string field of an object, or undefined (a missing or non-string value reads as absent). */
 const field = (v, key) => {
     const x = isRecord(v) ? v[key] : undefined;

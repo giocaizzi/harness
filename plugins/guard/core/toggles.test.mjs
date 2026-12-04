@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { RULE_IDS, effectiveRules, parseRules, ruleOn, } from "./toggles.mjs";
 const only = (...ids) => Object.fromEntries(RULE_IDS.map((id) => [id, ids.includes(id)]));
 const allBut = (...ids) => Object.fromEntries(RULE_IDS.map((id) => [id, !ids.includes(id)]));
-void test("the rule ids are the documented seventeen", () => {
+void test("the rule ids are the documented eighteen", () => {
     assert.deepEqual([...RULE_IDS], [
         "risky",
         "title",
@@ -22,6 +22,7 @@ void test("the rule ids are the documented seventeen", () => {
         "run-labels",
         "protected-paths",
         "result-gate",
+        "forge-wait",
     ]);
 });
 void test("parseRules: the grammar, left to right over all-on defaults", () => {

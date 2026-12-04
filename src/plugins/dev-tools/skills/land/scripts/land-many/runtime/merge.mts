@@ -1,6 +1,6 @@
 // The calls that merge: the merge queue, auto-merge, a direct merge, and the stack's asynchronous merge.
-import type { PrRead } from "../../ci-watch/core/checks.mjs";
-import type { Done } from "../../ci-watch/runtime/ports.mjs";
+import type { PrRead } from "../../forge-watch/core/checks.mjs";
+import type { Done } from "../../forge-watch/runtime/ports.mjs";
 import { asyncAction, parseAsync } from "../core/async.mjs";
 import { queueLeftWhat } from "../core/lines.mjs";
 import { stackRefused, type Entry, type Land, type View } from "./state.mjs";

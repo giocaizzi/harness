@@ -1,5 +1,5 @@
 // argv and environment in, one validated Config out (or undefined: usage, exit 2).
-import { nonEmpty } from "../../ci-watch/core/args.mjs";
+import { nonEmpty } from "../../forge-watch/core/args.mjs";
 
 export interface Config {
   /** The PR numbers, in argv order. */

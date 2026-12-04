@@ -1,10 +1,10 @@
 // One round: every PR still open is read once and acted on, one after another.
-import { verdict, type PrRead } from "../../ci-watch/core/checks.mjs";
+import { verdict, type PrRead } from "../../forge-watch/core/checks.mjs";
 import {
   readMergeQueue,
   readPr,
   requiredChecks,
-} from "../../ci-watch/runtime/prchecks.mjs";
+} from "../../forge-watch/runtime/prchecks.mjs";
 import { gate, stackStep, type Top } from "../core/decide.mjs";
 import { queueLeftWhat, stackedWhat, topEndedWhat } from "../core/lines.mjs";
 import { enqueue, mergeAsync, mergeDirect, pollAsync } from "./merge.mjs";

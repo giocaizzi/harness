@@ -110,7 +110,7 @@ export async function onShell(input, state, deps, ctx) {
             facts.tags =
                 (await within(tagFacts(command, rules, (argv) => (deps.run ?? run)(argv, input.cwd), facts.env), left(), null)) ?? {};
         }
-        if (toggles.python && deniedBy(command, rules)?.when) {
+        if (deniedBy(command, rules, toggles)?.when) {
             const dir = deniedDir(command, rules, facts.env);
             facts.python = (deps.pythonManager ?? pythonManager)(dir ? resolve(input.cwd ?? ".", dir) : input.cwd);
         }

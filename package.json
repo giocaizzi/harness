@@ -1,6 +1,6 @@
 {
   "name": "giocaizzi-harness",
-  "version": "6.4.0",
+  "version": "6.5.0",
   "private": true,
   "packageManager": "npm@11.19.1",
   "description": "pi package: the giocaizzi-harness skills, the guard, ask_question and subagent tools for the plugins' agents, and hud's reply rewrites and sounds' alerts. Install with `pi install git:github.com/giocaizzi/harness`.",
@@ -39,6 +39,7 @@
     "prettier": "3.10.1",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "typescript-eslint": "8.74.0",
+    "unbash": "6.0.5",
     "yaml": "2.9.1"
   }
 }

@@ -1,7 +1,7 @@
 import { analysis } from "../command/analysis.mjs";
 import { DECLARE_WORDS } from "../command/segments.mjs";
 import { defined } from "../command/util.mjs";
-import { reservedEnd, units } from "../shell.mjs";
+import { units } from "../shell.mjs";
 const ON = /^(?:1|true|on)$/i;
 // PowerShell's environment drive (`$env:NAME`, `Env:NAME` as a path, `Env:\NAME`): the drive name is case-insensitive.
 const PS_ASSIGN = /^\$env:GUARD_UNATTENDED(?:=([\s\S]*))?$/i;
@@ -13,14 +13,14 @@ const psOn = (value) => ON.test(value.replace(/^\$(?=true$)/i, ""));
 // removal, null when the command does not set it. POSIX: `export GUARD_UNATTENDED=1`, a prefix `GUARD_UNATTENDED=1 cmd`,
 // `env GUARD_UNATTENDED=1 cmd`, `unset GUARD_UNATTENDED`. PowerShell: `$env:GUARD_UNATTENDED='1'` (also with spaces
 // around `=`), `Remove-Item Env:GUARD_UNATTENDED` (or its aliases `ri`, `rm`, `del`, `erase`). Only words in command or
-// assignment position count, past reserved words (`then export …`, `{ $env:… }`), so a commit message or an echo naming
+// assignment position count, so a commit message or an echo naming
 // it does not; another host's or a container's setting is not this session's.
 export function unattendedSet(command) {
     let set = null;
     for (const { cmd, remote } of units(analysis(command))) {
         if (remote)
             continue;
-        const words = cmd.words.slice(reservedEnd(cmd.words)).map((w) => w.val);
+        const words = cmd.words.map((w) => w.val);
         const head = words[0] ?? "";
         if (head === "unset" && words.includes("GUARD_UNATTENDED"))
             set = false;

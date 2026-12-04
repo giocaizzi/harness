@@ -1,5 +1,6 @@
-import { HEREDOC, analysis, gitDirs, gitPlain } from "./analysis.mjs";
-import { defined } from "./util.mjs";
+import { analysis, gitDirs, gitPlain } from "./analysis.mjs";
+import { parseShell } from "../shell/parse.mjs";
+import { forEachChild, type SyntaxNode } from "../vendor/unbash/parser.mjs";
 import { PLAIN_PATH } from "../features/deletes.mjs";
 import { isTempPath } from "./temp-paths.mjs";
 import type {
@@ -12,49 +13,88 @@ import type {
 } from "../types.mjs";
 
 // `for VAR in w1 w2; do BODY; done` with only plain words in the list becomes BODY once per word, $VAR and ${VAR}
-// replaced, so each removal target can be judged. The loop is found with quotes and heredoc bodies masked (same
-// length), so a `for` or `done` inside a string never counts. Not expanded, so `$VAR` stays and asks: a list with
-// globs, quotes or expansions, a body that names VAR otherwise (assigns, reads, unsets it) or holds another loop.
-const LOOP =
-  /(?<=^|[\s;&|(])for\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*?)\s*[;\n]\s*do\s([\s\S]*?)[;\n]\s*done(?=[\s;&|)<>]|$)/dg;
-const PLAIN_LIST = /^[\w./@%+=:,-]+(?:\s+[\w./@%+=:,-]+)*$/;
-const LOOP_WORD = /(?:^|[\s;&|(])(?:for|while|until|select|do|done)(?=[\s;]|$)/;
+// replaced, so each removal target can be judged. Loops are found on the shell AST (top-level statements and the
+// compound lists under them, never substitutions or `-c` strings), so a `for` or `done` inside a string or heredoc
+// never counts. Not expanded, so `$VAR` stays and asks: a list with globs, quotes or expansions, a body that names
+// VAR otherwise (assigns, reads, unsets it) or holds another loop, an unclosed loop, or a command that does not parse.
+const PLAIN_LIST = /^[\w./@%+=:,-]+$/;
+const LOOPS = new Set(["For", "Select", "While", "ArithmeticFor"]);
+const walk = (node: SyntaxNode, visit: (n: SyntaxNode) => boolean): void => {
+  if (node.type === "Word" || !visit(node)) return;
+  forEachChild(node, (child) => {
+    walk(child, visit);
+  });
+};
+const hasLoop = (node: SyntaxNode): boolean => {
+  let found = false;
+  walk(node, (n) => {
+    if (LOOPS.has(n.type)) found = true;
+    return !found;
+  });
+  return found;
+};
 export function expandLoops(command: string): string {
-  const masked = command
-    .replace(
-      HEREDOC,
-      (m: string, head: string) =>
-        head + m.slice(head.length).replace(/\S/g, "_"),
-    )
-    .replace(
-      /"(?:[^"\\]|\\.)*"|'[^']*'/g,
-      (m) => defined(m[0]) + "_".repeat(m.length - 2) + defined(m[0]),
-    );
-  let out = "";
-  let at = 0;
-  for (const m of masked.matchAll(LOOP)) {
-    const [, name, list] = m;
-    const indices = m.indices?.[3];
-    if (name === undefined || list === undefined || indices === undefined)
-      continue;
-    const [start, end] = indices;
-    const body = command.slice(start, end);
-    const ref = new RegExp(`(?<!\\\\)\\$(?:${name}(?!\\w)|\\{${name}\\})`, "g");
-    if (
-      !PLAIN_LIST.test(list) ||
-      LOOP_WORD.test(masked.slice(start, end)) ||
-      new RegExp(`\\b${name}\\b`).test(body.replace(ref, ""))
-    )
-      continue;
-    out +=
-      command.slice(at, m.index) +
-      list
-        .split(/\s+/)
-        .map((w) => body.replace(ref, () => w))
-        .join("\n");
-    at = m.index + m[0].length;
+  const parsed = parseShell(command);
+  if (parsed === null) return command;
+  const edits: { start: number; end: number; text: string }[] = [];
+  try {
+    for (const { offset, script } of parsed.fragments) {
+      walk(script, (n) => {
+        if (n.type !== "For") return true;
+        const { wordlist, body } = n;
+        const first = body.commands[0];
+        const last = body.commands.at(-1);
+        const text = script.source ?? command.slice(offset);
+        // The body is its statements; what follows the last one up to `done` must be only blanks and `;`, so a
+        // trailing comment never swallows the text after the loop. A heredoc anywhere in the loop is not expanded:
+        // its body may sit past the statement or past `done`.
+        const tail =
+          last === undefined
+            ? undefined
+            : /^([^]*?)(?<=[\s;&])done\s*$/.exec(
+                text.slice(last.end, n.end),
+              )?.[1];
+        const bodyText =
+          first === undefined || last === undefined || tail === undefined
+            ? undefined
+            : text.slice(first.pos, last.end);
+        if (
+          tail === undefined ||
+          !/^[\s;]*$/.test(tail) ||
+          /<<(?!<)/.test(text.slice(n.pos, n.end)) ||
+          wordlist === undefined ||
+          wordlist.length === 0 ||
+          bodyText === undefined ||
+          n.end <= n.pos ||
+          wordlist.some(
+            (w) =>
+              !PLAIN_LIST.test(w.text) ||
+              (w.parts ?? []).some((p) => p.type !== "Literal"),
+          ) ||
+          hasLoop(body)
+        )
+          return false;
+        const name = n.name.text;
+        const ref = new RegExp(
+          `(?<!\\\\)\\$(?:${name}(?!\\w)|\\{${name}\\})`,
+          "g",
+        );
+        if (new RegExp(`\\b${name}\\b`).test(bodyText.replace(ref, "")))
+          return false;
+        edits.push({
+          start: n.pos + offset,
+          end: n.end + offset,
+          text: wordlist
+            .map((w) => bodyText.replace(ref, () => w.text))
+            .join("\n"),
+        });
+        return false;
+      });
+    }
+  } catch {
+    return command;
   }
-  return out + command.slice(at);
+  return splice(command, edits);
 }
 
 // The simple commands of a command (after loop expansion, redirections dropped, git's global options removed), each
@@ -69,8 +109,52 @@ export function expandLoops(command: string): string {
 // winning. A prefix assignment (`NAME=v cmd`) holds for that command only, so it is never followed. An unset or
 // external variable, `~user` or a value that is not a plain path stays as written and asks.
 // A double-quoted word with no spaces or other expansions ("$TMPDIR/x", "$S") is that word: unquote it so the
-// temp check can resolve it instead of seeing the blanked string.
-export const SIMPLE_QUOTED = /"((?:\$\{?\w+\}?)?[^"\s$`\\]*)"/g;
+// temp check can resolve it instead of seeing the blanked string. The quotes are found on the AST, so an escaped quote
+// (`"a\"b"`) or one inside a substitution never pairs with another.
+// Only path-safe characters: a `'`, `#`, `<`, `;`, `|`, `&`, paren or glob unquoted would change how the rest reads.
+const SIMPLE_QUOTED = /^"((?:\$\{?\w+\}?)?[\w./@%+=:,-]*)"$/;
+export function unquoteSimple(command: string): string {
+  const parsed = parseShell(command);
+  if (parsed === null) return command;
+  const edits: { start: number; end: number; text: string }[] = [];
+  const visit = (n: SyntaxNode, offset: number): void => {
+    if (n.type === "DoubleQuoted") {
+      const m = SIMPLE_QUOTED.exec(n.text);
+      if (m) {
+        edits.push({
+          start: offset + n.pos,
+          end: offset + n.end,
+          text: m[1] ?? "",
+        });
+        return;
+      }
+    }
+    forEachChild(n, (child) => {
+      visit(child, offset);
+    });
+  };
+  try {
+    for (const { offset, script } of parsed.fragments) visit(script, offset);
+  } catch {
+    return command;
+  }
+  return splice(command, edits);
+}
+// `command` with each edit's span replaced, in order, an edit overlapping an earlier one dropped.
+function splice(
+  command: string,
+  edits: { start: number; end: number; text: string }[],
+): string {
+  edits.sort((x, y) => x.start - y.start);
+  let out = "";
+  let at = 0;
+  for (const e of edits) {
+    if (e.start < at) continue;
+    out += command.slice(at, e.start) + e.text;
+    at = e.end;
+  }
+  return out + command.slice(at);
+}
 export const UNKNOWN_DIR = "<cd?>";
 export const REMOTE_DIR = "<remote>";
 export const NO_TARGET = "<none>";
@@ -262,7 +346,7 @@ function levelSegments(
   return out;
 }
 const prepared = (command: string) =>
-  analysis(expandLoops(command).replace(SIMPLE_QUOTED, "$1"));
+  analysis(unquoteSimple(expandLoops(command)));
 export function segments(command: string, env: GuardEnv = {}) {
   return levelSegments(prepared(command), "", false, env);
 }

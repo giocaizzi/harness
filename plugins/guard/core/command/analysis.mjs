@@ -1,5 +1,5 @@
 import { defined } from "./util.mjs";
-import { SIMPLE_QUOTED } from "./segments.mjs";
+import { unquoteSimple } from "./segments.mjs";
 import { analyze, commandWords } from "../shell.mjs";
 // Rules match what a command would run, not text it carries: quoted strings (commit messages, echo, grep patterns)
 // and heredoc bodies are blanked. What runs although it is written as data (a shell's -c string, eval, ssh's remote
@@ -7,7 +7,6 @@ import { analyze, commandWords } from "../shell.mjs";
 // core/shell.mjs and added, one line per level. `remote: false` leaves out what runs on another host or in a
 // container; `injected: false` leaves out a $(…) whose output only becomes a variable's value (`T="$(…)" cmd`).
 // A command the guard cannot read (an encoded PowerShell command, base64 decoded into a shell) adds OPAQUE.
-export const HEREDOC = /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g;
 export const OPAQUE = "<guard:opaque>";
 const cache = new Map();
 export function analysis(command) {
@@ -51,14 +50,13 @@ export const gitDirs = (seg) => [
     ...(new RegExp(GIT_GLOBALS).exec(seg)?.[1] ?? "").matchAll(/(?:^|\s)-C\s+(\S+)/g),
 ].map((m) => defined(m[1]));
 // What rules match: the executable text with git's global options removed. A double-quoted word holding only a
-// variable or a plain word (`"$TOKEN"`, `".env"`) is that word, so a rule can see it (SIMPLE_QUOTED, below).
-export const matchable = (command, opts) => gitPlain(executable(command.replace(SIMPLE_QUOTED, "$1"), opts));
+// variable or a plain word (`"$TOKEN"`, `".env"`) is that word, so a rule can see it (`unquoteSimple`).
+export const matchable = (command, opts) => gitPlain(executable(unquoteSimple(command), opts));
 // Every pipeline of a command at every level, with its code and its text as written: { code, raw, depth,
 // siblings, host, top }, where `siblings` counts the commands at its level and `top` those of the whole command.
-const KEYWORD = /^(?:do|done|then|fi|else|esac|\{|\})?$/;
 export function pipelines(command, { injected = true } = {}) {
-    const a = analysis(command.replace(SIMPLE_QUOTED, "$1"));
-    const count = (level) => level.commands.filter((c) => !KEYWORD.test(c.code.trim())).length;
+    const a = analysis(unquoteSimple(command));
+    const count = (level) => level.commands.filter((c) => !c.keyword).length;
     const top = count(a);
     const out = [];
     const walk = (level, ctx) => {
@@ -66,6 +64,8 @@ export function pipelines(command, { injected = true } = {}) {
         let pipe = [];
         const groups = [];
         for (const c of level.commands) {
+            if (c.keyword)
+                continue;
             if (pipe.length && c.sep !== "|" && c.sep !== "|&") {
                 groups.push(pipe);
                 pipe = [];

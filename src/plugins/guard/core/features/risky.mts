@@ -16,6 +16,7 @@ import {
   safeRemoteDelete,
   safeRemoval,
 } from "./deletes.mjs";
+import { CAP, sleepRead, pollLoop, watchRead } from "./poll-loop.mjs";
 import { leaseCurrent, leaseProtected, leaseTargets } from "./lease-push.mjs";
 import type {
   PipelinePart,
@@ -29,6 +30,7 @@ import type {
   PushFact,
   CommandDecision,
 } from "../types.mjs";
+import type { RuleId } from "../toggles.mjs";
 
 // A `pipeline` rule fires on one pipeline whose code matches, whose text matches `raw` and not `unless`. A `help` rule
 // leaves out a secret CLI that only prints its usage (`bws secret get --help`, `op help`, `gh auth token -h`): the help
@@ -72,11 +74,29 @@ export const riskyMatch = (r: RiskyRule, command: string) =>
     : riskyRe(r).test(matchable(command, { injected: !r.skipInjected })) &&
       (!r.raw || new RegExp(r.raw, "i").test(command));
 
+// Wrapped, not referenced: poll-loop reads the shared analysis, which imports this module back through segments and
+// deletes, so its bindings are not initialised yet when this table is built.
+const CHECKS: Record<NonNullable<DenyRule["check"]>, (c: string) => boolean> = {
+  "poll-loop": (c) => pollLoop(c),
+  "watch-read": (c) => watchRead(c),
+  "sleep-read": (c) => sleepRead(c),
+};
+// A rule with a `check` is decided by the check alone: it reads the command's words itself.
+const denyHit = (r: DenyRule, command: string) => {
+  return r.check
+    ? command.length <= CAP && CHECKS[r.check](command)
+    : new RegExp(r.match, "i").test(matchable(command));
+};
+
 // The deny rule a command hits, so adapters gather repo facts (the Python manager) only when one applies.
 export const deniedBy = (
   command: string,
   rules: GuardRules,
-): DenyRule | undefined => hit(rules.deny ?? [], command);
+  toggles: Partial<Record<RuleId, boolean>> = {},
+): DenyRule | undefined =>
+  (rules.deny ?? [])
+    .filter((r) => toggles[r.toggle ?? "python"] !== false)
+    .find((r) => denyHit(r, command));
 // Where the denied command runs, relative to the cwd ('' for the cwd itself): `cd <uv repo> && pip install x` is
 // judged by that repo's manager. Null when it cannot be known (an unfollowed cd) or it runs on another host.
 export function deniedDir(

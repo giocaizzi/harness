@@ -7,7 +7,7 @@ import {
   harness,
   type Harness,
   type Reply,
-} from "../../ci-watch/runtime/fakes.mjs";
+} from "../../forge-watch/runtime/fakes.mjs";
 import type { Config } from "../core/args.mjs";
 import { LandMany } from "./run.mjs";
 
@@ -129,7 +129,7 @@ void test("a hung step-view poll is cut at 15 s and never holds the next round t
   assert.deepEqual(runs.slice(0, 2), [0, 18], runs.join(","));
 });
 
-void test("after the first minute land-many's step view polls every 30 s, not ci-watch's 15 s", async () => {
+void test("after the first minute land-many's step view polls every 30 s, not forge-watch's 15 s", async () => {
   const { h } = setup(240_000);
   const code = await drive(
     h.clock,

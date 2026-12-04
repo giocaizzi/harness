@@ -1,5 +1,5 @@
 import { defined } from "./util.mjs";
-import { SIMPLE_QUOTED } from "./segments.mjs";
+import { unquoteSimple } from "./segments.mjs";
 import type {
   ShellAnalysis,
   ExecutableOptions,
@@ -16,8 +16,6 @@ import { analyze, commandWords } from "../shell.mjs";
 // core/shell.mjs and added, one line per level. `remote: false` leaves out what runs on another host or in a
 // container; `injected: false` leaves out a $(…) whose output only becomes a variable's value (`T="$(…)" cmd`).
 // A command the guard cannot read (an encoded PowerShell command, base64 decoded into a shell) adds OPAQUE.
-export const HEREDOC =
-  /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g;
 export const OPAQUE = "<guard:opaque>";
 const cache = new Map<string, ShellAnalysis>();
 export function analysis(command: string): ShellAnalysis {
@@ -76,20 +74,19 @@ export const gitDirs = (seg: string) =>
     ),
   ].map((m) => defined(m[1]));
 // What rules match: the executable text with git's global options removed. A double-quoted word holding only a
-// variable or a plain word (`"$TOKEN"`, `".env"`) is that word, so a rule can see it (SIMPLE_QUOTED, below).
+// variable or a plain word (`"$TOKEN"`, `".env"`) is that word, so a rule can see it (`unquoteSimple`).
 export const matchable = (command: string, opts?: ExecutableOptions) =>
-  gitPlain(executable(command.replace(SIMPLE_QUOTED, "$1"), opts));
+  gitPlain(executable(unquoteSimple(command), opts));
 
 // Every pipeline of a command at every level, with its code and its text as written: { code, raw, depth,
 // siblings, host, top }, where `siblings` counts the commands at its level and `top` those of the whole command.
-const KEYWORD = /^(?:do|done|then|fi|else|esac|\{|\})?$/;
 export function pipelines(
   command: string,
   { injected = true }: ExecutableOptions = {},
 ) {
-  const a = analysis(command.replace(SIMPLE_QUOTED, "$1"));
+  const a = analysis(unquoteSimple(command));
   const count = (level: ShellAnalysis) =>
-    level.commands.filter((c) => !KEYWORD.test(c.code.trim())).length;
+    level.commands.filter((c) => !c.keyword).length;
   const top = count(a);
   const out: Pipeline[] = [];
   const walk = (level: ShellAnalysis, ctx: PipelineContext): void => {
@@ -97,6 +94,7 @@ export function pipelines(
     let pipe: ScannedCommand[] = [];
     const groups: ScannedCommand[][] = [];
     for (const c of level.commands) {
+      if (c.keyword) continue;
       if (pipe.length && c.sep !== "|" && c.sep !== "|&") {
         groups.push(pipe);
         pipe = [];

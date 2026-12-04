@@ -2,7 +2,11 @@
 // merge-async `pending` reply without a uuid.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { drive, harness, type Reply } from "../../ci-watch/runtime/fakes.mjs";
+import {
+  drive,
+  harness,
+  type Reply,
+} from "../../forge-watch/runtime/fakes.mjs";
 import type { Config } from "../core/args.mjs";
 import { LandMany } from "./run.mjs";
 

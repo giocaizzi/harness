@@ -1,5 +1,5 @@
 // What a PR's read says to do next: verdicts and queue facts in, a decision out. Pure.
-import type { Verdict } from "../../ci-watch/core/checks.mjs";
+import type { Verdict } from "../../forge-watch/core/checks.mjs";
 import { topEndedWhat } from "./lines.mjs";
 
 export type Gate =

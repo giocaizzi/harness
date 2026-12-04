@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { Verdict } from "../../ci-watch/core/checks.mjs";
+import type { Verdict } from "../../forge-watch/core/checks.mjs";
 import { gate, stackStep, type Top } from "./decide.mjs";
 import { disarmSuffix, disarms } from "./lines.mjs";
 
