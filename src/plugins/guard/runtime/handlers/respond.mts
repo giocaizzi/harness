@@ -1,6 +1,29 @@
-import type { HostFacts, GuardRules } from "../../core/types.mjs";
+import type {
+  GuardEnv,
+  GuardRules,
+  HostFacts,
+  SafeFact,
+  PushScanFact,
+  TagFact,
+  StackEarlyFact,
+  StackFact,
+} from "../../core/types.mjs";
 import { type PermissionDecision, type HandleDeps } from "../types.mjs";
-import { isRisky } from "../../core/engine.mjs";
+import {
+  branchFacts,
+  isRisky,
+  pushScanFacts,
+  regenFacts,
+  refFacts,
+  remoteDeleteFacts,
+  stackEarlyFacts,
+  stackEarlyTargets,
+  stackFacts,
+  stackTargets,
+  tagFacts,
+  tagTargets,
+  worktreeFacts,
+} from "../../core/engine.mjs";
 import { runIdentified } from "../services/run-context.mjs";
 import {
   startSessionSweep,
@@ -10,6 +33,242 @@ import {
 import type { RunContext } from "../services/run-context.mjs";
 import type { RuleSet } from "../../core/toggles.mjs";
 import { effectiveRules } from "../../core/toggles.mjs";
+import { resolve } from "node:path";
+import type { ScanRunner } from "../types.mjs";
+
+export interface CommandRunners {
+  inCwd: (
+    argv: readonly string[],
+    cwd?: string | null,
+    ms?: number,
+    signal?: AbortSignal,
+  ) => Promise<string | null>;
+  runWith: (
+    signal: AbortSignal,
+  ) => (
+    argv: readonly string[],
+    cwd?: string | null,
+    ms?: number,
+  ) => Promise<string | null>;
+  scan?: ScanRunner;
+}
+
+export async function pushScanLookup(
+  command: string,
+  rules: GuardRules,
+  env: GuardEnv,
+  run: CancellableRun,
+  scan: ScanRunner | undefined,
+  ms: number,
+  signal: AbortSignal,
+): Promise<Record<string, PushScanFact | undefined>> {
+  return within(
+    (lookupSignal) =>
+      pushScanFacts(
+        command,
+        rules,
+        runWithSignal(run, lookupSignal),
+        env,
+        lookupSignal,
+        scan,
+      ),
+    ms,
+    { "": { findings: [], private: [], status: "unavailable" } },
+    signal,
+  );
+}
+
+type CancellableRun = CommandRunners["inCwd"];
+
+export interface StackLookups {
+  early?: StackEarlyFact | null;
+  stack: StackFact;
+}
+
+export function commandRunners(
+  deps: HandleDeps,
+  cwd: string | undefined,
+  defaultRun: NonNullable<HandleDeps["run"]>,
+  signal: AbortSignal,
+): CommandRunners {
+  const inCwd = (
+    argv: readonly string[],
+    dir?: string | null,
+    ms?: number,
+    runSignal = signal,
+  ) =>
+    (deps.run ?? defaultRun)(
+      argv,
+      dir == null ? cwd : resolve(cwd ?? ".", dir),
+      ms,
+      runSignal,
+    );
+  const runWith =
+    (runSignal: AbortSignal) =>
+    (argv: readonly string[], dir?: string | null, ms?: number) =>
+      inCwd(argv, dir, ms, runSignal);
+  const scanRunner = deps.scanRun;
+  const scan =
+    scanRunner === undefined
+      ? undefined
+      : (argv: string[], dir?: string, ms?: number, runSignal?: AbortSignal) =>
+          scanRunner(
+            argv,
+            dir == null ? cwd : resolve(cwd ?? ".", dir),
+            ms,
+            runSignal,
+          );
+  return { inCwd, runWith, ...(scan === undefined ? {} : { scan }) };
+}
+
+export function riskyFacts(
+  command: string,
+  env: GuardEnv,
+  rules: GuardRules,
+  run: CancellableRun,
+  ms: number,
+  signal: AbortSignal,
+): Promise<
+  | [
+      Record<string, SafeFact | undefined>,
+      Record<string, SafeFact | undefined>,
+      Record<string, boolean | undefined>,
+      Record<string, SafeFact | undefined>,
+      Record<string, SafeFact | undefined>,
+    ]
+  | null
+> {
+  return within(
+    (lookupSignal) =>
+      Promise.all([
+        worktreeFacts(command, env, rules, runWithSignal(run, lookupSignal)),
+        branchFacts(command, rules, runWithSignal(run, lookupSignal), env),
+        regenFacts(command, env, rules, runWithSignal(run, lookupSignal)),
+        refFacts(command, rules, runWithSignal(run, lookupSignal), env),
+        remoteDeleteFacts(
+          command,
+          rules,
+          runWithSignal(run, lookupSignal),
+          env,
+        ),
+      ]),
+    ms,
+    null,
+    signal,
+  );
+}
+
+const runWithSignal =
+  (run: CancellableRun, signal: AbortSignal) =>
+  (argv: readonly string[], cwd?: string | null, ms?: number) =>
+    run(argv, cwd, ms, signal);
+
+const runUntil =
+  (run: CancellableRun, signal: AbortSignal, deadlineAt: number) =>
+  (argv: readonly string[], cwd?: string | null): Promise<string | null> => {
+    const remaining = deadlineAt - Date.now();
+    return remaining <= 0
+      ? Promise.resolve(null)
+      : run(argv, cwd, remaining, signal);
+  };
+
+export async function hostFactsWithin(
+  load: NonNullable<HandleDeps["hostFacts"]>,
+  cwd: string | undefined,
+  ms: number,
+  signal: AbortSignal,
+  heavyScript: string | null,
+): Promise<HostFacts> {
+  type HostFactResult =
+    { facts: HostFacts; ok: true } | { error: unknown; ok: false };
+  const result = await within<HostFactResult>(
+    (lookupSignal) =>
+      Promise.resolve()
+        .then(() => load(cwd, lookupSignal))
+        .then(
+          (facts) => ({ facts, ok: true }),
+          (error: unknown) => ({ error, ok: false }),
+        ),
+    ms,
+    { facts: {}, ok: true },
+    signal,
+  );
+  if (!result.ok) throw result.error;
+  return {
+    ...result.facts,
+    ...(heavyScript ? { heavyScript } : {}),
+  };
+}
+
+export async function stackLookups(
+  command: string,
+  rules: GuardRules,
+  env: GuardEnv,
+  reminded: readonly string[],
+  run: CancellableRun,
+  maxMs: number,
+  signal: AbortSignal,
+): Promise<StackLookups | undefined> {
+  const targets = stackTargets(command, rules, env);
+  const earlyTargets = stackEarlyTargets(command, env);
+  if (
+    !targets.some(
+      (target) => target.verb === "create" || !reminded.includes("stack"),
+    ) &&
+    !earlyTargets.length
+  )
+    return undefined;
+  const budget = Math.max(0, maxMs);
+  const deadlineAt = Date.now() + budget;
+  const stack = await within(
+    (lookupSignal) =>
+      stackFacts(command, rules, runUntil(run, lookupSignal, deadlineAt), env),
+    budget,
+    {},
+    signal,
+  );
+  const early =
+    earlyTargets.length > 0
+      ? await within(
+          (lookupSignal) =>
+            stackEarlyFacts(
+              command,
+              runUntil(run, lookupSignal, deadlineAt),
+              env,
+              (key) => reminded.includes(key),
+            ),
+          Math.max(0, deadlineAt - Date.now()),
+          null,
+          signal,
+        )
+      : undefined;
+  return { stack, ...(early === undefined ? {} : { early }) };
+}
+
+export async function tagLookup(
+  command: string,
+  rules: GuardRules,
+  env: GuardEnv,
+  run: CancellableRun,
+  ms: number,
+  signal: AbortSignal,
+): Promise<Record<string, TagFact | undefined> | undefined> {
+  if (
+    !tagTargets(command, rules, env).some(
+      (target) => !target.name.startsWith("<"),
+    )
+  )
+    return undefined;
+  return (
+    (await within(
+      (lookupSignal) =>
+        tagFacts(command, rules, runWithSignal(run, lookupSignal), env),
+      ms,
+      null,
+      signal,
+    )) ?? {}
+  );
+}
 
 export const hostAttrs = (host: HostFacts): Record<string, unknown> => ({
   load1: host.load1,
@@ -97,24 +356,56 @@ export const fire = (
 };
 
 export const within = <T,>(
-  promise: Promise<T>,
+  work: (signal: AbortSignal) => Promise<T>,
   ms: number,
   fallback: T,
+  parentSignal?: AbortSignal,
 ): Promise<T> =>
   new Promise((res) => {
-    const timer = setTimeout(() => {
-      res(fallback);
-    }, ms);
-    promise.then(
-      (v) => {
-        clearTimeout(timer);
-        res(v);
-      },
+    const controller = new AbortController();
+    const signal = parentSignal
+      ? AbortSignal.any([parentSignal, controller.signal])
+      : controller.signal;
+    let settled = false;
+    const finish = (value: T): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      parentSignal?.removeEventListener("abort", onParentAbort);
+      res(value);
+    };
+    const onParentAbort = (): void => {
+      controller.abort();
+      finish(fallback);
+    };
+    const timer = setTimeout(
       () => {
-        clearTimeout(timer);
-        res(fallback);
+        controller.abort();
+        finish(fallback);
       },
+      Math.max(0, ms),
     );
+    if (parentSignal?.aborted) {
+      onParentAbort();
+      return;
+    }
+    parentSignal?.addEventListener("abort", onParentAbort, { once: true });
+    if (ms <= 0) {
+      controller.abort();
+      finish(fallback);
+      return;
+    }
+    Promise.resolve()
+      .then(() => work(signal))
+      .then(
+        (value) => {
+          finish(value);
+        },
+        () => {
+          controller.abort();
+          finish(fallback);
+        },
+      );
   });
 
 // The lifecycle functions (hooks/lifecycle.mjs) a test replaces with fakes through `deps.lifecycle`.
@@ -134,7 +425,7 @@ export const lifecycleOf = (deps: GuardDeps): LifecycleHooks => ({
 // One deadline per command for every fact it gathers, kept under the 30 s PreToolUse timeout in hooks.json: the push
 // scan runs first with up to SCAN_MS, and the other lookups get what is left.
 export const TOTAL_MS = 24_000;
-export const SCAN_MS = 15_000;
+export const SCAN_MS = 20_000;
 // An off switch the hook's env sets, else the process's (a test run exports GUARD_PUSH_SCAN and GUARD_LIFECYCLE off).
 const flag = (
   deps: { env?: Record<string, string | undefined> },

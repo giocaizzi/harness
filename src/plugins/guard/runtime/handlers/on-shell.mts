@@ -7,6 +7,12 @@ import {
   STACK_MS,
   TOTAL_MS,
   crashRisky,
+  commandRunners,
+  hostFactsWithin,
+  pushScanLookup,
+  riskyFacts,
+  stackLookups,
+  tagLookup,
   fire,
   hostAttrs,
   note,
@@ -30,21 +36,9 @@ import type { RunContext } from "../services/run-context.mjs";
 import {
   unattendedSet,
   isHeavy,
-  pushScanFacts,
   pushFacts,
   isRisky,
-  worktreeFacts,
-  branchFacts,
-  regenFacts,
-  refFacts,
-  remoteDeleteFacts,
-  stackTargets,
-  stackEarlyTargets,
-  stackFacts,
-  stackEarlyFacts,
   prBatchFacts,
-  tagTargets,
-  tagFacts,
   deniedBy,
   deniedDir,
   hostJudged,
@@ -87,6 +81,19 @@ export async function onShell(
   const fromEnv = ON.test(deps.env?.GUARD_UNATTENDED ?? "");
   const unattended = fromEnv || (set ?? state.unattended) === true;
   const toggles = togglesOf(deps, ctx);
+  const startedAt = Date.now();
+  const deadline = Math.min(
+    deps.deadlineAt ?? startedAt + TOTAL_MS,
+    startedAt + (deps.factsMs ?? TOTAL_MS),
+  );
+  const left = () => Math.max(0, deadline - Date.now());
+  const rootSignal =
+    deps.signal ?? AbortSignal.timeout(Math.max(0, deadline - Date.now()));
+  const {
+    inCwd,
+    runWith,
+    scan: scanWith,
+  } = commandRunners(deps, input.cwd, run, rootSignal);
 
   try {
     const caps = hostCaps(deps.env, rules.host);
@@ -106,10 +113,13 @@ export async function onShell(
         )
       : null;
     const host = heavy
-      ? {
-          ...(await (deps.hostFacts ?? hostFacts)(input.cwd)),
-          ...(heavyScript ? { heavyScript } : {}),
-        }
+      ? await hostFactsWithin(
+          deps.hostFacts ?? hostFacts,
+          input.cwd,
+          left(),
+          rootSignal,
+          heavyScript,
+        )
       : {};
     let unfinished = false;
     const envObj: GuardEnv = {
@@ -140,31 +150,20 @@ export async function onShell(
     }
     const facts: ShellFacts = { env: envObj };
 
-    const inCwd = (
-      argv: readonly string[],
-      cwd?: string | null,
-      ms?: number,
-    ): Promise<string | null> =>
-      (deps.run ?? run)(
-        argv,
-        cwd == null ? input.cwd : resolve(input.cwd ?? ".", cwd),
-        ms,
-      );
-
-    const total = deps.factsMs ?? TOTAL_MS;
-    const deadline = Date.now() + total;
-    const left = () => Math.max(0, deadline - Date.now());
-
     // Every push is scanned for secrets first; a scan that cannot finish in its budget asks (unavailable).
     if (
       toggles["push-scan"] &&
       rules.pushScan &&
       new RegExp(rules.pushScan.match, "i").test(command)
     ) {
-      facts.pushScan = await within(
-        pushScanFacts(command, rules, inCwd, facts.env),
-        Math.min(SCAN_MS, total),
-        { "": { findings: [], private: [], status: "unavailable" } },
+      facts.pushScan = await pushScanLookup(
+        command,
+        rules,
+        facts.env,
+        inCwd,
+        scanWith,
+        Math.min(SCAN_MS, left()),
+        rootSignal,
       );
     }
 
@@ -172,20 +171,22 @@ export async function onShell(
     // with the risky lookups so both share one budget, keeping the hook under its timeout.
     const pushing =
       toggles.risky && command.includes("--force-w")
-        ? within(pushFacts(command, rules, inCwd, facts.env), left(), null)
+        ? within(
+            (signal) => pushFacts(command, rules, runWith(signal), facts.env),
+            left(),
+            null,
+            rootSignal,
+          )
         : null;
 
     if (toggles.risky && isRisky(command, rules)) {
-      const gathered = await within(
-        Promise.all([
-          worktreeFacts(command, facts.env, rules, inCwd),
-          branchFacts(command, rules, inCwd, facts.env),
-          regenFacts(command, facts.env, rules, inCwd),
-          refFacts(command, rules, inCwd, facts.env),
-          remoteDeleteFacts(command, rules, inCwd, facts.env),
-        ]),
+      const gathered = await riskyFacts(
+        command,
+        facts.env,
+        rules,
+        inCwd,
         left(),
-        null,
+        rootSignal,
       );
       if (gathered) {
         [
@@ -203,35 +204,20 @@ export async function onShell(
     if (pushing) facts.pushes = (await pushing) ?? {};
 
     // Stack facts come first: a create on a branch that builds on an open PR is denied before the pr-batch check.
-    if (
-      toggles["stack-hint"] &&
-      (stackTargets(command, rules, facts.env).some(
-        (t) => t.verb === "create" || !state.reminded.includes("stack"),
-      ) ||
-        stackEarlyTargets(command, facts.env).length)
-    ) {
-      const budget = Math.min(deps.factsMs ?? STACK_MS, left());
-      const stackDeadline = Date.now() + budget;
-      const stackRun = (
-        argv: readonly string[],
-        cwd?: string | null,
-      ): Promise<string | null> => {
-        const rest = stackDeadline - Date.now();
-        return rest <= 0 ? Promise.resolve(null) : inCwd(argv, cwd, rest);
-      };
-      facts.stack = await within(
-        stackFacts(command, rules, stackRun, facts.env),
-        budget,
-        {},
+    if (toggles["stack-hint"]) {
+      const stack = await stackLookups(
+        command,
+        rules,
+        facts.env,
+        state.reminded,
+        inCwd,
+        Math.min(deps.factsMs ?? STACK_MS, left()),
+        rootSignal,
       );
-      if (stackEarlyTargets(command, facts.env).length)
-        facts.early = await within(
-          stackEarlyFacts(command, stackRun, facts.env, (key) =>
-            state.reminded.includes(key),
-          ),
-          Math.max(0, stackDeadline - Date.now()),
-          null,
-        );
+      if (stack) {
+        facts.stack = stack.stack;
+        if ("early" in stack) facts.early = stack.early;
+      }
     }
 
     // A new PR that overlaps another open PR of the author: reads fail open.
@@ -241,29 +227,30 @@ export async function onShell(
       new RegExp(rules.prBatch.match, "i").test(command)
     ) {
       facts.prBatch = await within(
-        prBatchFacts(command, rules, inCwd, facts.env, (path, cwd) =>
-          readText(resolve(input.cwd ?? ".", cwd ?? ".", path)),
-        ),
+        (signal) =>
+          prBatchFacts(
+            command,
+            rules,
+            runWith(signal),
+            facts.env,
+            (path, cwd) =>
+              readText(resolve(input.cwd ?? ".", cwd ?? ".", path)),
+          ),
         left(),
         {},
+        rootSignal,
       );
     }
 
-    if (
-      tagTargets(command, rules, facts.env).some((t) => !t.name.startsWith("<"))
-    ) {
-      facts.tags =
-        (await within(
-          tagFacts(
-            command,
-            rules,
-            (argv) => (deps.run ?? run)(argv, input.cwd),
-            facts.env,
-          ),
-          left(),
-          null,
-        )) ?? {};
-    }
+    const tags = await tagLookup(
+      command,
+      rules,
+      facts.env,
+      inCwd,
+      left(),
+      rootSignal,
+    );
+    if (tags !== undefined) facts.tags = tags;
 
     if (deniedBy(command, rules, toggles)?.when) {
       const dir = deniedDir(command, rules, facts.env);
@@ -304,7 +291,8 @@ export async function onShell(
     });
     state.reminded = [...reminded].filter((r) => !held.includes(r));
 
-    if (unfinished && d.action !== "allow") {
+    if (unfinished) {
+      if (d.action === "allow") d.action = "ask";
       d.reason = `${d.reason ?? ""}\nChecks unfinished: the worktree, branch and build-output lookups ran out of time, so a safe case could not be shown.`;
     }
 
@@ -437,9 +425,13 @@ export async function onShell(
           ? withPreview(
               d.reason ?? "",
               (await within(
-                Promise.resolve((deps.run ?? run)(argv, input.cwd)),
-                deps.previewMs ?? PREVIEW_MS,
+                (signal) =>
+                  Promise.resolve(
+                    (deps.run ?? run)(argv, input.cwd, undefined, signal),
+                  ),
+                Math.min(deps.previewMs ?? PREVIEW_MS, left()),
                 "",
+                rootSignal,
               )) ?? "",
             )
           : d.reason,
