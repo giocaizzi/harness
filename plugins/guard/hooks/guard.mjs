@@ -7,11 +7,11 @@ import { appendDecision } from "../runtime/services/telemetry.mjs";
 import { preToolUse } from "../runtime/handlers/respond.mjs";
 import { handle } from "../runtime/handlers/handle.mjs";
 import { crashResult, } from "../runtime/handlers/respond.mjs";
-import { hostFacts, pythonManager, run, } from "../runtime/services/host-facts.mjs";
+import { hostFacts, pythonManager, run, runScan, } from "../runtime/services/host-facts.mjs";
 import { codexAsks } from "../adapters/codex.mjs";
 import { contractProbe } from "../runtime/services/contract.mjs";
 import { describeInstalled } from "../runtime/services/describe.mjs";
-import { readStdin, PRE_TOOL_DEADLINE_MS, EVENT_DEADLINE_MS, } from "../runtime/services/stdin.mjs";
+import { readStdin, PRE_TOOL_DEADLINE_MS, PRE_TOOL_STDIN_MS, EVENT_DEADLINE_MS, } from "../runtime/services/stdin.mjs";
 import { pluginDataDir } from "../runtime/services/data.mjs";
 import { harnessName, recordAttrs } from "../runtime/services/telemetry.mjs";
 import { emit } from "../runtime/services/otel.mjs";
@@ -44,8 +44,17 @@ async function main() {
         ?.slice(10);
     const isAgy = flagHarness === "antigravity";
     const isPre = process.argv[2] === "PreToolUse" || isAgy;
+    const deadlineAt = isPre ? Date.now() + PRE_TOOL_DEADLINE_MS : undefined;
+    const deadlineController = isPre ? new AbortController() : undefined;
+    if (deadlineController) {
+        const timer = setTimeout(() => {
+            deadlineController.abort();
+        }, PRE_TOOL_DEADLINE_MS);
+        timer.unref();
+    }
     const read = await readStdin(process.stdin, {
-        deadlineMs: isPre ? PRE_TOOL_DEADLINE_MS : EVENT_DEADLINE_MS,
+        deadlineMs: isPre ? PRE_TOOL_STDIN_MS : EVENT_DEADLINE_MS,
+        ...(deadlineAt === undefined ? {} : { deadlineAt }),
     });
     const failClosed = (why) => {
         if (isPre) {
@@ -96,6 +105,11 @@ async function main() {
         env: process.env,
         hostFacts,
         run,
+        scanRun: runScan,
+        ...(deadlineAt === undefined ? {} : { deadlineAt }),
+        ...(deadlineController === undefined
+            ? {}
+            : { signal: deadlineController.signal }),
         pythonManager,
         noAsk,
         readTool: !noAsk,

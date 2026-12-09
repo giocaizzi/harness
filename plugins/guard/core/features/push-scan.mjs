@@ -1,4 +1,5 @@
 import { PLAIN_PATH, plainArgs } from "./deletes.mjs";
+import { analysis } from "../command/analysis.mjs";
 import { segments } from "../command/segments.mjs";
 // ---- Push scan: gitleaks over the commits a push would add (github-pull-requests, Branch lifecycle).
 const SCAN_MS = 20_000;
@@ -23,6 +24,22 @@ function parseFindings(text) {
     catch {
         return null;
     }
+}
+function quotedLeadingLocation(command) {
+    const [location, push] = analysis(command).commands;
+    const locationWords = location?.words;
+    const pushWords = push?.words;
+    const path = locationWords?.[1];
+    if (locationWords?.length !== 2 ||
+        pushWords?.[0]?.val.toLowerCase() !== "git" ||
+        pushWords[1]?.val.toLowerCase() !== "push" ||
+        !["cd", "chdir", "set-location", "sl"].includes(locationWords[0]?.val.toLowerCase() ?? "") ||
+        (push?.sep !== ";" && push?.sep !== "&&") ||
+        path === undefined ||
+        path.substs.length > 0 ||
+        !PLAIN_PATH.test(path.val))
+        return undefined;
+    return path.val;
 }
 function pushJob(seg) {
     const rest = /\bgit\s+push\b(.*)$/i.exec(seg)?.[1];
@@ -49,7 +66,7 @@ function pushJob(seg) {
         remote: where && /^[\w.-]+$/.test(where) ? where : "origin",
         sources: pushed
             .map((sp) => sp.replace(/^\+/, "").split(":")[0] ?? "")
-            .filter((src) => src && src !== "HEAD"),
+            .filter((src) => src.length > 0),
         tags,
     };
 }
@@ -59,14 +76,18 @@ function pushJob(seg) {
 // running gitleaks. gitleaks missing, crashed, over its budget or unreadable is `unavailable`. On a public repo (an
 // unknown visibility counts as public) with `GITLEAKS_PRIVATE_CONFIG` in `env` (a readable file the adapter checked)
 // a second pass runs with that config; a private finding keeps no rule name, which could name the private thing.
-export async function pushScanFacts(command, rules, run, env = {}) {
+export async function pushScanFacts(command, rules, run, env = {}, signal, scan) {
     const re = rules.pushScan && new RegExp(rules.pushScan.match, "i");
     if (!re)
         return {};
     const jobs = new Map();
-    for (const { seg, dir, remote } of segments(command, env)) {
+    const fallbackDir = quotedLeadingLocation(command);
+    for (const { seg, dir: parsedDir, remote } of segments(command, env)) {
         if (remote || !re.test(seg))
             continue;
+        const dir = parsedDir === "<cd?>" && fallbackDir !== undefined
+            ? fallbackDir
+            : parsedDir;
         const job = pushJob(seg);
         if (!job)
             continue;
@@ -84,13 +105,13 @@ export async function pushScanFacts(command, rules, run, env = {}) {
         dir,
         list === "unreadable"
             ? { findings: [], private: [], status: "unavailable" }
-            : await scanRepo(dir, list, privateConfig, run),
+            : await scanRepo(dir, list, privateConfig, run, signal, scan),
     ]));
     return Object.fromEntries(entries);
 }
-async function scanRepo(dir, jobs, privateConfig, run) {
+async function scanRepo(dir, jobs, privateConfig, run, signal, scan) {
     const sh = (argv, ms) => Promise.resolve()
-        .then(() => run(argv, dir || undefined, ms))
+        .then(() => run(argv, dir || undefined, ms, signal))
         .catch(() => null);
     const unavailable = {
         findings: [],
@@ -120,22 +141,30 @@ async function scanRepo(dir, jobs, privateConfig, run) {
             upstream ? ["@{u}..HEAD"] : ["HEAD", "--not", `--remotes=${remote}`],
         ];
     });
-    const leaks = (range, config) => sh([
-        "gitleaks",
-        "git",
-        "--no-banner",
-        "--redact",
-        "--exit-code",
-        "0",
-        "--log-opts",
-        // remerge shows a merge commit's own changes (a conflict resolution), which a plain log prints no diff for
-        `--diff-merges=remerge ${range.join(" ")}`,
-        "--report-format",
-        "json",
-        "--report-path",
-        "-",
-        ...(config ? ["--config", config] : []),
-    ], SCAN_MS).then((out) => (out == null ? null : parseFindings(out)));
+    const leaks = async (range, config) => {
+        const argv = [
+            "gitleaks",
+            "git",
+            "--no-banner",
+            "--redact",
+            "--exit-code",
+            "0",
+            "--log-opts",
+            // remerge shows a merge commit's own changes (a conflict resolution), which a plain log prints no diff for
+            `--diff-merges=remerge ${range.join(" ")}`,
+            "--report-format",
+            "json",
+            "--report-path",
+            "-",
+            ...(config ? ["--config", config] : []),
+        ];
+        const result = scan
+            ? await scan(argv, dir || undefined, SCAN_MS, signal)
+            : await sh(argv, SCAN_MS).then((out) => out == null ? { status: "not-found" } : { status: "ok", stdout: out });
+        if (result.status !== "ok")
+            return result;
+        return parseFindings(result.stdout) ?? { status: "invalid-output" };
+    };
     const found = [];
     const named = [];
     const scanned = [];
@@ -147,8 +176,8 @@ async function scanRepo(dir, jobs, privateConfig, run) {
             continue;
         scanned.push(range);
         const rows = await leaks(range);
-        if (!rows)
-            return unavailable;
+        if (!Array.isArray(rows))
+            return { ...unavailable, failure: rows };
         found.push(...rows);
     }
     if (!found.length && scanned.length && privateConfig) {
@@ -174,8 +203,8 @@ async function scanRepo(dir, jobs, privateConfig, run) {
         if (isPublic)
             for (const range of scanned) {
                 const rows = await leaks(range, privateConfig);
-                if (!rows)
-                    return unavailable;
+                if (!Array.isArray(rows))
+                    return { ...unavailable, failure: rows };
                 named.push(...rows.map((r) => ({ ...r, rule: "private-name" })));
             }
     }
@@ -216,8 +245,36 @@ export function evaluatePushScan(command, rules, scans) {
             action: "ask",
             rule: rules.pushScan.id,
             command,
-            reason: "Secret scan could not run: install gitleaks or run the push yourself.",
+            reason: `Secret scan could not run: ${facts.map(scanFailureReason).find((reason) => reason !== undefined) ??
+                "install gitleaks or run the push yourself."}`,
             attrs,
         };
     return null;
+}
+function scanFailureReason(fact) {
+    if (!("failure" in fact))
+        return undefined;
+    const failure = fact.failure;
+    if (failure === null || typeof failure !== "object" || !("status" in failure))
+        return undefined;
+    switch (failure.status) {
+        case "not-found":
+            return "gitleaks not found. Install it or add it to PATH.";
+        case "timed-out": {
+            const seconds = "elapsedMs" in failure && typeof failure.elapsedMs === "number"
+                ? Math.max(1, Math.ceil(failure.elapsedMs / 1000))
+                : 0;
+            return `gitleaks timed out after ${String(seconds)} s.`;
+        }
+        case "crashed": {
+            const exitCode = "exitCode" in failure && typeof failure.exitCode === "number"
+                ? String(failure.exitCode)
+                : "unknown";
+            return `gitleaks crashed with exit code ${exitCode}.`;
+        }
+        case "invalid-output":
+            return "gitleaks returned invalid output.";
+        default:
+            return undefined;
+    }
 }

@@ -4,6 +4,20 @@ import type { HostFacts } from "../core/types.mjs";
 import type { PrepareOptions } from "./services/checker.mjs";
 import type { RegistrationCache } from "./services/registration-loader.mjs";
 
+export type ScanExecution =
+  | { status: "ok"; stdout: string }
+  | { status: "not-found" }
+  | { status: "timed-out"; elapsedMs: number }
+  | { status: "crashed"; exitCode: number | null }
+  | { status: "invalid-output" };
+
+export type ScanRunner = (
+  argv: string[],
+  cwd?: string,
+  ms?: number,
+  signal?: AbortSignal,
+) => Promise<ScanExecution> | ScanExecution;
+
 export type HarnessName =
   | "claude"
   | "copilot"
@@ -208,7 +222,7 @@ export interface GuardDeps {
   ) => Promise<void> | void;
   env?: NodeJS.ProcessEnv;
   harness?: string;
-  hostFacts?: (cwd?: string) => Promise<HostFacts>;
+  hostFacts?: (cwd?: string, signal?: AbortSignal) => Promise<HostFacts>;
   launch?: (argv: string[]) => number | null | undefined;
   nativeAsk?:
     | ((
@@ -226,6 +240,8 @@ export interface GuardDeps {
     attrs: Record<string, unknown>,
   ) => Promise<void> | void;
   rootTimeoutMs?: number;
+  deadlineAt?: number;
+  signal?: AbortSignal;
   // Tests only: the trust checks' probes for the run manifest and its checker, for tool calls and stops.
   runVet?: PrepareOptions;
   run?: (
@@ -233,6 +249,7 @@ export interface GuardDeps {
     cwd?: string,
     ms?: number,
   ) => Promise<string | null>;
+  scanRun?: ScanRunner;
   spawnSync?: unknown;
 }
 
@@ -246,7 +263,7 @@ export interface HandleDeps {
   env?: Record<string, string | undefined>;
   factsMs?: number;
   harness?: string;
-  hostFacts?: (cwd?: string) => Promise<HostFacts>;
+  hostFacts?: (cwd?: string, signal?: AbortSignal) => Promise<HostFacts>;
   knownSkills?: Set<string>;
   nativeAsk?:
     | ((
@@ -258,6 +275,7 @@ export interface HandleDeps {
   noAsk?: boolean;
   pluginRoot?: string;
   previewMs?: number;
+  deadlineAt?: number;
   processId?: number;
   pythonManager?: (cwd?: string) => string | null;
   random?: () => number;
@@ -270,5 +288,8 @@ export interface HandleDeps {
     argv: readonly string[],
     cwd?: string,
     ms?: number,
+    signal?: AbortSignal,
   ) => Promise<string | null>;
+  scanRun?: ScanRunner;
+  signal?: AbortSignal;
 }

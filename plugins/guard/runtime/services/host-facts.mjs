@@ -1,13 +1,13 @@
 import { statfs } from "node:fs/promises";
 import { platform, loadavg, cpus } from "node:os";
 import { cpuPercentFrom } from "../../core/host.mjs";
-import { resolve, dirname, join } from "node:path";
+import { resolve, dirname, join, delimiter } from "node:path";
 import { existsSync, readdirSync, readFileSync, statSync, accessSync, constants, } from "node:fs";
 import { execFile } from "node:child_process";
 import { cdDirs } from "../../core/engine.mjs";
 // Load average on Unix, cpu percent on Windows (sampled), free disk everywhere.
 const PLAIN_DIR = /^[\w.@%+=:,\\/~-]+$/;
-export async function hostFacts(cwd) {
+export async function hostFacts(cwd, signal) {
     try {
         const fs = await statfs(cwd ?? ".");
         const freeGb = Math.round((fs.bavail * fs.bsize) / 1073741824);
@@ -16,7 +16,19 @@ export async function hostFacts(cwd) {
             return { load1: Math.round(avg * 100) / 100, freeGb };
         }
         const before = cpus();
-        await new Promise((r) => setTimeout(r, 300));
+        if (signal?.aborted)
+            return { freeGb };
+        await new Promise((resolve) => {
+            const finish = () => {
+                clearTimeout(timer);
+                signal?.removeEventListener("abort", finish);
+                resolve();
+            };
+            const timer = setTimeout(finish, 300);
+            signal?.addEventListener("abort", finish, { once: true });
+        });
+        if (signal?.aborted)
+            return { freeGb };
         return { cpuPercent: cpuPercentFrom(before, cpus()), freeGb };
     }
     catch {
@@ -53,14 +65,74 @@ export function pythonManager(cwd) {
     }
 }
 // Blast-radius previews and worktree git checks: argv only (no shell), short timeout, null on failure.
-export const run = (argv, cwd, ms = 5000) => new Promise((res) => {
+export const run = (argv, cwd, ms = 5000, signal) => new Promise((res) => {
     const exe = argv[0];
     if (!exe) {
         res(null);
         return;
     }
-    execFile(exe, argv.slice(1), { cwd, timeout: ms }, (err, stdout) => {
+    execFile(exe, argv.slice(1), { cwd, timeout: ms, ...(signal ? { signal } : {}) }, (err, stdout) => {
         res(err ? null : stdout);
+    });
+});
+export function resolveGitleaks(env = process.env) {
+    const win = platform() === "win32";
+    const pathExtensions = (env.PATHEXT ?? "").split(";").filter(Boolean);
+    const extensions = win
+        ? pathExtensions.length
+            ? pathExtensions
+            : [".COM", ".EXE"]
+        : [""];
+    const dirs = (env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean);
+    if (win) {
+        const local = env.LOCALAPPDATA ??
+            (env.USERPROFILE ? join(env.USERPROFILE, "AppData", "Local") : undefined);
+        if (local)
+            dirs.push(join(local, "Microsoft", "WinGet", "Links"));
+        if (env.ProgramFiles)
+            dirs.push(join(env.ProgramFiles, "WinGet", "Links"));
+    }
+    for (const dir of new Set(dirs)) {
+        for (const extension of extensions) {
+            const candidate = join(dir, `gitleaks${extension}`);
+            try {
+                if (statSync(candidate).isFile())
+                    return candidate;
+            }
+            catch {
+                // try the next PATH entry
+            }
+        }
+    }
+    return null;
+}
+export const runScan = (argv, cwd, ms = 20_000, signal) => new Promise((resolveResult) => {
+    const executable = resolveGitleaks();
+    if (!executable) {
+        resolveResult({ status: "not-found" });
+        return;
+    }
+    const started = Date.now();
+    execFile(executable, argv.slice(1), { cwd, timeout: ms, ...(signal ? { signal } : {}) }, (error, stdout) => {
+        if (!error) {
+            resolveResult({ status: "ok", stdout });
+            return;
+        }
+        if (signal?.aborted || error.killed || error.code === "ETIMEDOUT") {
+            resolveResult({
+                status: "timed-out",
+                elapsedMs: Date.now() - started,
+            });
+            return;
+        }
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") {
+            resolveResult({ status: "not-found" });
+            return;
+        }
+        resolveResult({
+            status: "crashed",
+            exitCode: typeof error.code === "number" ? error.code : null,
+        });
     });
 });
 export function existingDirs(command, env, cwd) {

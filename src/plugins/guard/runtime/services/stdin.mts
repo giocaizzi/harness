@@ -2,10 +2,9 @@
 // arrived, so a hook can fail closed on a partial read instead of judging half a tool call.
 
 export const STDIN_MAX_BYTES = 32 * 1024 * 1024;
-// Hook timeouts in hooks.json: 30 s for PreToolUse, 1800 s for Stop, 10 s for the other guard events; Codex's
-// generated SessionEnd hook has 3 s. The reminder events fail open, so a read cut short by a harness timeout is
-// harmless there. The PreToolUse read counts toward its 30 s, before the guard's lookups and preview, so it gets 5 s.
-export const PRE_TOOL_DEADLINE_MS = 5_000;
+// PreToolUse has a 30 s harness limit; reserve 5 s for response overhead and cap its stdin read separately at 5 s.
+export const PRE_TOOL_DEADLINE_MS = 25_000;
+export const PRE_TOOL_STDIN_MS = 5_000;
 export const EVENT_DEADLINE_MS = 5_000;
 export const STOP_DEADLINE_MS = 10_000;
 // A writer that pauses this long may have finished without closing stdin: only then is the buffer parsed.
@@ -16,6 +15,7 @@ export type StdinResult =
 
 export interface ReadStdinOptions {
   deadlineMs: number;
+  deadlineAt?: number;
   maxBytes?: number;
 }
 
@@ -37,7 +37,7 @@ const endsWithBrace = (buf: Buffer): boolean | null => {
 
 export function readStdin(
   stream: NodeJS.ReadableStream = process.stdin,
-  { deadlineMs, maxBytes = STDIN_MAX_BYTES }: ReadStdinOptions = {
+  { deadlineMs, deadlineAt, maxBytes = STDIN_MAX_BYTES }: ReadStdinOptions = {
     deadlineMs: EVENT_DEADLINE_MS,
   },
 ): Promise<StdinResult> {
@@ -107,12 +107,16 @@ export function readStdin(
         finish({ ok: false, why: "input could not be read" });
       };
 
+      const readMs =
+        deadlineAt === undefined
+          ? deadlineMs
+          : Math.min(deadlineMs, Math.max(0, deadlineAt - Date.now()));
       const timer = setTimeout(() => {
         finish({
           ok: false,
-          why: `input not complete within ${String(deadlineMs / 1000)} s`,
+          why: `input not complete within ${String(readMs / 1000)} s`,
         });
-      }, deadlineMs);
+      }, readMs);
 
       stream.on("data", onData);
       stream.on("end", onEnd);

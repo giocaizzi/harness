@@ -36,6 +36,7 @@ import {
 } from "../services/harnesses.mjs";
 import { appendDecision, commandHash } from "../services/telemetry.mjs";
 import { rules } from "../../core/rules.mjs";
+import { PRE_TOOL_DEADLINE_MS } from "../services/stdin.mjs";
 
 interface ToolCallShape {
   args?: Record<string, unknown>;
@@ -246,6 +247,17 @@ export async function handle(
       ...args,
     };
     input.hook_event_name ??= "PreToolUse";
+  }
+
+  if (input.hook_event_name === "PreToolUse") {
+    const deadlineAt = deps.deadlineAt ?? Date.now() + PRE_TOOL_DEADLINE_MS;
+    deps = {
+      ...deps,
+      deadlineAt,
+      signal:
+        deps.signal ??
+        AbortSignal.timeout(Math.max(0, deadlineAt - Date.now())),
+    };
   }
 
   const session =
