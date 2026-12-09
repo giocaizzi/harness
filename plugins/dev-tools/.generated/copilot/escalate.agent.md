@@ -7,6 +7,7 @@ tools:
 - execute
 - search
 - skill
+- agent
 ---
 
 # Role
