@@ -647,7 +647,7 @@ void test("push scan: the range is @{u}..HEAD with an upstream, the unpushed com
   const cases: [string, ScanWorld, string][] = [
     ["git push", {}, "@{u}..HEAD"],
     ["git push origin", {}, "@{u}..HEAD"],
-    ["git push origin HEAD", {}, "@{u}..HEAD"],
+    ["git push origin HEAD", {}, "HEAD --not --remotes=origin"],
     [
       "git push -u origin feat/new",
       { upstream: false },

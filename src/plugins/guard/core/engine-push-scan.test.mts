@@ -6,6 +6,7 @@ import {
   resetPushScanCache,
 } from "./engine.mjs";
 import { rules } from "./rules.mjs";
+import type { ScanExecution } from "./features/push-scan.mjs";
 import type { CommandEvaluationInput } from "./types.mjs";
 
 function defined<T>(value: T | undefined | null): T {
@@ -78,13 +79,13 @@ const verdict = async (
     pushScan: await pushScanFacts(command, rules, fakeScan(world, calls), env),
   });
 
-void test("push scan: gitleaks missing or unreadable asks; a delete-only push is not scanned", async () => {
+void test("push scan: missing or unreadable gitleaks asks; a delete-only push is not scanned", async () => {
   const runs = [
     fakeScan({ gitleaks: "missing" }),
     (argv: string[]) =>
       argv[0] === "gitleaks" ? "not json" : fakeScan()(argv),
   ];
-  for (const run of runs) {
+  for (const [index, run] of runs.entries()) {
     const d = decide("git push", {
       pushScan: await pushScanFacts("git push", rules, run, {}),
     });
@@ -92,7 +93,7 @@ void test("push scan: gitleaks missing or unreadable asks; a delete-only push is
     assert.equal(d.rule, "push-scan");
     assert.match(
       defined(d.reason),
-      /Secret scan could not run: install gitleaks or run the push yourself/,
+      index === 0 ? /gitleaks not found/ : /invalid output/,
     );
   }
   const calls: string[][] = [];
@@ -106,6 +107,63 @@ void test("push scan: gitleaks missing or unreadable asks; a delete-only push is
   assert.deepEqual(calls, []);
   const dir = await pushScanFacts('git -C "$X" push', rules, fakeScan(), {});
   assert.equal(decide('git -C "$X" push', { pushScan: dir }).action, "ask");
+});
+
+void test("push scan: missing, timed-out, and crashed gitleaks identify the failure", async () => {
+  const cases: readonly [ScanExecution, RegExp][] = [
+    [{ status: "not-found" }, /gitleaks not found/],
+    [{ status: "timed-out", elapsedMs: 15_000 }, /timed out after 15 s/],
+    [{ status: "crashed", exitCode: 23 }, /crashed with exit code 23/],
+  ];
+  for (const [failure, message] of cases) {
+    const scans = await pushScanFacts(
+      "git push",
+      rules,
+      fakeScan(),
+      {},
+      undefined,
+      () => failure,
+    );
+    const d = decide("git push", { pushScan: scans });
+    assert.equal(d.action, "ask");
+    assert.match(defined(d.reason), message);
+  }
+});
+
+void test("push scan: a quoted Set-Location prefix scans the pushed worktree ref", async () => {
+  const cwd = ".claude/worktrees/normint-clock-skew";
+  const command = `Set-Location '${cwd}'; git push origin HEAD:refs/heads/fix/normint-clock-skew`;
+  const calls: { argv: string[]; cwd?: string }[] = [];
+  const run = (
+    argv: string[],
+    workingDirectory?: string,
+  ): Promise<string | null> => {
+    calls.push({ argv, cwd: workingDirectory });
+    if (argv.includes("@{u}")) return Promise.resolve("origin/main\n");
+    if (argv.includes("rev-list")) return Promise.resolve("1\n");
+    return Promise.resolve(null);
+  };
+  const scan = (
+    argv: string[],
+    workingDirectory?: string,
+  ): Promise<ScanExecution> => {
+    calls.push({ argv, cwd: workingDirectory });
+    return Promise.resolve({ status: "ok", stdout: "[]" });
+  };
+  const facts = await pushScanFacts(command, rules, run, {}, undefined, scan);
+  assert.equal(facts[cwd]?.status, "clean");
+  assert.ok(
+    calls.some(({ argv, cwd: dir }) => argv[0] === "gitleaks" && dir === cwd),
+  );
+  assert.ok(
+    calls.some(
+      ({ argv, cwd: dir }) =>
+        argv.includes("rev-list") &&
+        dir === cwd &&
+        argv.includes("HEAD") &&
+        !argv.includes("@{u}"),
+    ),
+  );
 });
 
 void test("push scan: the private-name pass runs only on a public repo (unknown counts as public) with the config set", async () => {

@@ -182,6 +182,49 @@ void test("payloads: Windows shells", () => {
   );
 });
 
+void test("PowerShell here-strings are data except when an evaluator reads them", () => {
+  for (const command of [
+    "@'\nconst x='git reset --hard'\n'@ | node",
+    "@\"\nconst x = 'git reset --hard'\n\"@ | node",
+    "iex @'\ngit reset --hard\n'@",
+    "Invoke-Expression @'\ngit reset --hard\n'@",
+    "powershell -Command @'\ngit reset --hard\n'@",
+    "pwsh -c @'\ngit reset --hard\n'@",
+    "bash -c @'\ngit reset --hard\n'@",
+    "@'\ngit reset --hard\n'@ | iex",
+    "@'\ngit reset --hard\n'@ | bash",
+  ]) {
+    const commands = flat(command);
+    if (command.includes("| node")) {
+      assert.equal(
+        commands.some(([, , , code]) => code === "git reset --hard"),
+        false,
+        command,
+      );
+    } else {
+      assert.deepEqual(
+        commands.at(-1),
+        [1, false, false, "git reset --hard"],
+        command,
+      );
+    }
+  }
+  assert.deepEqual(flat("@'\ntext\n'@; git reset --hard").at(-1), [
+    0,
+    false,
+    false,
+    "git reset --hard",
+  ]);
+});
+
+void test("PowerShell double-quoted here-strings with expansion remain executable", () => {
+  assert.ok(
+    flat('@"\n$(git reset --hard)\n"@ | node').some(
+      ([, , , code]) => code === "git reset --hard",
+    ),
+  );
+});
+
 void test("opaque: encoded commands, decoded pipes into a shell and nesting past three levels", () => {
   assert.equal(analyze("pwsh -EncodedCommand ZQB=").opaque, true);
   assert.equal(analyze("echo cm0= | base64 -d | sh").opaque, true);

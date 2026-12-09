@@ -1,13 +1,36 @@
 import { PLAIN_PATH, plainArgs } from "./deletes.mjs";
+import { analysis } from "../command/analysis.mjs";
 import { segments } from "../command/segments.mjs";
 import type {
   ScanFinding,
   GuardRules,
-  RunnerFn,
   GuardEnv,
   PushScanFact,
   CommandDecision,
 } from "../types.mjs";
+
+export type ScanExecution =
+  | { status: "ok"; stdout: string }
+  | { status: "not-found" }
+  | { status: "timed-out"; elapsedMs: number }
+  | { status: "crashed"; exitCode: number | null }
+  | { status: "invalid-output" };
+
+export type ScanRunner = (
+  argv: string[],
+  cwd?: string,
+  ms?: number,
+  signal?: AbortSignal,
+) => Promise<ScanExecution> | ScanExecution;
+
+type CancellableRunner = (
+  argv: string[],
+  cwd?: string,
+  ms?: number,
+  signal?: AbortSignal,
+) => Promise<string | null | undefined> | string | null | undefined;
+
+type PushScanResult = PushScanFact & { failure?: ScanExecution };
 
 // ---- Push scan: gitleaks over the commits a push would add (github-pull-requests, Branch lifecycle).
 
@@ -51,6 +74,27 @@ interface PushJob {
   sources: string[];
   tags: boolean;
 }
+function quotedLeadingLocation(command: string): string | undefined {
+  const [location, push] = analysis(command).commands;
+  const locationWords = location?.words;
+  const pushWords = push?.words;
+  const path = locationWords?.[1];
+  if (
+    locationWords?.length !== 2 ||
+    pushWords?.[0]?.val.toLowerCase() !== "git" ||
+    pushWords[1]?.val.toLowerCase() !== "push" ||
+    !["cd", "chdir", "set-location", "sl"].includes(
+      locationWords[0]?.val.toLowerCase() ?? "",
+    ) ||
+    (push?.sep !== ";" && push?.sep !== "&&") ||
+    path === undefined ||
+    path.substs.length > 0 ||
+    !PLAIN_PATH.test(path.val)
+  )
+    return undefined;
+  return path.val;
+}
+
 function pushJob(seg: string): PushJob | null {
   const rest = /\bgit\s+push\b(.*)$/i.exec(seg)?.[1];
   if (rest === undefined)
@@ -75,7 +119,7 @@ function pushJob(seg: string): PushJob | null {
     remote: where && /^[\w.-]+$/.test(where) ? where : "origin",
     sources: pushed
       .map((sp) => sp.replace(/^\+/, "").split(":")[0] ?? "")
-      .filter((src) => src && src !== "HEAD"),
+      .filter((src) => src.length > 0),
     tags,
   };
 }
@@ -89,14 +133,21 @@ function pushJob(seg: string): PushJob | null {
 export async function pushScanFacts(
   command: string,
   rules: GuardRules,
-  run: RunnerFn,
+  run: CancellableRunner,
   env: GuardEnv = {},
-): Promise<Record<string, PushScanFact | undefined>> {
+  signal?: AbortSignal,
+  scan?: ScanRunner,
+): Promise<Record<string, PushScanResult | undefined>> {
   const re = rules.pushScan && new RegExp(rules.pushScan.match, "i");
   if (!re) return {};
   const jobs = new Map<string, PushJob[] | "unreadable">();
-  for (const { seg, dir, remote } of segments(command, env)) {
+  const fallbackDir = quotedLeadingLocation(command);
+  for (const { seg, dir: parsedDir, remote } of segments(command, env)) {
     if (remote || !re.test(seg)) continue;
+    const dir =
+      parsedDir === "<cd?>" && fallbackDir !== undefined
+        ? fallbackDir
+        : parsedDir;
     const job = pushJob(seg);
     if (!job) continue;
     const prior = jobs.get(dir);
@@ -114,11 +165,11 @@ export async function pushScanFacts(
       ? env.GITLEAKS_PRIVATE_CONFIG
       : "";
   const entries = await Promise.all(
-    [...jobs].map(async ([dir, list]): Promise<[string, PushScanFact]> => [
+    [...jobs].map(async ([dir, list]): Promise<[string, PushScanResult]> => [
       dir,
       list === "unreadable"
         ? { findings: [], private: [], status: "unavailable" }
-        : await scanRepo(dir, list, privateConfig, run),
+        : await scanRepo(dir, list, privateConfig, run, signal, scan),
     ]),
   );
   return Object.fromEntries(entries);
@@ -128,11 +179,13 @@ async function scanRepo(
   dir: string,
   jobs: PushJob[],
   privateConfig: string,
-  run: RunnerFn,
-): Promise<PushScanFact> {
+  run: CancellableRunner,
+  signal?: AbortSignal,
+  scan?: ScanRunner,
+): Promise<PushScanResult> {
   const sh = (argv: string[], ms?: number) =>
     Promise.resolve()
-      .then(() => run(argv, dir || undefined, ms))
+      .then(() => run(argv, dir || undefined, ms, signal))
       .catch(() => null);
   const unavailable: PushScanFact = {
     findings: [],
@@ -160,26 +213,34 @@ async function scanRepo(
       upstream ? ["@{u}..HEAD"] : ["HEAD", "--not", `--remotes=${remote}`],
     ];
   });
-  const leaks = (range: string[], config?: string) =>
-    sh(
-      [
-        "gitleaks",
-        "git",
-        "--no-banner",
-        "--redact",
-        "--exit-code",
-        "0",
-        "--log-opts",
-        // remerge shows a merge commit's own changes (a conflict resolution), which a plain log prints no diff for
-        `--diff-merges=remerge ${range.join(" ")}`,
-        "--report-format",
-        "json",
-        "--report-path",
-        "-",
-        ...(config ? ["--config", config] : []),
-      ],
-      SCAN_MS,
-    ).then((out) => (out == null ? null : parseFindings(out)));
+  const leaks = async (
+    range: string[],
+    config?: string,
+  ): Promise<ScanFinding[] | ScanExecution> => {
+    const argv = [
+      "gitleaks",
+      "git",
+      "--no-banner",
+      "--redact",
+      "--exit-code",
+      "0",
+      "--log-opts",
+      // remerge shows a merge commit's own changes (a conflict resolution), which a plain log prints no diff for
+      `--diff-merges=remerge ${range.join(" ")}`,
+      "--report-format",
+      "json",
+      "--report-path",
+      "-",
+      ...(config ? ["--config", config] : []),
+    ];
+    const result = scan
+      ? await scan(argv, dir || undefined, SCAN_MS, signal)
+      : await sh(argv, SCAN_MS).then((out): ScanExecution =>
+          out == null ? { status: "not-found" } : { status: "ok", stdout: out },
+        );
+    if (result.status !== "ok") return result;
+    return parseFindings(result.stdout) ?? { status: "invalid-output" };
+  };
   const found: ScanFinding[] = [];
   const named: ScanFinding[] = [];
   const scanned: string[][] = [];
@@ -189,7 +250,7 @@ async function scanRepo(
     if (Number(count) === 0) continue;
     scanned.push(range);
     const rows = await leaks(range);
-    if (!rows) return unavailable;
+    if (!Array.isArray(rows)) return { ...unavailable, failure: rows };
     found.push(...rows);
   }
   if (!found.length && scanned.length && privateConfig) {
@@ -216,7 +277,7 @@ async function scanRepo(
     if (isPublic)
       for (const range of scanned) {
         const rows = await leaks(range, privateConfig);
-        if (!rows) return unavailable;
+        if (!Array.isArray(rows)) return { ...unavailable, failure: rows };
         named.push(...rows.map((r) => ({ ...r, rule: "private-name" })));
       }
   }
@@ -263,9 +324,40 @@ export function evaluatePushScan(
       action: "ask",
       rule: rules.pushScan.id,
       command,
-      reason:
-        "Secret scan could not run: install gitleaks or run the push yourself.",
+      reason: `Secret scan could not run: ${
+        facts.map(scanFailureReason).find((reason) => reason !== undefined) ??
+        "install gitleaks or run the push yourself."
+      }`,
       attrs,
     };
   return null;
+}
+
+function scanFailureReason(fact: PushScanFact): string | undefined {
+  if (!("failure" in fact)) return undefined;
+  const failure = fact.failure;
+  if (failure === null || typeof failure !== "object" || !("status" in failure))
+    return undefined;
+  switch (failure.status) {
+    case "not-found":
+      return "gitleaks not found. Install it or add it to PATH.";
+    case "timed-out": {
+      const seconds =
+        "elapsedMs" in failure && typeof failure.elapsedMs === "number"
+          ? Math.max(1, Math.ceil(failure.elapsedMs / 1000))
+          : 0;
+      return `gitleaks timed out after ${String(seconds)} s.`;
+    }
+    case "crashed": {
+      const exitCode =
+        "exitCode" in failure && typeof failure.exitCode === "number"
+          ? String(failure.exitCode)
+          : "unknown";
+      return `gitleaks crashed with exit code ${exitCode}.`;
+    }
+    case "invalid-output":
+      return "gitleaks returned invalid output.";
+    default:
+      return undefined;
+  }
 }

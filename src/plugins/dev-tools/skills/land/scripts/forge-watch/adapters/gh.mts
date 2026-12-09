@@ -13,6 +13,19 @@ import type { Gh, GhResult } from "../runtime/ports.mjs";
 
 const TERM_GRACE_MS = 1000;
 
+type WindowsTermination = (pid: number) => Promise<void>;
+
+function terminateWindows(pid: number): Promise<void> {
+  return new Promise((resolve) => {
+    const kill = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    kill.on("error", resolve);
+    kill.on("close", resolve);
+  });
+}
+
 /** The first `gh` on PATH (on Windows, through PATHEXT), or undefined. */
 export function findGh(
   env: NodeJS.ProcessEnv,
@@ -66,6 +79,7 @@ class GhProcesses implements Gh {
   constructor(
     private readonly bin: string,
     private readonly platform: NodeJS.Platform,
+    private readonly terminate: WindowsTermination,
   ) {}
 
   private command(args: readonly string[]): [string, string[], SpawnOptions] {
@@ -142,16 +156,19 @@ class GhProcesses implements Gh {
     if (pid === undefined) return;
     if (this.platform === "win32") {
       await new Promise<void>((resolve) => {
-        const kill = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
-          stdio: "ignore",
-          windowsHide: true,
-        });
-        kill.on("error", () => {
+        let settled = false;
+        const finish = (): void => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
           resolve();
-        });
-        kill.on("close", () => {
-          resolve();
-        });
+        };
+        const timer = setTimeout(finish, TERM_GRACE_MS);
+        try {
+          void this.terminate(pid).then(finish, finish);
+        } catch {
+          finish();
+        }
       });
       return;
     }
@@ -184,7 +201,10 @@ class GhProcesses implements Gh {
 export function createGh(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
+  terminate: WindowsTermination = terminateWindows,
 ): Gh | undefined {
   const bin = findGh(env, platform);
-  return bin === undefined ? undefined : new GhProcesses(bin, platform);
+  return bin === undefined
+    ? undefined
+    : new GhProcesses(bin, platform, terminate);
 }

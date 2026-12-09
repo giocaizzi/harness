@@ -11,6 +11,39 @@ export const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 export const basename = (w: string): string =>
   w.replace(/^.*[\\/]/, "").toLowerCase();
 
+const HERE_STRING =
+  /(^|[ \t=])@(['"])\r?\n([\s\S]*?)^(['"])@(?=[ \t]*(?:[|;&]|\r?$))/gm;
+
+function shellLiteral(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+// PowerShell here-strings are data, not shell commands. Turn them into shell-quoted text before
+// parsing; a leading expression is represented as echo so a later shell/iex pipeline can read it.
+// Double-quoted here-strings with `$` remain unmodified because they may run subexpressions.
+function powershellHereStrings(src: string): string {
+  return src.replace(
+    HERE_STRING,
+    (
+      match,
+      prefix: string,
+      quote: string,
+      body: string,
+      close: string,
+      offset: number,
+    ) => {
+      if (quote !== close || (quote === '"' && body.includes("$")))
+        return match;
+      const before = src.slice(0, offset + prefix.length);
+      const lineStart = before.lastIndexOf("\n") + 1;
+      const commandPrefix = before.slice(lineStart);
+      const atCommandPosition =
+        commandPrefix.trim() === "" || /[|;&]\s*$/.test(commandPrefix);
+      return `${prefix}${atCommandPosition ? "echo " : ""}${shellLiteral(body)}`;
+    },
+  );
+}
+
 // How many `$(…)` deep the code of a word is read again; past it the source counts as unreadable.
 const MAX_NESTING = 32;
 let nesting = 0;
@@ -25,12 +58,13 @@ function format(commands: readonly ScannedCommand[]): string {
 
 // The commands in `src`; null when the parser cannot read it. Throws past MAX_NESTING or when the walk fails.
 function read(src: string): ScannedCommand[] | null {
-  const parsed = parseShell(src);
+  const normalized = powershellHereStrings(src);
+  const parsed = parseShell(normalized);
   if (!parsed) return null;
   if (nesting >= MAX_NESTING) throw new RangeError("shell nesting");
   nesting++;
   try {
-    return emit(src, parsed, (inner) => {
+    return emit(normalized, parsed, (inner) => {
       const commands = read(inner);
       if (!commands) throw new RangeError("unreadable shell");
       return format(commands);

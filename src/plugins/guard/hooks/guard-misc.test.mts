@@ -1174,19 +1174,81 @@ void test("auto mode, which tells the agent to read and edit through the shell, 
   );
 });
 
-void test("lookups that outrun the budget are dropped: the risky command still gets a decision, an ask", async () => {
-  const h = setup({
-    run: () =>
-      new Promise<string | null>(() => {
-        /* noop */
+void test("a deadline drops and cancels risky lookups: attended asks, unattended denies", async () => {
+  const runHungChild =
+    (onKill: () => void) =>
+    (
+      _argv: readonly string[],
+      _cwd?: string,
+      _ms?: number,
+      signal?: AbortSignal,
+    ): Promise<string | null> =>
+      new Promise((resolve) => {
+        const kill = (): void => {
+          onKill();
+          resolve(null);
+        };
+        if (signal?.aborted) {
+          kill();
+          return;
+        }
+        signal?.addEventListener("abort", kill, { once: true });
+      });
+
+  let attendedChildKilled = false;
+  const attendedStarted = Date.now();
+  const attended = decision(
+    await setup({
+      deadlineAt: Date.now() + 100,
+      run: runHungChild(() => {
+        attendedChildKilled = true;
       }),
-    factsMs: 100,
-    previewMs: 100,
-  });
+    })(pre("Bash", "rm -rf node_modules")),
+  );
+  assert.ok(Date.now() - attendedStarted < 500);
+  assert.equal(attended?.permissionDecision, "ask");
+  assert.match(attended.permissionDecisionReason ?? "", /Checks unfinished/);
+  assert.equal(attendedChildKilled, true);
+
+  let unattendedChildKilled = false;
+  const unattendedStarted = Date.now();
+  const unattended = decision(
+    await setup({
+      env: { GUARD_UNATTENDED: "1" },
+      deadlineAt: Date.now() + 100,
+      run: runHungChild(() => {
+        unattendedChildKilled = true;
+      }),
+    })(pre("Bash", "rm -rf node_modules")),
+  );
+  assert.ok(Date.now() - unattendedStarted < 500);
+  assert.equal(unattended?.permissionDecision, "deny");
+  assert.match(unattended.permissionDecisionReason ?? "", /Checks unfinished/);
+  assert.equal(unattendedChildKilled, true);
+});
+
+void test("the preview gets only the remaining hook budget and is canceled", async () => {
+  let previewChildKilled = false;
   const started = Date.now();
-  const d = decision(await h(pre("Bash", "rm -rf node_modules")));
-  assert.ok(Date.now() - started < 2000);
-  assert.ok(d);
-  assert.equal(d.permissionDecision, "ask");
-  assert.match(d.permissionDecisionReason ?? "", /Checks unfinished/);
+  const d = decision(
+    await setup({
+      deadlineAt: Date.now() + 150,
+      run: (argv, _cwd, _ms, signal) =>
+        argv[0] === "du"
+          ? new Promise<string | null>((resolve) => {
+              signal?.addEventListener(
+                "abort",
+                () => {
+                  previewChildKilled = true;
+                  resolve(null);
+                },
+                { once: true },
+              );
+            })
+          : Promise.resolve(null),
+    })(pre("Bash", "rm -rf node_modules")),
+  );
+  assert.ok(Date.now() - started < 500);
+  assert.equal(d?.permissionDecision, "ask");
+  assert.equal(previewChildKilled, true);
 });

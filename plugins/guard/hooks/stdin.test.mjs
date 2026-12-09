@@ -109,6 +109,17 @@ void test("readStdin: a stream that never completes times out", async () => {
     assert.ok(!r.ok);
     assert.match(r.why, /within/);
 });
+void test("readStdin: an absolute hook deadline shortens its read budget", async () => {
+    const s = new PassThrough();
+    const p = readStdin(s, {
+        deadlineMs: 1000,
+        deadlineAt: Date.now() + 30,
+    });
+    s.write('{"a":');
+    const r = await p;
+    assert.ok(!r.ok);
+    assert.match(r.why, /within 0\.0[0-3]\d? s/);
+});
 void test("readStdin: a stream error is a failure", async () => {
     const s = new PassThrough();
     const p = readStdin(s, big);
