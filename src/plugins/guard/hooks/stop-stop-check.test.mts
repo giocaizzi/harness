@@ -10,6 +10,7 @@ import { join, dirname } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { stopCheck } from "../runtime/handlers/stop/stop-check.mjs";
+import { verifyChangeEligibility } from "../runtime/handlers/stop/make-check.mjs";
 import type { SyncRunner } from "../runtime/handlers/stop/runner.mjs";
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), "guard-test-"));
@@ -137,6 +138,31 @@ const realGit =
           args as string[],
           opts as object,
         ) as unknown as SpawnSyncReturns<string>);
+
+void test("stop: a timed-out fingerprint is conservatively eligible without more git probes", () => {
+  const calls: string[][] = [];
+  const hangingGit: SyncRunner = (cmd, args) => {
+    assert.equal(cmd, "git");
+    calls.push([...args]);
+    return {
+      status: null,
+      error: Object.assign(new Error("spawnSync git ETIMEDOUT"), {
+        code: "ETIMEDOUT",
+      }),
+      stdout: "",
+      stderr: "",
+    } as unknown as SpawnSyncReturns<string>;
+  };
+  assert.deepEqual(verifyChangeEligibility("/r", hangingGit, {}), {
+    eligible: true,
+    fingerprint: null,
+  });
+  assert.deepEqual(
+    calls.map(([command]) => command),
+    ["rev-parse", "diff", "ls-files"],
+  );
+});
+
 after(() => {
   rmSync(LINT_ROOT, { recursive: true, force: true });
 });

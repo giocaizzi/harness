@@ -103,8 +103,10 @@ export function verifyChangeEligibility(
   env: NodeJS.ProcessEnv = process.env,
 ): ChangeEligibility {
   const fp = fingerprint(cwd, run);
+  if (fp === null) return { eligible: true, fingerprint: null };
+
   const green = lastGreen(cwd);
-  if (fp && fp === green.fp) return { eligible: false, fingerprint: fp };
+  if (fp === green.fp) return { eligible: false, fingerprint: fp };
 
   const changed = changes(cwd, green.head, run);
   if (changed?.paths.length === 0 && env.GUARD_STOP_CHECK !== "force") {

@@ -5,6 +5,8 @@ import { platform } from "node:os";
 
 export const DEFAULT_TIMEOUT_MS = 300_000;
 const MAX_UNTRACKED = 2000;
+const FINGERPRINT_GIT_TIMEOUT_MS = 3_000;
+const TASKKILL_TIMEOUT_MS = 3_000;
 export const sha = (s: string): string =>
   createHash("sha256").update(s).digest("hex");
 
@@ -45,6 +47,7 @@ export function fingerprint(
       encoding: "utf8",
       windowsHide: true,
       input,
+      timeout: FINGERPRINT_GIT_TIMEOUT_MS,
     });
   const parts = [
     git(["rev-parse", "HEAD"]),
@@ -71,12 +74,24 @@ export interface RunDetachedResult {
   timedOut: boolean;
 }
 
+export interface RunDetachedOptions {
+  cwd: string;
+  timeout: number;
+  hostPlatform?: NodeJS.Platform;
+  syncRunner?: SyncRunner;
+}
+
 // Runs make with no terminal: stdin closed, output piped, in its own session (`detached`: setsid on Unix, its own
 // process group), with CI=1 and TERM=dumb. Past `timeout` the whole group is killed, grandchildren included.
 export function runDetached(
   cmd: string,
   args: readonly string[],
-  { cwd, timeout }: { cwd: string; timeout: number },
+  {
+    cwd,
+    timeout,
+    hostPlatform = platform(),
+    syncRunner = defaultSyncRunner,
+  }: RunDetachedOptions,
 ): Promise<RunDetachedResult> {
   return new Promise((res) => {
     let stdout = "";
@@ -104,16 +119,36 @@ export function runDetached(
     });
     const timer = setTimeout(() => {
       timedOut = true;
-      try {
-        if (platform() === "win32") {
-          spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-            windowsHide: true,
-          });
-        } else if (child.pid) {
-          process.kill(-child.pid, "SIGKILL");
+      const killDirectChild = (): void => {
+        try {
+          child.kill("SIGKILL");
+        } catch {
+          // A failed fallback must not prevent this stop check from settling.
         }
-      } catch {
-        child.kill("SIGKILL");
+      };
+      if (hostPlatform === "win32") {
+        let treeKilled = false;
+        if (child.pid) {
+          try {
+            const result = syncRunner(
+              "taskkill",
+              ["/pid", String(child.pid), "/T", "/F"],
+              { windowsHide: true, timeout: TASKKILL_TIMEOUT_MS },
+            );
+            treeKilled = result.status === 0 && result.error === undefined;
+          } catch {
+            // Fall back to the direct child if taskkill cannot be started.
+          }
+        }
+        if (!treeKilled) killDirectChild();
+      } else if (child.pid) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          killDirectChild();
+        }
+      } else {
+        killDirectChild();
       }
       child.stdout.destroy();
       child.stderr.destroy();
