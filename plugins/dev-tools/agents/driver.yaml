@@ -7,5 +7,6 @@ copilot:
     - execute
     - search
     - skill
+    - agent
 codex:
   model_reasoning_effort: medium
