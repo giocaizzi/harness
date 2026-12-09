@@ -66,3 +66,25 @@ void test(
     assert.equal(survived, false, "the gh started during stopAll survived it");
   },
 );
+
+void test(
+  "a Windows termination that hangs or fails does not hold up the timed-out call",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), "forge-watch-gh-"));
+    writeFileSync(join(dir, "gh.CMD"), "@echo off\r\n:loop\r\ngoto loop\r\n");
+    const endings: readonly ("hang" | "fail")[] = ["hang", "fail"];
+    for (const ending of endings) {
+      const terminate = (pid: number): Promise<void> => {
+        process.kill(pid, "SIGTERM");
+        if (ending === "hang") return new Promise<void>(() => undefined);
+        return Promise.reject(new Error("simulated taskkill failure"));
+      };
+      const gh = createGh({ PATH: dir, PATHEXT: ".CMD" }, "win32", terminate);
+      assert.ok(gh);
+      assert.deepEqual(await gh.run(["api"], Date.now() + 50), {
+        kind: "hung",
+      });
+    }
+  },
+);

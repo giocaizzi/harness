@@ -5,6 +5,16 @@ import { spawn, } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, join, normalize } from "node:path";
 const TERM_GRACE_MS = 1000;
+function terminateWindows(pid) {
+    return new Promise((resolve) => {
+        const kill = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+            stdio: "ignore",
+            windowsHide: true,
+        });
+        kill.on("error", resolve);
+        kill.on("close", resolve);
+    });
+}
 /** The first `gh` on PATH (on Windows, through PATHEXT), or undefined. */
 export function findGh(env, platform) {
     const dirs = (env.PATH ?? "").split(delimiter).filter(Boolean);
@@ -47,12 +57,14 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 class GhProcesses {
     bin;
     platform;
+    terminate;
     running = new Set();
     /** Set by stopAll: no gh call starts after it, so none can outlive the exit it precedes. */
     halted = false;
-    constructor(bin, platform) {
+    constructor(bin, platform, terminate) {
         this.bin = bin;
         this.platform = platform;
+        this.terminate = terminate;
     }
     command(args) {
         const stdio = ["ignore", "pipe", "pipe"];
@@ -129,16 +141,21 @@ class GhProcesses {
             return;
         if (this.platform === "win32") {
             await new Promise((resolve) => {
-                const kill = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
-                    stdio: "ignore",
-                    windowsHide: true,
-                });
-                kill.on("error", () => {
+                let settled = false;
+                const finish = () => {
+                    if (settled)
+                        return;
+                    settled = true;
+                    clearTimeout(timer);
                     resolve();
-                });
-                kill.on("close", () => {
-                    resolve();
-                });
+                };
+                const timer = setTimeout(finish, TERM_GRACE_MS);
+                try {
+                    void this.terminate(pid).then(finish, finish);
+                }
+                catch {
+                    finish();
+                }
             });
             return;
         }
@@ -164,7 +181,9 @@ class GhProcesses {
     }
 }
 /** The process-backed gh, or undefined when `gh` is not on PATH. */
-export function createGh(env, platform) {
+export function createGh(env, platform, terminate = terminateWindows) {
     const bin = findGh(env, platform);
-    return bin === undefined ? undefined : new GhProcesses(bin, platform);
+    return bin === undefined
+        ? undefined
+        : new GhProcesses(bin, platform, terminate);
 }
