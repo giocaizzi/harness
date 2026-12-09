@@ -186,20 +186,26 @@ const HARNESSES = {
             writeFileSync(join(home, "config.json"), JSON.stringify({ trustedFolders: [realpathSync(dirname(home))] }));
             return env;
         },
-        run(env, cwd, port, prompt = ["run the command"]) {
+        run(env, cwd, port, prompt = ["run the command"], options = {}) {
             const offline = {
                 COPILOT_OFFLINE: "true",
                 COPILOT_PROVIDER_BASE_URL: `http://127.0.0.1:${String(port)}/v1`,
                 COPILOT_PROVIDER_API_KEY: "mock",
             };
-            return sh("copilot", [
+            const args = [
                 "-p",
                 prompt.join(" "),
                 "--model",
                 "mock",
-                "--allow-all-tools",
+                ...(options.allowAllTools === false ? [] : ["--allow-all-tools"]),
                 "--no-auto-update",
-            ], { env: { ...env, ...offline }, cwd, input: "", allowFail: true });
+            ];
+            return sh("copilot", args, {
+                env: { ...env, ...offline },
+                cwd,
+                input: "",
+                allowFail: true,
+            });
         },
     },
     codex: {
@@ -361,6 +367,85 @@ function codexName({ plugin, name }) {
 }
 const ARG = "e2e-arg-4242";
 const WT_BODY = "There is no fixed cap on worktrees or agents";
+async function copilotPermissionScenarios(h, env, cwd, root) {
+    const home = env.COPILOT_HOME ?? "";
+    const hooksDir = join(home, "hooks");
+    mkdirSync(hooksDir, { recursive: true });
+    const hookScript = join(hooksDir, "permission-contract.mjs");
+    const hookLog = join(hooksDir, "permission-contract.log");
+    const bashQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+    const powershellQuote = (value) => `'${value.replaceAll("'", "''")}'`;
+    writeFileSync(hookScript, [
+        'import { appendFileSync } from "node:fs";',
+        'import { setTimeout } from "node:timers/promises";',
+        "const mode = process.argv[2];",
+        "const log = process.argv[3];",
+        "appendFileSync(log, `${mode}:started\\n`);",
+        'process.on("exit", () => appendFileSync(log, `${mode}:exit-${String(process.exitCode ?? 0)}\\n`));',
+        'if (mode === "timeout") await setTimeout(2_500);',
+        'if (mode === "crash") { process.stderr.write("intentional e2e hook failure"); process.exitCode = 1; }',
+        'else if (mode === "malformed") process.stdout.write("{ malformed json\\n");',
+        'else process.stdout.write(JSON.stringify({ permissionDecision: mode === "timeout" ? "deny" : mode, permissionDecisionReason: `e2e hook ${mode}` }) + "\\n");',
+    ].join("\n"));
+    const marker = "COPILOT_PERMISSION_E2E_INERT";
+    const scenarios = [
+        { mode: "deny", executed: false, allowAllTools: true },
+        { mode: "ask", executed: false, allowAllTools: false },
+        { mode: "crash", executed: false, allowAllTools: true },
+        { mode: "malformed", executed: true, allowAllTools: true },
+        { mode: "timeout", executed: true, allowAllTools: true },
+    ];
+    const failures = [];
+    for (const scenario of scenarios) {
+        const config = {
+            version: 1,
+            hooks: {
+                preToolUse: [
+                    {
+                        type: "command",
+                        bash: `${bashQuote(process.execPath)} ${bashQuote(hookScript)} ${scenario.mode} ${bashQuote(hookLog)}`,
+                        powershell: `& ${powershellQuote(process.execPath)} ${powershellQuote(hookScript)} ${scenario.mode} ${powershellQuote(hookLog)}; exit $LASTEXITCODE`,
+                        matcher: "bash|powershell",
+                        ...(scenario.mode === "timeout" ? { timeoutSec: 1 } : {}),
+                    },
+                ],
+            },
+        };
+        writeFileSync(join(hooksDir, "permission-contract.json"), JSON.stringify(config));
+        rmSync(hookLog, { force: true });
+        const m = await mock(`echo ${marker}`, root);
+        const out = await h.run(env, cwd, m.port, ["run the command"], {
+            allowAllTools: scenario.allowAllTools,
+        });
+        m.stop();
+        const hookLogText = existsSync(hookLog)
+            ? readFileSync(hookLog, "utf8")
+            : "";
+        if (!hookLogText.includes(`${scenario.mode}:started`)) {
+            failures.push(`hook ${scenario.mode}: test hook did not run`);
+        }
+        const entries = m.entries();
+        const results = entries.flatMap((entry) => entry.results ?? []);
+        const executed = results.some((result) => result.includes(marker));
+        if (executed !== scenario.executed) {
+            failures.push(`hook ${scenario.mode}: expected inert command ${scenario.executed ? "to run" : "not to run"}; got ${JSON.stringify(results)}\n${out.stdout.slice(-600)}\n${out.stderr.slice(-600)}`);
+        }
+        if (scenario.mode === "crash" && !hookLogText.includes("crash:exit-1")) {
+            failures.push(`hook crash: test process did not exit non-zero (${JSON.stringify(hookLogText)})`);
+        }
+        if (scenario.mode === "ask") {
+            const transcript = `${results.join("\n")}\n${out.stdout}\n${out.stderr}`;
+            if (!/unable to ask user for confirmation/i.test(transcript)) {
+                failures.push(`hook ask: headless rejection was not reported\n${out.stdout.slice(-600)}\n${out.stderr.slice(-600)}`);
+            }
+        }
+        rmSync(join(root, "mock.jsonl"), { force: true });
+    }
+    rmSync(join(hooksDir, "permission-contract.json"), { force: true });
+    rmSync(hookScript, { force: true });
+    rmSync(hookLog, { force: true });
+    return failures;
+}
 async function codexOnly(h, env, root) {
     const failures = [];
     const seen = async (command, cwd, runEnv, text, mockEnv) => {
@@ -555,6 +640,8 @@ async function check(name) {
             }
             rmSync(join(root, "mock.jsonl"), { force: true });
         }
+        if (name === "copilot")
+            failures.push(...(await copilotPermissionScenarios(h, env, cwd, root)));
         {
             const m = await mock("echo hello", root, exp.invokeMock);
             const invoke = exp.invoke("wt", ARG);
