@@ -39,7 +39,7 @@ The repository's synthetic tests run without a harness or provider:
 node --test tests/native-event-observer.test.mjs
 ```
 
-On Windows they exercise the bounded stdin child process, generated configs, output cap and unsafe-path/privacy rejection. Off Windows, the pure normalization tests run and the Windows-only child-process cases do not execute. A green synthetic test does not verify a native harness UI or live traces.
+On Windows they exercise bounded stdin, generated configs, the actual generated hook commands with benign local input, output caps, and unsafe-path/privacy rejection. These tests invoke only the local observer script; they never start Claude Code, Copilot CLI, or a provider. Off Windows, the pure normalization tests run and the Windows-only child-process cases do not execute. A green synthetic test does not verify a native harness UI or live traces.
 
 ## Rollback
 
