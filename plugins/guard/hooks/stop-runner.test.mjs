@@ -421,6 +421,128 @@ void test("stop: the fingerprint changes when an untracked file changes", () => 
     assert.ok(before);
     assert.notEqual(fingerprint(dir), before);
 });
+void test("stop: fingerprint Git timeouts fall back to no fingerprint", () => {
+    const calls = [];
+    const hangingGit = (_cmd, args, opts) => {
+        let timeout;
+        if (typeof opts === "object" &&
+            opts !== null &&
+            "timeout" in opts &&
+            typeof opts.timeout === "number") {
+            timeout = opts.timeout;
+        }
+        calls.push({ args, timeout });
+        return {
+            status: null,
+            error: Object.assign(new Error("spawnSync git ETIMEDOUT"), {
+                code: "ETIMEDOUT",
+            }),
+            stdout: "",
+            stderr: "",
+        };
+    };
+    const started = Date.now();
+    assert.equal(fingerprint(tmp(), hangingGit), null);
+    assert.ok(Date.now() - started < 1000);
+    assert.deepEqual(calls.map(({ args }) => args[0]), ["rev-parse", "diff", "ls-files"]);
+    assert.ok(calls.every(({ timeout }) => timeout !== undefined && timeout > 0 && timeout <= 5000));
+});
+void test("stop: hashing untracked files also has a bounded Git timeout", () => {
+    const calls = [];
+    const hangingHash = (_cmd, args, opts) => {
+        let timeout;
+        if (typeof opts === "object" &&
+            opts !== null &&
+            "timeout" in opts &&
+            typeof opts.timeout === "number") {
+            timeout = opts.timeout;
+        }
+        calls.push({ args, timeout });
+        return {
+            status: args[0] === "hash-object" ? null : 0,
+            error: args[0] === "hash-object"
+                ? Object.assign(new Error("spawnSync git ETIMEDOUT"), {
+                    code: "ETIMEDOUT",
+                })
+                : undefined,
+            stdout: args[0] === "ls-files" ? "untracked.txt\0" : "",
+            stderr: "",
+        };
+    };
+    assert.equal(fingerprint(tmp(), hangingHash), null);
+    assert.deepEqual(calls.map(({ args }) => args[0]), ["rev-parse", "diff", "ls-files", "hash-object"]);
+    assert.ok(calls.every(({ timeout }) => timeout !== undefined && timeout > 0 && timeout <= 5000));
+});
+void test("stop: timed-out or failed Windows taskkill kills the child and settles", async () => {
+    const failures = [
+        {
+            status: null,
+            error: Object.assign(new Error("spawnSync taskkill ETIMEDOUT"), {
+                code: "ETIMEDOUT",
+            }),
+        },
+        { status: 1 },
+    ];
+    for (const failure of failures) {
+        const taskkillCalls = [];
+        const failingTaskkill = (_cmd, args, opts) => {
+            let timeout;
+            if (typeof opts === "object" &&
+                opts !== null &&
+                "timeout" in opts &&
+                typeof opts.timeout === "number") {
+                timeout = opts.timeout;
+            }
+            taskkillCalls.push({ args, timeout });
+            return {
+                ...failure,
+                stdout: "",
+                stderr: "",
+            };
+        };
+        const cwd = tmp();
+        const started = Date.now();
+        const result = await runDetached(process.execPath, [
+            "-e",
+            "require('node:fs').writeFileSync('child.pid', String(process.pid)); setTimeout(() => {}, 10000)",
+        ], {
+            cwd,
+            timeout: 250,
+            hostPlatform: "win32",
+            syncRunner: failingTaskkill,
+        });
+        assert.equal(result.timedOut, true);
+        assert.equal(result.status, null);
+        assert.ok(Date.now() - started < 2000);
+        assert.equal(taskkillCalls.length, 1);
+        const taskkillCall = taskkillCalls[0];
+        assert.ok(taskkillCall);
+        assert.deepEqual(taskkillCall.args.slice(0, 1), ["/pid"]);
+        assert.deepEqual(taskkillCall.args.slice(2), ["/T", "/F"]);
+        const taskkillTimeout = taskkillCall.timeout;
+        assert.ok(taskkillTimeout !== undefined &&
+            taskkillTimeout > 0 &&
+            taskkillTimeout <= 5000);
+        const childPid = Number(readFileSync(join(cwd, "child.pid"), "utf8"));
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        let childAlive = true;
+        try {
+            process.kill(childPid, 0);
+        }
+        catch {
+            childAlive = false;
+        }
+        if (childAlive) {
+            try {
+                process.kill(childPid, "SIGKILL");
+            }
+            catch {
+                // The child may exit between the probe and cleanup.
+            }
+        }
+        assert.equal(childAlive, false);
+    }
+});
 void test("stop: GUARD_STOP_CHECK=off still disables it and force still skips only the strain deferral", () => withData(async () => {
     const r = docsRepo();
     r.write("README.md", "# x\n");

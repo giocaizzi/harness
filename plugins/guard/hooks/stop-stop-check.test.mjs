@@ -6,6 +6,7 @@ import { join, dirname } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { stopCheck } from "../runtime/handlers/stop/stop-check.mjs";
+import { verifyChangeEligibility } from "../runtime/handlers/stop/make-check.mjs";
 const tmp = () => mkdtempSync(join(tmpdir(), "guard-test-"));
 const LINT_ROOT = fileURLToPath(new URL("./.lint-test/", import.meta.url));
 const stopRun = (calls, make, git = {
@@ -95,6 +96,26 @@ const withRunEnv = async (env, fn) => {
 const realGit = (make) => (cmd, args, opts) => cmd === "make"
     ? make()(cmd, args)
     : spawnSync(cmd, args, opts);
+void test("stop: a timed-out fingerprint is conservatively eligible without more git probes", () => {
+    const calls = [];
+    const hangingGit = (cmd, args) => {
+        assert.equal(cmd, "git");
+        calls.push([...args]);
+        return {
+            status: null,
+            error: Object.assign(new Error("spawnSync git ETIMEDOUT"), {
+                code: "ETIMEDOUT",
+            }),
+            stdout: "",
+            stderr: "",
+        };
+    };
+    assert.deepEqual(verifyChangeEligibility("/r", hangingGit, {}), {
+        eligible: true,
+        fingerprint: null,
+    });
+    assert.deepEqual(calls.map(([command]) => command), ["rev-parse", "diff", "ls-files"]);
+});
 after(() => {
     rmSync(LINT_ROOT, { recursive: true, force: true });
 });
