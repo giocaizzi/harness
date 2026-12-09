@@ -107,6 +107,24 @@ try {
     & $shell -NoProfile -File $lease sim --device dev-3 -- $shell -NoProfile -Command 'exit 0' 2>$null
     Test-Equal -Name '--device without device commands is refused' -Got $LASTEXITCODE -Want 2
 
+    # A failed CIM sample has a short operation timeout and falls back to no reading.
+    $sample = Join-Path $tmp 'cpu-sample.ps1'
+    Set-Content $sample @'
+$ErrorActionPreference = 'Stop'
+. (Join-Path $env:TEST_SCRIPTS 'lib.ps1')
+function Get-CimInstance {
+    [CmdletBinding()]
+    param([string]$ClassName, [uint]$OperationTimeoutSec)
+    if ($ClassName -ne 'Win32_Processor' -or $OperationTimeoutSec -ne 5) { exit 10 }
+    throw 'simulated CIM timeout'
+}
+$cpu = Get-HostCpu
+if ($null -ne $cpu) { exit 11 }
+'@
+    $env:TEST_SCRIPTS = $scripts
+    & $shell -NoProfile -File $sample
+    Test-Equal -Name 'cpu sampling timeout falls back to no reading' -Got $LASTEXITCODE -Want 0
+
     # CPU first, slot second: a waiter holds no slot while CPU is over the cap, takes one within a poll once
     # it drops, and gives it back if CPU rose by the time it got it. CPU is simulated: Get-HostCpu pops the
     # next value from a file (the last one repeats) and traces whether a slot is held.

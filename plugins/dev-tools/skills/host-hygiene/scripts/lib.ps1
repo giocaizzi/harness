@@ -26,6 +26,7 @@ $script:HostHeavySlots = if ($env:HOST_HEAVY_SLOTS) { [int]$env:HOST_HEAVY_SLOTS
 $script:HostCpuCap = if ($env:HOST_CPU_CAP) { [double]$env:HOST_CPU_CAP } else { 75 }
 $script:HostMediumSlots = if ($env:HOST_MEDIUM_SLOTS) { [int]$env:HOST_MEDIUM_SLOTS } else { 4 }
 $script:HostCriticalCpuCap = if ($env:HOST_CRITICAL_CPU_CAP) { [double]$env:HOST_CRITICAL_CPU_CAP } else { 95 }
+$script:HostCpuOperationTimeoutSeconds = 5
 $script:HostDiskFloorGb = if ($env:HOST_DISK_FLOOR_GB) { [double]$env:HOST_DISK_FLOOR_GB } else { 20 }
 $script:HostLockTimeoutSeconds = if ($env:HOST_LOCK_TIMEOUT_SECONDS) { [int]$env:HOST_LOCK_TIMEOUT_SECONDS } else { 1800 }
 $script:HostPollSeconds = if ($env:HOST_POLL_SECONDS) { [int]$env:HOST_POLL_SECONDS } else { 30 }
@@ -93,7 +94,9 @@ function Assert-HostDisk {
 
 function Get-HostCpu {
     if ($script:OnWindows) {
-        (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+        try {
+            (Get-CimInstance Win32_Processor -OperationTimeoutSec $script:HostCpuOperationTimeoutSeconds -ErrorAction Stop | Measure-Object -Property LoadPercentage -Average).Average
+        } catch { $null }
     } else { 0 } # ponytail: CPU wait is Windows-only; macOS/Linux use heavy.sh and its load cap
 }
 
