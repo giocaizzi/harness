@@ -164,12 +164,30 @@ export function payloadsOf(
             });
       }
     }
-  } else if (name === "eval") {
-    out.push({
-      kind: "shell",
-      text: args.map((w) => w.val).join(" "),
-      expanded: expands(args),
-    });
+  } else if (
+    name === "eval" ||
+    name === "iex" ||
+    name === "invoke-expression"
+  ) {
+    const from = prev ? commandWords(prev.words) : [];
+    const fromName = from[0] ? basename(from[0].val) : "";
+    if (args.length) {
+      out.push({
+        kind: "shell",
+        text: args.map((w) => w.val).join(" "),
+        expanded: expands(args),
+      });
+    } else if (fromName === "echo") {
+      out.push({
+        kind: "shell",
+        text: from
+          .slice(1)
+          .filter((w) => !/^-[neE]+$/.test(w.val))
+          .map((w) => w.val)
+          .join(" "),
+        expanded: escapes(from.map((w) => w.raw).join(" ")),
+      });
+    }
   } else if (POWERSHELLS.has(name)) {
     const k = args.findIndex((w) => /^-(?:c|command)$/i.test(w.val));
     if (args.some((w) => /^-(?:e|ec|enc|encodedcommand)$/i.test(w.val)))
