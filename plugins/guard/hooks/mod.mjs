@@ -64,7 +64,7 @@ async function emitRecord($, event, attrs) {
       'guard',
       config.trace,
     )
-    if (req) await $.http.fetch(req.url, { method: 'POST', headers: req.headers, body: req.body })
+    if (req) await $.http.fetch(req.url, { method: 'POST', headers: req.headers, body: req.body, timeoutMs: 2000 })
   } catch {
     // collector unreachable: the decision stands
   }
@@ -192,18 +192,18 @@ export function register(on) {
     if (d.action === 'allow') return next(e)
     if (d.action === 'warn') {
       $.ui.toast(`${d.reason} Subagent started anyway (GUARD_THROTTLE=warn).`)
-      await emitThrottle($, w, { action: 'warn', mode })
+      void emitThrottle($, w, { action: 'warn', mode })
       return next(e)
     }
     if (d.action === 'ask') {
       const ms = await askTimeoutMs($)
       const result = (await unattendedEnv($)) ? 'unavailable' : await askAllow($, `Start subagent "${e.description}"? ${d.reason}${ms ? `\nParked after ${ms / 1000} s without an answer.` : ''}`, ms)
-      await emitThrottle($, w, { action: result === 'allow' ? 'allow' : 'deny', mode, result })
+      void emitThrottle($, w, { action: result === 'allow' ? 'allow' : 'deny', mode, result })
       if (result === 'allow') return next(e)
       if (result === 'deny') return { deny: `${d.reason} The user declined this subagent. Do the work in this session instead, or wait for the reset.` }
       return { deny: `${d.reason} Nobody answered whether to start this subagent, so it was not started. This is not a refusal: do the work in this session, or park it and say in your report that it is waiting for the user.` }
     }
-    await emitThrottle($, w, { action: 'deny', mode })
+    void emitThrottle($, w, { action: 'deny', mode })
     return { deny: d.reason }
   }).catch(($, e, next) => next(e)) // usage unreadable: fail open
 }

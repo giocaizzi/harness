@@ -4,11 +4,13 @@ import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { ruleOn } from "../../core/toggles.mjs";
 import { isEditTool } from "./harnesses.mjs";
 import { existsSync, readFileSync } from "node:fs";
+import { performance } from "node:perf_hooks";
 import { isTempPath } from "../../core/engine.mjs";
 
 const PS_LINT =
   "if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { $r = Invoke-ScriptAnalyzer -Path $env:GUARD_LINT_FILE -Severity Error,Warning; " +
   "if ($r) { $r | Format-List RuleName,Line,Message | Out-String } }";
+const LINT_TIMEOUT_MS = 50_000;
 
 export interface ToolInputObject {
   command?: unknown;
@@ -88,13 +90,18 @@ export function lintFile(
   run: SpawnSyncFn = spawnSync as unknown as SpawnSyncFn,
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
+  now: () => number = () => performance.now(),
 ): LintResult | null {
   const tool = input.tool_name ?? "";
   if (!ruleOn(env, "lint")) return null;
   if (!isEditTool(tool) && tool.toLowerCase() !== "apply_patch") return null;
-  const found = editedFiles(input)
-    .map((file) => lintOne(file, run, platform, env))
-    .filter((res): res is string => Boolean(res));
+  const deadline = now() + LINT_TIMEOUT_MS;
+  const found: string[] = [];
+  for (const file of editedFiles(input)) {
+    if (deadline - now() <= 0) break;
+    const result = lintOne(file, run, platform, env, deadline, now);
+    if (result) found.push(result);
+  }
   if (!found.length) return null;
   const context = found.join("\n\n");
   // Claude and VS Code read hookSpecificOutput; Copilot CLI reads the top-level additionalContext.
@@ -115,12 +122,16 @@ function lintOne(
   run: SpawnSyncFn,
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
+  deadline: number,
+  now: () => number,
 ): string | null {
   // Scratch files in a temp dir are not the repo's to fix.
   if (!existsSync(file) || isTempPath(file, env)) return null;
+  const timeout = Math.floor(deadline - now());
+  if (timeout <= 0) return null;
   const opts = {
     encoding: "utf8" as const,
-    timeout: 50_000,
+    timeout,
     windowsHide: true,
   };
   let out = "";

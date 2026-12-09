@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import {
   DEFAULT_TIMEOUT_MS,
   defaultSyncRunner,
@@ -39,11 +40,17 @@ export interface StopCheckOptions {
   gate?: CheckerOpts;
   report?: (attrs: Record<string, unknown>) => void;
   strain?: (cwd: string) => string | null;
+  now?: () => number;
   // Called with the gate's answer (null = the result passed) before the make check starts, so a crash during the check
   // cannot undo what the gate decided.
   onGate?: (reason: string | null) => void;
   // The branch lifecycle reminder merged into the answer as a systemMessage; `false` leaves it to the caller.
   reminder?: false | StopReminderOptions;
+}
+
+interface MakeTargetResolution {
+  target: "check-fast" | "check" | null;
+  timedOutTarget: "check-fast" | "check" | null;
 }
 
 // What the gate decided so far, for a crash later in the stop.
@@ -57,6 +64,13 @@ const blockOf = (reason: string): StopCheckResult => ({
   reason,
   hookSpecificOutput: { hookEventName: "Stop", decision: "block", reason },
 });
+
+const stopTimeout = (env: NodeJS.ProcessEnv): number => {
+  const override = Number(env.GUARD_STOP_TIMEOUT_MS);
+  return Number.isFinite(override) && override !== 0
+    ? override
+    : DEFAULT_TIMEOUT_MS;
+};
 
 // The answer to a crash: nothing for a gate that passed, the gate's own block for one that blocked, and the fail-closed
 // gate answer when the gate had not finished.
@@ -84,12 +98,38 @@ export function resolveMakeTarget(
   cwd: string,
   run: SyncRunner = defaultSyncRunner,
   timeout = DEFAULT_TIMEOUT_MS,
+  now: () => number = () => performance.now(),
 ): "check-fast" | "check" | null {
-  const opts = { cwd, encoding: "utf8" as const, timeout, windowsHide: true };
-  const target = (["check-fast", "check"] as const).find(
-    (t) => run("make", ["-n", t], opts).status === 0,
-  );
-  return target ?? null;
+  return resolveMakeTargetResult(cwd, run, timeout, now).target;
+}
+
+function resolveMakeTargetResult(
+  cwd: string,
+  run: SyncRunner,
+  timeout: number,
+  now: () => number,
+): MakeTargetResolution {
+  const budget = Number.isFinite(timeout)
+    ? Math.max(0, timeout)
+    : DEFAULT_TIMEOUT_MS;
+  const deadline = now() + budget;
+  for (const target of ["check-fast", "check"] as const) {
+    const remaining = Math.floor(deadline - now());
+    if (remaining <= 0) return { target: null, timedOutTarget: target };
+    const result = run("make", ["-n", target], {
+      cwd,
+      encoding: "utf8",
+      timeout: remaining,
+      windowsHide: true,
+    });
+    if (result.status === 0) {
+      return { target, timedOutTarget: null };
+    }
+    if (getErrorCode(result.error) === "ETIMEDOUT" || deadline - now() <= 0) {
+      return { target: null, timedOutTarget: target };
+    }
+  }
+  return { target: null, timedOutTarget: null };
 }
 
 export interface ChangeEligibility {
@@ -101,14 +141,26 @@ export function verifyChangeEligibility(
   cwd: string,
   run: SyncRunner = defaultSyncRunner,
   env: NodeJS.ProcessEnv = process.env,
+  timeout = DEFAULT_TIMEOUT_MS,
+  now: () => number = () => performance.now(),
 ): ChangeEligibility {
-  const fp = fingerprint(cwd, run);
+  const budget = Number.isFinite(timeout)
+    ? Math.max(0, timeout)
+    : DEFAULT_TIMEOUT_MS;
+  const deadline = now() + budget;
+  const remaining = (): number => Math.max(0, deadline - now());
+  const fp = fingerprint(
+    cwd,
+    run,
+    Math.min(3_000, remaining()),
+    now,
+  );
   if (fp === null) return { eligible: true, fingerprint: null };
 
   const green = lastGreen(cwd);
   if (fp === green.fp) return { eligible: false, fingerprint: fp };
 
-  const changed = changes(cwd, green.head, run);
+  const changed = changes(cwd, green.head, run, remaining(), now);
   if (changed?.paths.length === 0 && env.GUARD_STOP_CHECK !== "force") {
     return { eligible: false, fingerprint: fp };
   }
@@ -148,9 +200,13 @@ export async function executeMakeCheck(
     },
   }: StopCheckOptions = {},
   env: NodeJS.ProcessEnv = process.env,
+  deadline?: number,
+  now: () => number = () => performance.now(),
 ): Promise<StopCheckResult | null> {
-  const timeout = Number(env.GUARD_STOP_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  const opts = { cwd, encoding: "utf8", timeout, windowsHide: true };
+  const configuredTimeout = stopTimeout(env);
+  const clock = now;
+  const cutoff = deadline ?? clock() + configuredTimeout;
+  const remaining = (): number => Math.max(0, cutoff - clock());
 
   const deferred = (
     why: string,
@@ -168,29 +224,44 @@ export async function executeMakeCheck(
   const unlock = lock(cwd);
   if (!unlock) return deferred("another stop check is running in this repo");
 
-  const started = Date.now();
+  const started = clock();
   let r: RunDetachedResult;
   try {
-    r = await exec("make", [target], opts);
+    const timeout = Math.floor(remaining());
+    if (timeout <= 0) {
+      return deferred(
+        `did not finish within ${String(Math.round(configuredTimeout / 1000))} s`,
+      );
+    }
+    r = await exec(
+      "make",
+      [target],
+      { cwd, encoding: "utf8", timeout, windowsHide: true },
+    );
   } finally {
     unlock();
   }
 
   const done = (result: string): void => {
-    report({ result, target, duration_ms: Date.now() - started });
+    report({ result, target, duration_ms: clock() - started });
   };
 
-  if (r.status === 0) {
-    if (fp) markGreen(cwd, fp, run);
-    done("pass");
-    return null;
+  if (
+    r.timedOut ||
+    getErrorCode(r.error) === "ETIMEDOUT" ||
+    remaining() <= 0
+  ) {
+    return deferred(
+      `did not finish within ${String(Math.round(configuredTimeout / 1000))} s`,
+      { duration_ms: clock() - started },
+    );
   }
 
-  if (r.timedOut || getErrorCode(r.error) === "ETIMEDOUT") {
-    return deferred(
-      `did not finish within ${String(Math.round(timeout / 1000))} s`,
-      { duration_ms: Date.now() - started },
-    );
+  if (r.status === 0) {
+    const timeout = remaining();
+    if (fp && timeout > 0) markGreen(cwd, fp, run, timeout, clock);
+    done("pass");
+    return null;
   }
 
   const all = `${r.stdout}${r.stderr}`.trimEnd();
@@ -199,7 +270,7 @@ export async function executeMakeCheck(
   report({
     result: "fail",
     target,
-    duration_ms: Date.now() - started,
+    duration_ms: clock() - started,
     failed_target: failedTarget(all),
     last_line: scrub(lastLine),
   });
@@ -224,17 +295,34 @@ export async function makeCheck(
     return null;
   }
   const cwd = input.cwd ?? process.cwd();
-  const timeout =
-    Number(process.env.GUARD_STOP_TIMEOUT_MS) || DEFAULT_TIMEOUT_MS;
-  const target = resolveMakeTarget(cwd, run, timeout);
+  const configuredTimeout = stopTimeout(process.env);
+  const now = opts.now ?? (() => performance.now());
+  const deadline = now() + configuredTimeout;
+  const remaining = (): number => Math.max(0, deadline - now());
+  const resolution = resolveMakeTargetResult(cwd, run, remaining(), now);
+  const target = resolution.target ?? resolution.timedOutTarget;
   if (!target) return null;
+  if (resolution.timedOutTarget) {
+    return executeMakeCheck(
+      target,
+      cwd,
+      null,
+      run,
+      opts,
+      process.env,
+      now(),
+      now,
+    );
+  }
 
   const { eligible, fingerprint: fp } = verifyChangeEligibility(
     cwd,
     run,
     process.env,
+    remaining(),
+    now,
   );
   if (!eligible) return null;
 
-  return executeMakeCheck(target, cwd, fp, run, opts);
+  return executeMakeCheck(target, cwd, fp, run, opts, process.env, deadline, now);
 }
