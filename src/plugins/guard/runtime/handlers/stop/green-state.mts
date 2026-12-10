@@ -1,4 +1,5 @@
 import {
+  DEFAULT_TIMEOUT_MS,
   defaultSyncRunner,
   getErrorCode,
   sha,
@@ -13,6 +14,7 @@ import {
   statfsSync,
 } from "node:fs";
 import { join, dirname } from "node:path";
+import { performance } from "node:perf_hooks";
 import {
   pluginDataDir,
   readDataFile,
@@ -35,10 +37,25 @@ export function changes(
   cwd: string,
   base?: string,
   run: SyncRunner = defaultSyncRunner,
+  timeout = DEFAULT_TIMEOUT_MS,
+  now: () => number = () => performance.now(),
 ): ChangeSet | null {
-  const git = (args: readonly string[], at: string) =>
-    run("git", args, { cwd: at, encoding: "utf8", windowsHide: true });
+  const budget = Number.isFinite(timeout)
+    ? Math.max(0, timeout)
+    : DEFAULT_TIMEOUT_MS;
+  const deadline = now() + budget;
+  const git = (args: readonly string[], at: string) => {
+    const remaining = Math.floor(deadline - now());
+    if (remaining <= 0) return null;
+    return run("git", args, {
+      cwd: at,
+      encoding: "utf8",
+      windowsHide: true,
+      timeout: remaining,
+    });
+  };
   const top = git(["rev-parse", "--show-toplevel"], cwd);
+  if (!top) return null;
   const root = top.status === 0 ? top.stdout.trim() : "";
   if (!root) return null;
   const commit = base && /^[0-9a-f]{40,64}$/.test(base) ? base : "HEAD";
@@ -47,7 +64,9 @@ export function changes(
     root,
   );
   const untracked = git(["ls-files", "-o", "--exclude-standard", "-z"], root);
-  if (diff.status !== 0 || untracked.status !== 0) return null;
+  if (!diff || !untracked || diff.status !== 0 || untracked.status !== 0) {
+    return null;
+  }
   const paths = `${diff.stdout}\0${untracked.stdout}`
     .split("\0")
     .filter(Boolean);
@@ -78,13 +97,28 @@ export function lastGreen(cwd: string): GreenState {
   return { fp, head };
 }
 
-export function markGreen(cwd: string, fp: string, run: SyncRunner): void {
+export function markGreen(
+  cwd: string,
+  fp: string,
+  run: SyncRunner,
+  timeout = DEFAULT_TIMEOUT_MS,
+  now: () => number = () => performance.now(),
+): void {
+  const budget = Number.isFinite(timeout) ? Math.max(0, timeout) : 0;
+  if (budget <= 0) return;
+  const deadline = now() + budget;
   try {
+    const remaining = Math.floor(deadline - now());
+    if (remaining <= 0) return;
     const head = run("git", ["rev-parse", "HEAD"], {
       cwd,
       encoding: "utf8",
       windowsHide: true,
+      timeout: remaining,
     });
+    if (deadline - now() <= 0 || getErrorCode(head.error) === "ETIMEDOUT") {
+      return;
+    }
     const file = stateFile(cwd);
     mkdirSync(dirname(file), { recursive: true });
     // temp file and rename: whatever sits at the path (a FIFO, a symlink) is replaced, never written through

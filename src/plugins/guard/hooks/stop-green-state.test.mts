@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { SpawnSyncReturns } from "node:child_process";
 import {
   mkdtempSync,
   rmSync,
@@ -10,7 +11,14 @@ import { tmpdir, loadavg } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { takeLock, hostStrain } from "../runtime/handlers/stop/green-state.mjs";
+import type { SyncRunner } from "../runtime/handlers/stop/runner.mjs";
+import {
+  changes,
+  lastGreen,
+  markGreen,
+  takeLock,
+  hostStrain,
+} from "../runtime/handlers/stop/green-state.mjs";
 
 const tmp = (): string => mkdtempSync(join(tmpdir(), "guard-test-"));
 const LINT_ROOT = fileURLToPath(new URL("./.lint-test/", import.meta.url));
@@ -39,6 +47,67 @@ void test("stop: of two stops taking over a dead holder's lock, only one wins", 
   assert.equal(second, null);
   first?.();
   assert.equal(existsSync(file), false);
+});
+
+void test("stop: changes uses only the remaining finite git budget", () => {
+  let now = 0;
+  const timeouts: number[] = [];
+  const run: SyncRunner = (_cmd, args, opts) => {
+    const timeout =
+      opts &&
+      typeof opts === "object" &&
+      "timeout" in opts &&
+      typeof opts.timeout === "number"
+        ? opts.timeout
+        : undefined;
+    if (timeout !== undefined) timeouts.push(timeout);
+    now += 15;
+    return {
+      status: 0,
+      stdout: args[0] === "rev-parse" ? "/r" : "",
+      stderr: "",
+    } as unknown as SpawnSyncReturns<string>;
+  };
+  assert.equal(
+    changes("/r", undefined, run, 25, () => now),
+    null,
+  );
+  assert.deepEqual(timeouts, [25, 10]);
+});
+
+void test("stop: an expired markGreen git call does not cache a green state", () => {
+  const cwd = "/r";
+  const previous = process.env.CLAUDE_PLUGIN_DATA;
+  process.env.CLAUDE_PLUGIN_DATA = tmp();
+  let now = 0;
+  let timeout: number | undefined;
+  const run: SyncRunner = (_cmd, _args, opts) => {
+    if (
+      opts &&
+      typeof opts === "object" &&
+      "timeout" in opts &&
+      typeof opts.timeout === "number"
+    ) {
+      timeout = opts.timeout;
+      now += opts.timeout;
+    }
+    return {
+      status: 0,
+      stdout: "head",
+      stderr: "",
+    } as unknown as SpawnSyncReturns<string>;
+  };
+  try {
+    markGreen(cwd, "fingerprint", run, 20, () => now);
+    assert.equal(timeout, 20);
+    assert.equal(lastGreen(cwd).fp, undefined);
+  } finally {
+    if (previous === undefined) {
+      delete process.env.CLAUDE_PLUGIN_DATA;
+    } else {
+      process.env.CLAUDE_PLUGIN_DATA = previous;
+    }
+  }
 });
 
 void test("stop: the strain check reads its caps and off switch from the given environment", () => {

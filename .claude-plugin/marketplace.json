@@ -70,7 +70,7 @@
       "name": "dev-tools",
       "source": "./plugins/dev-tools",
       "description": "General development tooling \u2014 git, GitHub, conventional commits, semantic versioning",
-      "version": "3.0.2",
+      "version": "3.0.3",
       "keywords": [
         "git",
         "github",
@@ -85,7 +85,7 @@
       "name": "guard",
       "source": "./plugins/guard",
       "description": "Agent guardrails for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, OMP and Antigravity: skill enforcer, title guard, pip deny, host guard, risky-command ask, make check on stop, post-edit lint, keep-awake; Claude-only usage throttle",
-      "version": "2.6.0",
+      "version": "2.6.1",
       "keywords": [
         "hooks",
         "guardrails",

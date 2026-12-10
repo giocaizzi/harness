@@ -460,6 +460,45 @@ void test("lint: shellcheck findings come back as context; clean, missing tool o
   );
 });
 
+void test("lint: one 50 second budget is shared across edited scripts", () => {
+  const dir = lintTmp();
+  const files = ["a.sh", "b.sh", "c.sh"].map((name) => {
+    const file = join(dir, name);
+    writeFileSync(file, "echo hello\n");
+    return file;
+  });
+  let now = 0;
+  const timeouts: number[] = [];
+  const run: SyncRunner = (_cmd, _args, opts) => {
+    const timeout =
+      opts &&
+      typeof opts === "object" &&
+      "timeout" in opts &&
+      typeof opts.timeout === "number"
+        ? opts.timeout
+        : undefined;
+    if (timeout !== undefined) timeouts.push(timeout);
+    now += 30_000;
+    return {
+      status: 1,
+      stdout: "SC2086: quote this\n",
+      stderr: "",
+    } as unknown as SpawnSyncReturns<string>;
+  };
+  const result = lintFile(
+    { tool_name: "Write", tool_input: { paths: files }, cwd: dir },
+    run,
+    "linux",
+    {},
+    () => now,
+  );
+  assert.equal(timeouts.length, 2);
+  assert.deepEqual(timeouts, [50_000, 20_000]);
+  assert.match(result?.additionalContext ?? "", /a\.sh/);
+  assert.match(result?.additionalContext ?? "", /b\.sh/);
+  assert.doesNotMatch(result?.additionalContext ?? "", /c\.sh/);
+});
+
 void test("lint: VS Code and apply_patch spellings of the edited files", () => {
   const dir = lintTmp();
   const sh = join(dir, "a.sh");

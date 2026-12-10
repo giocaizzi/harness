@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isRecord } from "../../types.mjs";
 import { type SpawnSyncReturns, spawnSync, spawn } from "node:child_process";
 import { platform } from "node:os";
+import { performance } from "node:perf_hooks";
 
 export const DEFAULT_TIMEOUT_MS = 300_000;
 const MAX_UNTRACKED = 2000;
@@ -40,30 +41,39 @@ export const defaultSyncRunner: SyncRunner = (
 export function fingerprint(
   cwd: string,
   run: SyncRunner = defaultSyncRunner,
+  timeout = FINGERPRINT_GIT_TIMEOUT_MS,
+  now: () => number = () => performance.now(),
 ): string | null {
-  const git = (args: readonly string[], input?: string) =>
-    run("git", args, {
+  const budget = Number.isFinite(timeout)
+    ? Math.max(0, timeout)
+    : FINGERPRINT_GIT_TIMEOUT_MS;
+  const deadline = now() + budget;
+  const git = (args: readonly string[], input?: string) => {
+    const remaining = Math.floor(deadline - now());
+    if (remaining <= 0) return null;
+    return run("git", args, {
       cwd,
       encoding: "utf8",
       windowsHide: true,
       input,
-      timeout: FINGERPRINT_GIT_TIMEOUT_MS,
+      timeout: Math.min(FINGERPRINT_GIT_TIMEOUT_MS, remaining),
     });
+  };
   const parts = [
     git(["rev-parse", "HEAD"]),
     git(["diff", "HEAD"]),
     git(["ls-files", "-o", "--exclude-standard", "-z"]),
   ];
-  if (parts.some((p) => p.status !== 0)) return null;
+  if (parts.some((part) => part?.status !== 0)) return null;
   const untrackedPart = parts[2];
   const untracked = (untrackedPart?.stdout ?? "").split("\0").filter(Boolean);
   if (untracked.length > MAX_UNTRACKED) return null;
   if (untracked.length) {
     const hashes = git(["hash-object", "--stdin-paths"], untracked.join("\n"));
-    if (hashes.status !== 0) return null;
+    if (hashes?.status !== 0) return null;
     parts.push(hashes);
   }
-  return sha(parts.map((p) => p.stdout).join("\0"));
+  return sha(parts.map((part) => part?.stdout ?? "").join("\0"));
 }
 
 export interface RunDetachedResult {

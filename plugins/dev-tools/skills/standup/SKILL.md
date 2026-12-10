@@ -12,7 +12,7 @@ Gather, read-only:
 
 - The conversation: what was asked, done, decided and promised.
 - `git worktree list` and `git branch -vv` in each repo touched.
-- The forge: `gh pr list --author @me --state all --limit 20 --json number,title,state,mergeCommit,headRefName` and `gh pr checks <n>` for open ones (other forges: `repo-standard`). Releases and deploys only when the work produced them (`gh release list`, the deploy run's status).
+- The forge: `gh pr list --author "@me" --state all --limit 20 --json number,title,state,mergeCommit,headRefName` and `gh pr checks <n>` for open ones (other forges: `repo-standard`). Releases and deploys only when the work produced them (`gh release list`, the deploy run's status).
 - Running agents: the harness's own listing where it has one (Claude Code `ListAgents`, background tasks); per harness: `subagent-orchestration`. Never claim a result that has not been reported.
 
 ## Report

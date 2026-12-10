@@ -3,9 +3,11 @@ import { spawnSync } from "node:child_process";
 import { ruleOn } from "../../core/toggles.mjs";
 import { isEditTool } from "./harnesses.mjs";
 import { existsSync, readFileSync } from "node:fs";
+import { performance } from "node:perf_hooks";
 import { isTempPath } from "../../core/engine.mjs";
 const PS_LINT = "if (Get-Module -ListAvailable -Name PSScriptAnalyzer) { $r = Invoke-ScriptAnalyzer -Path $env:GUARD_LINT_FILE -Severity Error,Warning; " +
     "if ($r) { $r | Format-List RuleName,Line,Message | Out-String } }";
+const LINT_TIMEOUT_MS = 50_000;
 // Edited files: Claude `file_path`, Copilot `path`, VS Code `filePath` or `replacements[].filePath`, the
 // `*** Add/Update File:` lines of an apply_patch (Copilot sends the patch as the whole tool_input, VS Code as `input`,
 // Codex as `command`), and the `paths` an adapter lists beside any of them (OMP's multi-file edits).
@@ -46,15 +48,21 @@ export function editedFiles(input) {
     const baseDir = input.cwd ?? ".";
     return [...new Set(editedPaths(input).map((p) => resolve(baseDir, p)))];
 }
-export function lintFile(input, run = spawnSync, platform = process.platform, env = process.env) {
+export function lintFile(input, run = spawnSync, platform = process.platform, env = process.env, now = () => performance.now()) {
     const tool = input.tool_name ?? "";
     if (!ruleOn(env, "lint"))
         return null;
     if (!isEditTool(tool) && tool.toLowerCase() !== "apply_patch")
         return null;
-    const found = editedFiles(input)
-        .map((file) => lintOne(file, run, platform, env))
-        .filter((res) => Boolean(res));
+    const deadline = now() + LINT_TIMEOUT_MS;
+    const found = [];
+    for (const file of editedFiles(input)) {
+        if (deadline - now() <= 0)
+            break;
+        const result = lintOne(file, run, platform, env, deadline, now);
+        if (result)
+            found.push(result);
+    }
     if (!found.length)
         return null;
     const context = found.join("\n\n");
@@ -69,13 +77,16 @@ export function lintFile(input, run = spawnSync, platform = process.platform, en
 }
 // A shell script shellcheck can read: a bash, sh, dash or ksh shebang, or none. zsh, fish and the rest are skipped.
 const POSIX_SHEBANG = /^#!\s*(?:\S*\/)?(?:env\s+(?:-\S+\s+)*)?(?:ba|da|k)?sh\b/;
-function lintOne(file, run, platform, env) {
+function lintOne(file, run, platform, env, deadline, now) {
     // Scratch files in a temp dir are not the repo's to fix.
     if (!existsSync(file) || isTempPath(file, env))
         return null;
+    const timeout = Math.floor(deadline - now());
+    if (timeout <= 0)
+        return null;
     const opts = {
         encoding: "utf8",
-        timeout: 50_000,
+        timeout,
         windowsHide: true,
     };
     let out = "";
