@@ -116,10 +116,7 @@ export function markGreen(
       windowsHide: true,
       timeout: remaining,
     });
-    if (
-      deadline - now() <= 0 ||
-      getErrorCode(head.error) === "ETIMEDOUT"
-    ) {
+    if (deadline - now() <= 0 || getErrorCode(head.error) === "ETIMEDOUT") {
       return;
     }
     const file = stateFile(cwd);

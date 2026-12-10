@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { isRecord } from "../../types.mjs";
 import { spawnSync, spawn } from "node:child_process";
 import { platform } from "node:os";
+import { performance } from "node:perf_hooks";
 export const DEFAULT_TIMEOUT_MS = 300_000;
 const MAX_UNTRACKED = 2000;
 const FINGERPRINT_GIT_TIMEOUT_MS = 3_000;
@@ -22,20 +23,29 @@ export const defaultSyncRunner = (cmd, args, opts) => {
 };
 // What "unchanged" means: same HEAD, same diff against it, same untracked files, names and contents. Null outside
 // a git repo, when git fails or past MAX_UNTRACKED untracked files, which means "always run".
-export function fingerprint(cwd, run = defaultSyncRunner) {
-    const git = (args, input) => run("git", args, {
-        cwd,
-        encoding: "utf8",
-        windowsHide: true,
-        input,
-        timeout: FINGERPRINT_GIT_TIMEOUT_MS,
-    });
+export function fingerprint(cwd, run = defaultSyncRunner, timeout = FINGERPRINT_GIT_TIMEOUT_MS, now = () => performance.now()) {
+    const budget = Number.isFinite(timeout)
+        ? Math.max(0, timeout)
+        : FINGERPRINT_GIT_TIMEOUT_MS;
+    const deadline = now() + budget;
+    const git = (args, input) => {
+        const remaining = Math.floor(deadline - now());
+        if (remaining <= 0)
+            return null;
+        return run("git", args, {
+            cwd,
+            encoding: "utf8",
+            windowsHide: true,
+            input,
+            timeout: Math.min(FINGERPRINT_GIT_TIMEOUT_MS, remaining),
+        });
+    };
     const parts = [
         git(["rev-parse", "HEAD"]),
         git(["diff", "HEAD"]),
         git(["ls-files", "-o", "--exclude-standard", "-z"]),
     ];
-    if (parts.some((p) => p.status !== 0))
+    if (parts.some((part) => part?.status !== 0))
         return null;
     const untrackedPart = parts[2];
     const untracked = (untrackedPart?.stdout ?? "").split("\0").filter(Boolean);
@@ -43,11 +53,11 @@ export function fingerprint(cwd, run = defaultSyncRunner) {
         return null;
     if (untracked.length) {
         const hashes = git(["hash-object", "--stdin-paths"], untracked.join("\n"));
-        if (hashes.status !== 0)
+        if (hashes?.status !== 0)
             return null;
         parts.push(hashes);
     }
-    return sha(parts.map((p) => p.stdout).join("\0"));
+    return sha(parts.map((part) => part?.stdout ?? "").join("\0"));
 }
 // Runs make with no terminal: stdin closed, output piped, in its own session (`detached`: setsid on Unix, its own
 // process group), with CI=1 and TERM=dumb. Past `timeout` the whole group is killed, grandchildren included.

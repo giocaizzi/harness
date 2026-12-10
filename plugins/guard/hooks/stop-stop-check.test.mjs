@@ -253,6 +253,69 @@ void test("stop: a timeout is deferred, not blocked, and never marks green", asy
         delete process.env.GUARD_STOP_TIMEOUT_MS;
     }
 });
+void test("stop: discovery and execution share one remaining timeout budget", async () => {
+    const dir = tmp();
+    process.env.CLAUDE_PLUGIN_DATA = dir;
+    process.env.GUARD_STOP_TIMEOUT_MS = "10";
+    process.env.GUARD_RESULT_GATE = "off";
+    let now = 0;
+    const calls = [];
+    const timeouts = [];
+    const run = (cmd, args, opts) => {
+        calls.push(`${cmd} ${args.join(" ")}`);
+        const timeout = opts &&
+            typeof opts === "object" &&
+            "timeout" in opts &&
+            typeof opts.timeout === "number"
+            ? opts.timeout
+            : undefined;
+        if (timeout !== undefined)
+            timeouts.push(timeout);
+        now += 3;
+        if (cmd === "make" && args[0] === "-n") {
+            return {
+                status: args[1] === "check" ? 0 : 2,
+                stdout: "",
+                stderr: "",
+                pid: 0,
+                output: [],
+                signal: null,
+            };
+        }
+        if (cmd === "make") {
+            return {
+                status: 0,
+                stdout: "",
+                stderr: "",
+                pid: 0,
+                output: [],
+                signal: null,
+            };
+        }
+        return {
+            status: 0,
+            stdout: "changed",
+            stderr: "",
+            pid: 0,
+            output: [],
+            signal: null,
+        };
+    };
+    try {
+        const out = await stopCheck({ cwd: "/r" }, run, {
+            now: () => now,
+            strain: () => null,
+        });
+        assert.match(out?.systemMessage ?? "", /make check deferred \(did not finish within 0 s\)/);
+        assert.equal(calls.includes("make check"), false);
+        assert.ok(timeouts.every((timeout) => timeout > 0 && timeout <= 10));
+    }
+    finally {
+        delete process.env.CLAUDE_PLUGIN_DATA;
+        delete process.env.GUARD_STOP_TIMEOUT_MS;
+        delete process.env.GUARD_RESULT_GATE;
+    }
+});
 void test("stop: GUARD_STOP_CHECK=force runs it on a strained host", async () => {
     process.env.CLAUDE_PLUGIN_DATA = tmp();
     process.env.GUARD_STOP_CHECK = "force";

@@ -68,7 +68,10 @@ void test("stop: changes uses only the remaining finite git budget", () => {
       stderr: "",
     } as unknown as SpawnSyncReturns<string>;
   };
-  assert.equal(changes("/r", undefined, run, 25, () => now), null);
+  assert.equal(
+    changes("/r", undefined, run, 25, () => now),
+    null,
+  );
   assert.deepEqual(timeouts, [25, 10]);
 });
 

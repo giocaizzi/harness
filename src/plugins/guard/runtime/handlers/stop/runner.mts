@@ -64,13 +64,13 @@ export function fingerprint(
     git(["diff", "HEAD"]),
     git(["ls-files", "-o", "--exclude-standard", "-z"]),
   ];
-  if (parts.some((part) => !part || part.status !== 0)) return null;
+  if (parts.some((part) => part?.status !== 0)) return null;
   const untrackedPart = parts[2];
   const untracked = (untrackedPart?.stdout ?? "").split("\0").filter(Boolean);
   if (untracked.length > MAX_UNTRACKED) return null;
   if (untracked.length) {
     const hashes = git(["hash-object", "--stdin-paths"], untracked.join("\n"));
-    if (!hashes || hashes.status !== 0) return null;
+    if (hashes?.status !== 0) return null;
     parts.push(hashes);
   }
   return sha(parts.map((part) => part?.stdout ?? "").join("\0"));

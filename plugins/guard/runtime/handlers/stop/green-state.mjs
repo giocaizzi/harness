@@ -1,6 +1,7 @@
-import { defaultSyncRunner, getErrorCode, sha, } from "./runner.mjs";
+import { DEFAULT_TIMEOUT_MS, defaultSyncRunner, getErrorCode, sha, } from "./runner.mjs";
 import { readFileSync, mkdirSync, writeFileSync, renameSync, rmSync, statfsSync, } from "node:fs";
 import { join, dirname } from "node:path";
+import { performance } from "node:perf_hooks";
 import { pluginDataDir, readDataFile, readDataFileStrict, } from "../../services/data.mjs";
 import { randomBytes } from "node:crypto";
 import { hostCaps } from "../../../core/host.mjs";
@@ -9,17 +10,34 @@ import { loadavg, platform } from "node:os";
 // The paths changed since `base` (the last green run's HEAD; HEAD when there is none): `git diff` against it with
 // renames split into delete and add, plus untracked files, all relative to the repo root, and the text of the repo's
 // `.stop-check-ignore` ('' when it has none). Null when git cannot say, which means "run the check".
-export function changes(cwd, base, run = defaultSyncRunner) {
-    const git = (args, at) => run("git", args, { cwd: at, encoding: "utf8", windowsHide: true });
+export function changes(cwd, base, run = defaultSyncRunner, timeout = DEFAULT_TIMEOUT_MS, now = () => performance.now()) {
+    const budget = Number.isFinite(timeout)
+        ? Math.max(0, timeout)
+        : DEFAULT_TIMEOUT_MS;
+    const deadline = now() + budget;
+    const git = (args, at) => {
+        const remaining = Math.floor(deadline - now());
+        if (remaining <= 0)
+            return null;
+        return run("git", args, {
+            cwd: at,
+            encoding: "utf8",
+            windowsHide: true,
+            timeout: remaining,
+        });
+    };
     const top = git(["rev-parse", "--show-toplevel"], cwd);
+    if (!top)
+        return null;
     const root = top.status === 0 ? top.stdout.trim() : "";
     if (!root)
         return null;
     const commit = base && /^[0-9a-f]{40,64}$/.test(base) ? base : "HEAD";
     const diff = git(["diff", "--name-only", "--no-renames", "-z", commit, "--"], root);
     const untracked = git(["ls-files", "-o", "--exclude-standard", "-z"], root);
-    if (diff.status !== 0 || untracked.status !== 0)
+    if (!diff || !untracked || diff.status !== 0 || untracked.status !== 0) {
         return null;
+    }
     const paths = `${diff.stdout}\0${untracked.stdout}`
         .split("\0")
         .filter(Boolean);
@@ -42,13 +60,24 @@ export function lastGreen(cwd) {
     const [fp, head] = text.trim().split("\n");
     return { fp, head };
 }
-export function markGreen(cwd, fp, run) {
+export function markGreen(cwd, fp, run, timeout = DEFAULT_TIMEOUT_MS, now = () => performance.now()) {
+    const budget = Number.isFinite(timeout) ? Math.max(0, timeout) : 0;
+    if (budget <= 0)
+        return;
+    const deadline = now() + budget;
     try {
+        const remaining = Math.floor(deadline - now());
+        if (remaining <= 0)
+            return;
         const head = run("git", ["rev-parse", "HEAD"], {
             cwd,
             encoding: "utf8",
             windowsHide: true,
+            timeout: remaining,
         });
+        if (deadline - now() <= 0 || getErrorCode(head.error) === "ETIMEDOUT") {
+            return;
+        }
         const file = stateFile(cwd);
         mkdirSync(dirname(file), { recursive: true });
         // temp file and rename: whatever sits at the path (a FIFO, a symlink) is replaced, never written through

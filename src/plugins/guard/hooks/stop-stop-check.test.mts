@@ -371,12 +371,29 @@ void test("stop: discovery and execution share one remaining timeout budget", as
         status: args[1] === "check" ? 0 : 2,
         stdout: "",
         stderr: "",
+        pid: 0,
+        output: [],
+        signal: null,
       };
     }
     if (cmd === "make") {
-      return { status: 0, stdout: "", stderr: "" };
+      return {
+        status: 0,
+        stdout: "",
+        stderr: "",
+        pid: 0,
+        output: [],
+        signal: null,
+      };
     }
-    return { status: 0, stdout: "changed", stderr: "" };
+    return {
+      status: 0,
+      stdout: "changed",
+      stderr: "",
+      pid: 0,
+      output: [],
+      signal: null,
+    };
   };
   try {
     const out = await stopCheck({ cwd: "/r" }, run, {

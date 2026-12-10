@@ -149,12 +149,7 @@ export function verifyChangeEligibility(
     : DEFAULT_TIMEOUT_MS;
   const deadline = now() + budget;
   const remaining = (): number => Math.max(0, deadline - now());
-  const fp = fingerprint(
-    cwd,
-    run,
-    Math.min(3_000, remaining()),
-    now,
-  );
+  const fp = fingerprint(cwd, run, Math.min(3_000, remaining()), now);
   if (fp === null) return { eligible: true, fingerprint: null };
 
   const green = lastGreen(cwd);
@@ -233,11 +228,12 @@ export async function executeMakeCheck(
         `did not finish within ${String(Math.round(configuredTimeout / 1000))} s`,
       );
     }
-    r = await exec(
-      "make",
-      [target],
-      { cwd, encoding: "utf8", timeout, windowsHide: true },
-    );
+    r = await exec("make", [target], {
+      cwd,
+      encoding: "utf8",
+      timeout,
+      windowsHide: true,
+    });
   } finally {
     unlock();
   }
@@ -246,11 +242,7 @@ export async function executeMakeCheck(
     report({ result, target, duration_ms: clock() - started });
   };
 
-  if (
-    r.timedOut ||
-    getErrorCode(r.error) === "ETIMEDOUT" ||
-    remaining() <= 0
-  ) {
+  if (r.timedOut || getErrorCode(r.error) === "ETIMEDOUT" || remaining() <= 0) {
     return deferred(
       `did not finish within ${String(Math.round(configuredTimeout / 1000))} s`,
       { duration_ms: clock() - started },
@@ -324,5 +316,14 @@ export async function makeCheck(
   );
   if (!eligible) return null;
 
-  return executeMakeCheck(target, cwd, fp, run, opts, process.env, deadline, now);
+  return executeMakeCheck(
+    target,
+    cwd,
+    fp,
+    run,
+    opts,
+    process.env,
+    deadline,
+    now,
+  );
 }
